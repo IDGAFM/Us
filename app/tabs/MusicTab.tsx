@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, Disc3, ListMusic, Loader2, Music, Pencil, Play, Plus, Sparkles, Trash2, Upload, X } from 'lucide-react';
+import { Check, Disc3, Heart, ListMusic, Loader2, Music, Pencil, Play, Plus, Sparkles, Trash2, Trophy, Upload, X } from 'lucide-react';
 import { sb } from '../../lib/supabase';
 import { coverSrc, PlayerCard, usePlayer } from '../extras';
 import { useLive } from '../shared/hooks';
-import { type Playlist, type Song } from '../shared/types';
+import { type Playlist, type Song, type SongRatingsMap } from '../shared/types';
 import { btn, card, inp, plural } from '../shared/ui';
 import { prepareCover, urlCache } from '../shared/utils';
 
-// ================= МУЗЫКА: ЕДИНАЯ ПЛАСТИНКА + КАСТОМНЫЕ ОБЛОЖКИ ПЛЕЙЛИСТОВ =================
+const SONG_TAGS = ['🔥 В топ', '😭 До мурашек', '💃 На повтор', '🌙 Вайб', '💔 Скучаю'] as const;
+
 export function MusicTab({ me, pl, songs, reloadSongs }: {
   me: string;
   pl: ReturnType<typeof usePlayer>;
@@ -20,7 +21,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
     return Object.fromEntries((data || []).map((r: any) => [r.key, r.value])) as Record<string, string>;
   }, {} as Record<string, string>);
 
-  const [sub, setSub] = useState<'all' | 'playlists'>('all');
+  const [sub, setSub] = useState<'all' | 'playlists' | 'top'>('all');
   const [adding, setAdding] = useState(false);
   const [addBusy, setAddBusy] = useState(false);
   const [url, setUrl] = useState('');
@@ -49,6 +50,42 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
     setToast(msg);
     setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 3200);
   };
+
+  const ratings = useMemo<SongRatingsMap>(() => {
+    try {
+      const o = JSON.parse(cfg.song_ratings || '{}');
+      return o && typeof o === 'object' ? o : {};
+    } catch {
+      return {};
+    }
+  }, [cfg.song_ratings]);
+
+  const rateTrack = async (trackId: string, patch: { hearts?: number; tag?: string }) => {
+    const curTrack = ratings[trackId] || {};
+    const curMine = curTrack[me] || { hearts: 5 };
+    const nextMine = {
+      hearts: patch.hearts ?? curMine.hearts,
+      tag: patch.tag !== undefined ? (curMine.tag === patch.tag ? undefined : patch.tag) : curMine.tag,
+    };
+    const next: SongRatingsMap = {
+      ...ratings,
+      [trackId]: { ...curTrack, [me]: nextMine },
+    };
+    const { error } = await sb.from('settings').upsert({ key: 'song_ratings', value: JSON.stringify(next) });
+    if (error) showToast('Не сохранилось: ' + error.message);
+    else reloadCfg();
+  };
+
+  const topTracks = useMemo(() => {
+    return pl.tracks
+      .map((t) => {
+        const entries = Object.values(ratings[t.id] || {});
+        const totalHearts = entries.reduce((acc, x) => acc + (x.hearts || 0), 0);
+        return { track: t, totalHearts, voters: entries.length };
+      })
+      .filter((x) => x.totalHearts > 0)
+      .sort((a, b) => b.totalHearts - a.totalHearts);
+  }, [pl.tracks, ratings]);
 
   const songOfDay = useMemo<{ trackId: string; note?: string } | null>(() => {
     try {
@@ -89,7 +126,6 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
     }
   }, [cfg.playlists]);
 
-  // Динамически подписываем storage:-обложки плейлистов, чтобы ссылки не протухали
   useEffect(() => {
     const paths = playlists
       .map((p) => p.cover)
@@ -310,6 +346,10 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
     );
   }, [pl.tracks, trackQuery]);
 
+  const activeTrackRatings = pl.track ? ratings[pl.track.id] || {} : {};
+  const myActiveRating = activeTrackRatings[me];
+  const partnerActiveRating = Object.entries(activeTrackRatings).find(([uid]) => uid !== me)?.[1];
+
   const playlistsBlock = (
     <motion.section
       layout
@@ -339,7 +379,6 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
         </motion.button>
       </div>
 
-      {/* Редактор / создание плейлиста */}
       <AnimatePresence>
         {editingPl && (
           <motion.div
@@ -366,7 +405,6 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
               onChange={(e) => setPlName(e.target.value)}
             />
 
-            {/* Обложка */}
             <div className="flex items-center gap-3 rounded-2xl bg-ink/45 p-3 ring-1 ring-white/10">
               <div className="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-xl bg-plum ring-1 ring-white/15">
                 {resolveCover(plCover) ? (
@@ -410,7 +448,6 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
               </div>
             </div>
 
-            {/* Выбор треков в плейлист */}
             <div className="grid gap-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-medium text-lilac/75">
@@ -466,7 +503,6 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
         )}
       </AnimatePresence>
 
-      {/* Плавное раскрытие выбранного плейлиста */}
       <AnimatePresence mode="wait">
         {openedPlaylist && !editingPl && (
           <motion.div
@@ -641,7 +677,6 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
         )}
       </AnimatePresence>
 
-      {/* Сетка карточек плейлистов */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
         {playlists.map((p, idx) => {
           const customImg = resolveCover(p.cover);
@@ -747,26 +782,36 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
 
       {/* Верхняя панель переключения */}
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <div className="flex rounded-full bg-plum/70 p-1 ring-1 ring-white/10">
+        <div className="flex flex-wrap rounded-full bg-plum/70 p-1 ring-1 ring-white/10">
           <button
             type="button"
             onClick={() => setSub('all')}
-            className={`flex items-center gap-2 rounded-full px-4 py-1.5 transition ${
+            className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 transition ${
               sub === 'all' ? 'bg-lilac font-semibold text-ink shadow-sm' : 'text-lilac/75 hover:text-lilac'
             }`}
           >
             <Music size={15} />
-            <span>Все треки</span>
+            <span>Все</span>
           </button>
           <button
             type="button"
             onClick={() => setSub('playlists')}
-            className={`flex items-center gap-2 rounded-full px-4 py-1.5 transition ${
+            className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 transition ${
               sub === 'playlists' ? 'bg-lilac font-semibold text-ink shadow-sm' : 'text-lilac/75 hover:text-lilac'
             }`}
           >
             <ListMusic size={15} />
             <span>Плейлисты{playlists.length > 0 ? ` (${playlists.length})` : ''}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSub('top')}
+            className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 transition ${
+              sub === 'top' ? 'bg-gold font-semibold text-ink shadow-sm' : 'text-lilac/75 hover:text-lilac'
+            }`}
+          >
+            <Trophy size={15} />
+            <span>Наш топ{topTracks.length > 0 ? ` (${topTracks.length})` : ''}</span>
           </button>
         </div>
 
@@ -778,7 +823,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
           }`}
         >
           {adding ? <X size={16} /> : <Plus size={16} />}
-          <span>{adding ? 'Закрыть' : 'Добавить трек'}</span>
+          <span>{adding ? 'Закрыть' : 'Добавить'}</span>
         </button>
       </div>
 
@@ -881,9 +926,62 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
         )}
       </AnimatePresence>
 
-      {/* Плавный переход между «Все треки» и «Плейлисты» */}
+      {/* Плавный переход между «Все треки», «Плейлисты» и «Наш топ» */}
       <AnimatePresence mode="wait">
-        {sub === 'all' ? (
+        {sub === 'top' ? (
+          <motion.div
+            key="view-top"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            className={card + ' grid gap-3'}
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="font-hand text-3xl text-gold">Наш музыкальный топ</h2>
+              <span className="text-xs text-lilac/55">по вашим сердечкам</span>
+            </div>
+            {topTracks.length === 0 ? (
+              <p className="py-6 text-center text-sm text-lilac/55">
+                Включите любой трек во вкладке «Все» и поставьте ему сердечки, чтобы собрать ваш рейтинг 💗
+              </p>
+            ) : (
+              <div className="grid gap-2">
+                {topTracks.map(({ track, totalHearts }, idx) => {
+                  const rMap = ratings[track.id] || {};
+                  const tags = Object.values(rMap).map((x) => x.tag).filter(Boolean);
+                  const isCurrent = pl.track?.id === track.id;
+                  return (
+                    <button
+                      key={track.id}
+                      type="button"
+                      onClick={() => pl.playById(track.id)}
+                      className={`flex items-center gap-3 rounded-2xl p-3 text-left transition ${
+                        isCurrent ? 'bg-coral/20 ring-1 ring-coral' : 'bg-ink/50 hover:bg-ink/80'
+                      }`}
+                    >
+                      <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-xs font-bold ${
+                        idx === 0 ? 'bg-gold text-ink' : 'bg-white/10 text-lilac'
+                      }`}>
+                        {idx + 1}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold text-lilac">{track.title}</p>
+                        {tags.length > 0 && (
+                          <p className="mt-0.5 truncate text-xs text-coral">{tags.join(' · ')}</p>
+                        )}
+                      </div>
+                      <span className="flex shrink-0 items-center gap-1 rounded-full bg-coral/15 px-2.5 py-1 text-xs font-bold text-coral">
+                        <Heart size={12} className="fill-coral" />
+                        <span>{totalHearts}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </motion.div>
+        ) : sub === 'all' ? (
           <motion.div
             key="view-all"
             initial={{ opacity: 0, y: 10 }}
@@ -894,23 +992,65 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
           >
             <PlayerCard pl={pl} onRemove={removeById} />
             {pl.track && (
-              <div className="flex items-center justify-between gap-3 rounded-2xl bg-plum/60 px-4 py-2.5 ring-1 ring-white/10">
-                <div className="min-w-0 flex-1">
-                  <p className="text-[11px] text-lilac/55">Выбранный трек</p>
-                  <p className="truncate text-sm font-medium text-lilac">{pl.track.title}</p>
+              <div className="grid gap-3 rounded-2xl bg-plum/60 p-3.5 ring-1 ring-white/10">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[11px] text-lilac/55">Выбранный трек</p>
+                    <p className="truncate text-sm font-medium text-lilac">{pl.track.title}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openSodPicker(pl.track!.id, pl.track!.title)}
+                    className={`flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition active:scale-95 ${
+                      songOfDay?.trackId === pl.track.id
+                        ? 'bg-gold text-ink'
+                        : 'bg-ink/70 text-gold ring-1 ring-gold/40 hover:ring-gold'
+                    }`}
+                  >
+                    <Sparkles size={14} />
+                    <span>{songOfDay?.trackId === pl.track.id ? 'Песня дня ✓' : 'Песней дня'}</span>
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => openSodPicker(pl.track!.id, pl.track!.title)}
-                  className={`flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition active:scale-95 ${
-                    songOfDay?.trackId === pl.track.id
-                      ? 'bg-gold text-ink'
-                      : 'bg-ink/70 text-gold ring-1 ring-gold/40 hover:ring-gold'
-                  }`}
-                >
-                  <Sparkles size={14} />
-                  <span>{songOfDay?.trackId === pl.track.id ? 'Песня дня ✓' : 'Песней дня'}</span>
-                </button>
+
+                {/* Оценка трека и стикер-реакция */}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2.5">
+                  <div className="flex items-center gap-1">
+                    {[1, 2, 3, 4, 5].map((n) => {
+                      const active = (myActiveRating?.hearts || 0) >= n;
+                      return (
+                        <button
+                          key={n}
+                          type="button"
+                          onClick={() => rateTrack(pl.track!.id, { hearts: n })}
+                          className="p-0.5 transition active:scale-125"
+                        >
+                          <Heart size={18} className={active ? 'fill-coral text-coral' : 'text-lilac/35'} />
+                        </button>
+                      );
+                    })}
+                    {partnerActiveRating && (
+                      <span className="ml-2 rounded-full bg-ink/70 px-2.5 py-0.5 text-[11px] text-coral">
+                        ♥ {partnerActiveRating.hearts}/5 {partnerActiveRating.tag || ''}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {SONG_TAGS.map((tg) => (
+                      <button
+                        key={tg}
+                        type="button"
+                        onClick={() => rateTrack(pl.track!.id, { tag: tg })}
+                        className={`rounded-full px-2.5 py-1 text-[11px] transition ${
+                          myActiveRating?.tag === tg
+                            ? 'bg-coral font-semibold text-ink'
+                            : 'bg-ink/55 text-lilac/75 ring-1 ring-white/10'
+                        }`}
+                      >
+                        {tg}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             )}
             {playlistsBlock}

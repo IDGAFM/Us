@@ -6,6 +6,7 @@ import { asset, coverSrc, HeartsRain, usePlayer } from '../extras';
 import { DateField } from '../components/DateField';
 import { Tile } from '../components/Tile';
 import { useLive, useNow } from '../shared/hooks';
+import { type SongRatingsMap, type VibeMap } from '../shared/types';
 import { DAYS, MONTHS, YEARS, btn, card, inp, plural } from '../shared/ui';
 import { ymd } from '../shared/utils';
 
@@ -20,7 +21,9 @@ const WISH_CATS: Record<WishCat, { label: string; single: string; emoji: string 
   try: { label: 'Попробовать', single: 'Попробовать', emoji: '✨' },
 };
 
-export function HomeTab({ onSurprise, pl }: { onSurprise: () => void; pl: ReturnType<typeof usePlayer> }) {
+const SOD_TAGS = ['🔥 В топ', '😭 До мурашек', '💃 На повтор', '🌙 Вайб'] as const;
+
+export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise: () => void; pl: ReturnType<typeof usePlayer> }) {
   const now = useNow();
   const [rainKey, setRainKey] = useState(0);
   const rm = useReducedMotion();
@@ -37,6 +40,78 @@ export function HomeTab({ onSurprise, pl }: { onSurprise: () => void; pl: Return
     return true;
   };
 
+  // Realtime вайб партнёра
+  const partnerVibe = useMemo(() => {
+    try {
+      const o = JSON.parse(cfg.vibe_check || '{}') as VibeMap;
+      const entry = Object.entries(o).find(([uid]) => uid !== me);
+      return entry ? entry[1] : null;
+    } catch {
+      return null;
+    }
+  }, [cfg.vibe_check, me]);
+
+  // Последняя каракуля с холста
+  // Новые каракули лежат в Storage (в таблице только путь), старые — как раньше, в поле img
+  const doodle = useMemo<{ img?: string; path?: string; author?: string; updatedAt?: string; kind?: 'free' | 'pixel' } | null>(() => {
+    try {
+      const o = JSON.parse(cfg.doodle_card || '');
+      return o && (typeof o.path === 'string' || typeof o.img === 'string') ? o : null;
+    } catch {
+      return null;
+    }
+  }, [cfg.doodle_card]);
+
+  const [doodleUrl, setDoodleUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!doodle) {
+      setDoodleUrl(null);
+      return;
+    }
+    if (!doodle.path) {
+      setDoodleUrl(doodle.img ?? null);
+      return;
+    }
+    let alive = true;
+    sb.storage
+      .from('album')
+      .createSignedUrl(doodle.path, 86400)
+      .then(({ data }) => {
+        if (!alive) return;
+        const u = data?.signedUrl;
+        // t=… — чтобы после новой каракули браузер не показывал старую из кэша
+        setDoodleUrl(u ? `${u}${u.includes('?') ? '&' : '?'}t=${encodeURIComponent(doodle.updatedAt ?? '')}` : (doodle.img ?? null));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [doodle]);
+
+  // Оценки треков
+  const ratings = useMemo<SongRatingsMap>(() => {
+    try {
+      const o = JSON.parse(cfg.song_ratings || '{}');
+      return o && typeof o === 'object' ? o : {};
+    } catch {
+      return {};
+    }
+  }, [cfg.song_ratings]);
+
+  const rateSod = async (trackId: string, patch: { hearts?: number; tag?: string }) => {
+    const curTrack = ratings[trackId] || {};
+    const curMine = curTrack[me] || { hearts: 5 };
+    const nextMine = {
+      hearts: patch.hearts ?? curMine.hearts,
+      tag: patch.tag !== undefined ? (curMine.tag === patch.tag ? undefined : patch.tag) : curMine.tag,
+    };
+    const next: SongRatingsMap = {
+      ...ratings,
+      [trackId]: { ...curTrack, [me]: nextMine },
+    };
+    const { error } = await sb.from('settings').upsert({ key: 'song_ratings', value: JSON.stringify(next) });
+    if (!error) reload();
+  };
+
   // Песня дня
   const songOfDay = useMemo<SongOfDay | null>(() => {
     try {
@@ -49,13 +124,16 @@ export function HomeTab({ onSurprise, pl }: { onSurprise: () => void; pl: Return
 
   const sodTrack = songOfDay ? pl.tracks.find((t) => t.id === songOfDay.trackId) : undefined;
   const sodPlaying = !!(sodTrack && pl.track?.id === sodTrack.id && pl.playing);
+  const sodRatings = sodTrack ? ratings[sodTrack.id] || {} : {};
+  const mySodRating = sodRatings[me];
+  const partnerSodRating = Object.entries(sodRatings).find(([uid]) => uid !== me)?.[1];
 
   const clearSongOfDay = async () => {
     await sb.from('settings').delete().eq('key', 'song_of_day');
     reload();
   };
 
-  // Хотелки и планы + рулетка (рулетка крутит только игры и фильмы)
+  // Хотелки и планы + рулетка
   const wishlist = useMemo<WishItem[]>(() => {
     try {
       const arr = JSON.parse(cfg.wishlist || '[]');
@@ -198,6 +276,41 @@ export function HomeTab({ onSurprise, pl }: { onSurprise: () => void; pl: Return
       </div>
       {rainKey > 0 && <HeartsRain key={rainKey} onDone={() => setRainKey(0)} />}
 
+      {/* Live вайб-статус партнёра */}
+      {partnerVibe && (
+        <section className="flex items-center justify-between gap-3 rounded-3xl bg-plum/70 px-4 py-3 ring-1 ring-coral/35 backdrop-blur">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-emerald-400" />
+            <div className="min-w-0">
+              <p className="text-[11px] text-lilac/60">Сейчас у второй половинки ♥</p>
+              <p className="truncate text-sm font-semibold text-lilac">{partnerVibe.mode}</p>
+            </div>
+          </div>
+          <span className="shrink-0 rounded-full bg-ink/70 px-3 py-1 text-xs font-bold text-gold ring-1 ring-white/10">
+            🔋 {partnerVibe.battery}%
+          </span>
+        </section>
+      )}
+
+      {/* Открытка с каракулей с холста */}
+      {doodle && doodleUrl && (
+        <section className={card + ' flex items-center justify-between gap-4'}>
+          <div className="grid gap-1">
+            <span className="text-xs font-semibold uppercase tracking-wider text-coral">
+              {doodle.author && doodle.author !== me ? '🎨 Рисунок от партнёра ♥' : '🎨 Наша открытка'}
+            </span>
+            <p className="font-hand text-3xl text-lilac">Свежая каракуля с холста</p>
+            <p className="text-xs text-lilac/55">Нарисовать новую можно во вкладке «Холст»</p>
+          </div>
+          <img
+            src={doodleUrl}
+            alt="Каракуля"
+            style={{ imageRendering: doodle.kind === 'pixel' ? 'pixelated' : 'auto' }}
+            className="h-24 w-24 shrink-0 rounded-2xl object-cover shadow-lg ring-1 ring-white/15"
+          />
+        </section>
+      )}
+
       {sodTrack && (
         <section className={card + ' grid gap-3'}>
           <div className="flex items-center justify-between">
@@ -232,6 +345,44 @@ export function HomeTab({ onSurprise, pl }: { onSurprise: () => void; pl: Return
               )}
             </div>
           </div>
+
+          {/* Оценка песни дня сердечками + реакция партнёра */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2.5">
+            <div className="flex items-center gap-1">
+              {[1, 2, 3, 4, 5].map((n) => {
+                const active = (mySodRating?.hearts || 0) >= n;
+                return (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => rateSod(sodTrack.id, { hearts: n })}
+                    className="p-0.5 transition active:scale-125"
+                  >
+                    <Heart size={16} className={active ? 'fill-coral text-coral' : 'text-lilac/35'} />
+                  </button>
+                );
+              })}
+              {partnerSodRating && (
+                <span className="ml-2 rounded-full bg-ink/70 px-2.5 py-0.5 text-[11px] text-coral">
+                  ♥ {partnerSodRating.hearts}/5 {partnerSodRating.tag || ''}
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {SOD_TAGS.map((tg) => (
+                <button
+                  key={tg}
+                  type="button"
+                  onClick={() => rateSod(sodTrack.id, { tag: tg })}
+                  className={`rounded-full px-2 py-0.5 text-[11px] transition ${
+                    mySodRating?.tag === tg ? 'bg-coral font-semibold text-ink' : 'bg-ink/55 text-lilac/70'
+                  }`}
+                >
+                  {tg}
+                </button>
+              ))}
+            </div>
+          </div>
         </section>
       )}
 
@@ -260,7 +411,6 @@ export function HomeTab({ onSurprise, pl }: { onSurprise: () => void; pl: Return
           </div>
         </div>
 
-        {/* Фильтр: Все / Сходить / Игры / Фильмы / Попробовать */}
         <div className="flex flex-wrap gap-1.5 text-xs">
           <button
             type="button"
@@ -287,7 +437,6 @@ export function HomeTab({ onSurprise, pl }: { onSurprise: () => void; pl: Return
           })}
         </div>
 
-        {/* Окно рулетки (прокрутка и результат) */}
         <AnimatePresence mode="wait">
           {spinning && previewItem ? (
             <motion.div
@@ -349,7 +498,6 @@ export function HomeTab({ onSurprise, pl }: { onSurprise: () => void; pl: Return
           ) : null}
         </AnimatePresence>
 
-        {/* Добавление идеи */}
         <div className="grid gap-2">
           <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
             {(Object.keys(WISH_CATS) as WishCat[]).map((k) => (
@@ -377,7 +525,6 @@ export function HomeTab({ onSurprise, pl }: { onSurprise: () => void; pl: Return
           </div>
         </div>
 
-        {/* Список */}
         {visibleWishes.length === 0 ? (
           <p className="py-3 text-center text-xs text-lilac/50">Пока пусто — добавьте первую идею ✨</p>
         ) : (

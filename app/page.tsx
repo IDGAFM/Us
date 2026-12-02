@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Home, Image as Img, Loader2, LogOut, Music, Smile } from 'lucide-react';
+import { Home, Image as Img, Loader2, LogOut, Music, Paintbrush, Smile } from 'lucide-react';
 import { type Session } from '@supabase/supabase-js';
 import { sb } from '../lib/supabase';
 import { MiniPlayer, Surprise, usePlayer, type ExtraTrack } from './extras';
@@ -10,6 +10,7 @@ import { useLive } from './shared/hooks';
 import { type Song, type Tab } from './shared/types';
 import { sourceBadge, urlCache } from './shared/utils';
 import { AlbumTab } from './tabs/AlbumTab';
+import { DrawTab } from './tabs/DrawTab';
 import { HomeTab } from './tabs/HomeTab';
 import { MoodTab } from './tabs/MoodTab';
 import { MusicTab } from './tabs/MusicTab';
@@ -58,7 +59,13 @@ export default function App() {
 
   if (!ready) return <main className="grid min-h-screen place-items-center"><Loader2 className="animate-spin text-coral" /></main>;
   if (!s) return <Login />;
-  const tabs = [['home', Home, 'Мы'], ['album', Img, 'Альбом'], ['mood', Smile, 'Чувства'], ['music', Music, 'Музыка']] as const;
+  const tabs = [
+    ['home', Home, 'Мы'],
+    ['album', Img, 'Альбом'],
+    ['mood', Smile, 'Чувства'],
+    ['music', Music, 'Музыка'],
+    ['draw', Paintbrush, 'Холст'],
+  ] as const;
 
   return (
     <>
@@ -67,20 +74,21 @@ export default function App() {
           <h1 className="font-hand text-6xl text-lilac">Мы</h1>
           <button onClick={() => sb.auth.signOut()} aria-label="Выйти" className="p-2 text-lilac/50"><LogOut size={18} /></button>
         </header>
-        {tab === 'home' && <HomeTab onSurprise={() => setSurpriseKey((k) => k + 1)} pl={pl} />}
+        {tab === 'home' && <HomeTab me={s.user.id} onSurprise={() => setSurpriseKey((k) => k + 1)} pl={pl} />}
         {tab === 'album' && <AlbumTab me={s.user.id} />}
         {tab === 'mood' && <MoodTab me={s.user.id} />}
         {tab === 'music' && <MusicTab me={s.user.id} pl={pl} songs={songs} reloadSongs={reloadSongs} />}
+        {tab === 'draw' && <DrawTab me={s.user.id} />}
       </main>
       {pl.audio}
       {tab !== 'music' && <MiniPlayer pl={pl} />}
       {surpriseKey > 0 && <Surprise key={surpriseKey} pl={pl} onClose={() => setSurpriseKey(0)} />}
-      <nav className="fixed inset-x-0 bottom-3 z-50 flex justify-center px-4 pb-[env(safe-area-inset-bottom)]">
+      <nav className="fixed inset-x-0 bottom-3 z-50 flex justify-center px-3 pb-[env(safe-area-inset-bottom)]">
         <div className="flex gap-1 rounded-full bg-ink/85 p-1.5 ring-1 ring-white/10 backdrop-blur-xl">
           {tabs.map(([id, Ic, name]) => (
-            <button key={id} onClick={() => setTab(id)} aria-label={name} className="relative rounded-full px-4 py-2.5 text-sm">
+            <button key={id} onClick={() => setTab(id)} aria-label={name} className="relative rounded-full px-3.5 py-2.5 text-sm">
               {tab === id && <motion.span layoutId="pill" className="absolute inset-0 rounded-full bg-coral" transition={{ type: 'spring', stiffness: 400, damping: 32 }} />}
-              <span className={`relative z-10 flex items-center gap-2 ${tab === id ? 'font-semibold text-ink' : 'text-lilac/70'}`}><Ic size={18} />{tab === id && name}</span>
+              <span className={`relative z-10 flex items-center gap-1.5 ${tab === id ? 'font-semibold text-ink' : 'text-lilac/70'}`}><Ic size={18} />{tab === id && name}</span>
             </button>
           ))}
         </div>

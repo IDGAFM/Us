@@ -1,9 +1,9 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { BookOpen, Check, LayoutGrid, Loader2, Move, Plus, RotateCcw } from 'lucide-react';
 import { sb } from '../../lib/supabase';
 import { Media } from '../components/Media';
 import { useLive } from '../shared/hooks';
-import { type Photo } from '../shared/types';
+import { type Photo, type PhotoReaction, type PhotoReactions } from '../shared/types';
 import { card, inp } from '../shared/ui';
 import { prepare, urlCache } from '../shared/utils';
 import { Book } from './album/Book';
@@ -12,6 +12,26 @@ import { Viewer } from './album/Viewer';
 import { FRAME_STYLES, PAGE_AR, buildAlbumItems, clamp, defaultSlot, getPhotoStyle, rnd, type AddSlot, type FrameStyle, type LP, type Lay, type PerPage, type SurfaceEntry, useMobile } from './album/helpers';
 
 export const chip = 'flex items-center gap-1.5 rounded-full px-3.5 py-2 text-sm ring-1 ring-white/15 active:scale-95 disabled:opacity-35';
+
+function parseReactions(raw?: string): PhotoReactions {
+  try {
+    const o = JSON.parse(raw || '{}');
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return {};
+    const res: PhotoReactions = {};
+    for (const [uid, val] of Object.entries(o)) {
+      if (typeof val === 'string' && val) res[uid] = { emoji: val };
+      else if (val && typeof val === 'object' && typeof (val as any).emoji === 'string') {
+        res[uid] = {
+          emoji: (val as any).emoji,
+          note: typeof (val as any).note === 'string' ? (val as any).note : undefined,
+        };
+      }
+    }
+    return res;
+  } catch {
+    return {};
+  }
+}
 
 export function AlbumTab({ me }: { me: string }) {
   const [photos, reload] = useLive<Photo[]>('photos', async () => {
@@ -48,6 +68,14 @@ export function AlbumTab({ me }: { me: string }) {
     const { error } = await sb.from('settings').upsert({ key: 'album_per', value: String(n) });
     if (!error) reloadCfg();
   };
+
+  const reactionsMap = useMemo(() => {
+    const map: Record<string, PhotoReactions> = {};
+    for (const p of photos) {
+      map[p.id] = parseReactions(cfg['react:' + p.id]);
+    }
+    return map;
+  }, [photos, cfg]);
 
   const laid = buildAlbumItems(photos, cfg, over, per);
   const totalSlots = laid.length + 1;
@@ -188,18 +216,9 @@ export function AlbumTab({ me }: { me: string }) {
   const caption = async (p: Photo, v: string) => { await sb.from('photos').update({ caption: v.trim() || null }).eq('id', p.id); reload(); };
   const jump = (n: number) => { setG(laid[n].pg + 2); setBook(true); };
 
-  const getReactions = (photoId: string): Record<string, string> => {
-    try {
-      const o = JSON.parse(cfg['react:' + photoId] || '{}');
-      return o && typeof o === 'object' && !Array.isArray(o) ? o : {};
-    } catch {
-      return {};
-    }
-  };
-
-  const toggleReaction = async (p: Photo, emoji: string | null) => {
-    const next = { ...getReactions(p.id) };
-    if (emoji) next[me] = emoji;
+  const setReaction = async (p: Photo, val: PhotoReaction | null) => {
+    const next = { ...(reactionsMap[p.id] || {}) };
+    if (val) next[me] = val;
     else delete next[me];
 
     if (Object.keys(next).length === 0) {
@@ -222,6 +241,7 @@ export function AlbumTab({ me }: { me: string }) {
         sel={sel}
         busy={busy}
         defaultStyle={defaultStyle}
+        reactionsMap={reactionsMap}
         onSel={setSel}
         onOpen={(p) => setOpen(p.id)}
         onLay={(id, l) => setLay(id, l)}
@@ -250,7 +270,6 @@ export function AlbumTab({ me }: { me: string }) {
           ? <button onClick={stopEdit} className="flex items-center gap-1 rounded-full bg-gold px-4 py-2 font-semibold text-ink"><Check size={16} />Готово</button>
           : <button onClick={startEdit} className="flex items-center gap-1 rounded-full px-4 py-2 ring-1 ring-gold/60 text-gold"><Move size={16} />Расставить</button>)}
 
-        {/* Выбор стиля рамки для новых фото перед добавлением */}
         <div className="flex flex-wrap items-center gap-1 rounded-full bg-plum/80 p-1 ring-1 ring-white/15">
           <span className="px-2 text-xs text-lilac/70">Стиль новых:</span>
           {FRAME_STYLES.map((st) => (
@@ -282,6 +301,7 @@ export function AlbumTab({ me }: { me: string }) {
           : <div className="columns-2 gap-4 sm:columns-3">
               {[...laid].reverse().map((p) => {
                 const st = getPhotoStyle(p.lay);
+                const rList = Object.values(reactionsMap[p.id] || {});
                 const tableCardCls =
                   st === 'film'
                     ? 'bg-[#16131D] text-gold ring-1 ring-white/15'
@@ -296,11 +316,21 @@ export function AlbumTab({ me }: { me: string }) {
                   <button
                     key={p.id}
                     onClick={() => jump(p.idx)}
-                    className={`mb-4 block w-full break-inside-avoid p-2 pb-3 text-left shadow-xl transition hover:rotate-0 ${tableCardCls}`}
+                    className={`relative mb-4 block w-full break-inside-avoid p-2 pb-3 text-left shadow-xl transition hover:rotate-0 ${tableCardCls}`}
                     style={{ transform: `rotate(${((p.idx * 7) % 5) - 2}deg)` }}
                   >
                     <Media key={p.id} p={p} cls="w-full rounded-sm" />
                     <p className="mt-2 min-h-[1.5rem] px-1 font-hand text-xl leading-6">{p.caption}</p>
+                    {rList.length > 0 && (
+                      <div className="mt-1 flex flex-wrap gap-1 px-1">
+                        {rList.map((r, i) => (
+                          <span key={i} className="inline-flex items-center gap-1 rounded-full bg-black/15 px-2 py-0.5 text-xs">
+                            <span>{r.emoji}</span>
+                            {r.note && <span className="max-w-[110px] truncate text-[11px] opacity-85">{r.note}</span>}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </button>
                 );
               })}
@@ -309,7 +339,6 @@ export function AlbumTab({ me }: { me: string }) {
       {book && editing && (
         <div className={card + ' mx-auto w-full max-w-2xl grid gap-3 text-sm'}>
           {!selP ? <p className="text-center text-lilac/70">Нажми на фото на странице, чтобы двигать его, менять ширину и высоту (<span className="text-coral">⤡</span>), стиль рамки или поворачивать (<span className="text-gold">↻</span>).</p> : <>
-            {/* Переключатель стиля рамки для выбранного фото */}
             <div className="grid gap-1.5">
               <span className="text-xs text-lilac/70">Стиль карточки</span>
               <div className="flex flex-wrap gap-1.5">
@@ -350,8 +379,8 @@ export function AlbumTab({ me }: { me: string }) {
         <Viewer
           p={opened}
           me={me}
-          reactions={getReactions(opened.id)}
-          onReact={toggleReaction}
+          reactions={reactionsMap[opened.id] || {}}
+          onReact={setReaction}
           onClose={() => setOpen(null)}
           onDel={remove}
           onCap={caption}

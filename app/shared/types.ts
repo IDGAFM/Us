@@ -1,7 +1,14 @@
-
-
 export type Photo = { id: string; path: string; kind: string; caption: string | null; author: string; created_at: string; url?: string };
 export type Mood = { id: string; emoji: string | null; body: string; author: string; created_at: string };
 export type Song = { id: string; url: string; title: string | null; note: string | null; author: string; resolvedUrl?: string };
 export type Playlist = { id: string; name: string; tracks: string[]; cover?: string };
-export type Tab = 'home' | 'album' | 'mood' | 'music';
+export type Tab = 'home' | 'album' | 'mood' | 'music' | 'draw';
+
+export type PhotoReaction = { emoji: string; note?: string };
+export type PhotoReactions = Record<string, PhotoReaction>;
+
+export type VibeEntry = { battery: number; mode: string; updatedAt: string };
+export type VibeMap = Record<string, VibeEntry>;
+
+export type SongRating = { hearts: number; tag?: string };
+export type SongRatingsMap = Record<string, Record<string, SongRating>>;

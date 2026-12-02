@@ -1,12 +1,13 @@
 import { useRef } from 'react';
 import { Loader2, Play, Plus } from 'lucide-react';
 import { Media } from '../../components/Media';
-import { type Photo } from '../../shared/types';
+import { type Photo, type PhotoReactions } from '../../shared/types';
 import { PhotoCardFrame } from './PhotoCardFrame';
 import { FRAME_STYLES, clamp, getPhotoStyle, rnd, type Drag, type FrameStyle, type LP, type Lay, type SurfaceEntry } from './helpers';
 
-export function PageSurface({ entries, editing, sel, busy, defaultStyle, onSel, onOpen, onLay, onCommit, onUpload }: {
+export function PageSurface({ entries, editing, sel, busy, defaultStyle, reactionsMap = {}, onSel, onOpen, onLay, onCommit, onUpload }: {
   entries: SurfaceEntry[]; editing: boolean; sel: string | null; busy: string; defaultStyle: FrameStyle;
+  reactionsMap?: Record<string, PhotoReactions>;
   onSel: (id: string | null) => void; onOpen: (p: Photo) => void;
   onLay: (id: string, l: Lay) => void; onCommit: (id: string) => void;
   onUpload: (f: FileList | null) => void;
@@ -70,6 +71,9 @@ export function PageSurface({ entries, editing, sel, busy, defaultStyle, onSel, 
         const p = item as LP;
         const l = p.lay, on = editing && sel === p.id;
         const frameStyle = getPhotoStyle(l);
+        const rList = Object.values(reactionsMap[p.id] || {});
+        const hasNotes = rList.some((r) => !!r.note);
+
         return (
           <div
             key={p.id}
@@ -101,6 +105,16 @@ export function PageSurface({ entries, editing, sel, busy, defaultStyle, onSel, 
                 </span>
               )}
             </PhotoCardFrame>
+
+            {!editing && rList.length > 0 && (
+              <span className="pointer-events-none absolute -bottom-1.5 -right-1 z-20 flex items-center gap-0.5 rounded-full bg-[#1A1128]/90 px-1.5 py-0.5 text-xs shadow-md ring-1 ring-white/20">
+                {rList.map((r, i) => (
+                  <span key={i}>{r.emoji}</span>
+                ))}
+                {hasNotes && <span className="ml-0.5 text-[9px] text-gold">💬</span>}
+              </span>
+            )}
+
             {on && <>
               <span onPointerDown={(e) => start(e, p, 'rot')} style={{ touchAction: 'none' }} className="absolute left-1/2 top-1 grid h-8 w-8 -translate-x-1/2 cursor-grab place-items-center rounded-full bg-gold text-base text-ink shadow ring-2 ring-white">↻</span>
               <span onPointerDown={(e) => start(e, p, 'size')} style={{ touchAction: 'none' }} className="absolute bottom-1 right-1 grid h-8 w-8 cursor-nwse-resize place-items-center rounded-full bg-coral text-base text-ink shadow ring-2 ring-white">⤡</span>
