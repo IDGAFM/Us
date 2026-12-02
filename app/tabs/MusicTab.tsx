@@ -1,0 +1,936 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { Check, Disc3, ListMusic, Loader2, Music, Pencil, Play, Plus, Sparkles, Trash2, Upload, X } from 'lucide-react';
+import { sb } from '../../lib/supabase';
+import { coverSrc, PlayerCard, usePlayer } from '../extras';
+import { useLive } from '../shared/hooks';
+import { type Playlist, type Song } from '../shared/types';
+import { btn, card, inp, plural } from '../shared/ui';
+import { prepareCover, urlCache } from '../shared/utils';
+
+// ================= МУЗЫКА: ЕДИНАЯ ПЛАСТИНКА + КАСТОМНЫЕ ОБЛОЖКИ ПЛЕЙЛИСТОВ =================
+export function MusicTab({ me, pl, songs, reloadSongs }: {
+  me: string;
+  pl: ReturnType<typeof usePlayer>;
+  songs: Song[];
+  reloadSongs: () => void;
+}) {
+  const [cfg, reloadCfg] = useLive('settings', async () => {
+    const { data } = await sb.from('settings').select('*');
+    return Object.fromEntries((data || []).map((r: any) => [r.key, r.value])) as Record<string, string>;
+  }, {} as Record<string, string>);
+
+  const [sub, setSub] = useState<'all' | 'playlists'>('all');
+  const [adding, setAdding] = useState(false);
+  const [addBusy, setAddBusy] = useState(false);
+  const [url, setUrl] = useState('');
+  const [title, setTitle] = useState('');
+  const [note, setNote] = useState('');
+  const [upBusy, setUpBusy] = useState(false);
+
+  const [openPlId, setOpenPlId] = useState<string | null>(null);
+  const [editingPl, setEditingPl] = useState<Playlist | null>(null);
+  const [plName, setPlName] = useState('');
+  const [plCover, setPlCover] = useState('');
+  const [plTracks, setPlTracks] = useState<string[]>([]);
+  const [trackQuery, setTrackQuery] = useState('');
+  const [coverBusy, setCoverBusy] = useState(false);
+  const [coverUrls, setCoverUrls] = useState<Record<string, string>>({});
+
+  const [sodDraft, setSodDraft] = useState<{ trackId: string; title: string } | null>(null);
+  const [sodNote, setSodNote] = useState('');
+  const [sodBusy, setSodBusy] = useState(false);
+
+  const [confirmDelPl, setConfirmDelPl] = useState<string | null>(null);
+  const [toast, setToast] = useState('');
+  const openedRef = useRef<HTMLDivElement>(null);
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 3200);
+  };
+
+  const songOfDay = useMemo<{ trackId: string; note?: string } | null>(() => {
+    try {
+      const o = JSON.parse(cfg.song_of_day || '');
+      return o && typeof o.trackId === 'string' ? o : null;
+    } catch {
+      return null;
+    }
+  }, [cfg.song_of_day]);
+
+  const openSodPicker = (trackId: string, trackTitle: string) => {
+    setSodDraft({ trackId, title: trackTitle });
+    setSodNote(songOfDay?.trackId === trackId ? songOfDay.note || '' : '');
+  };
+
+  const saveSongOfDay = async () => {
+    if (!sodDraft || sodBusy) return;
+    setSodBusy(true);
+    const payload = JSON.stringify({ trackId: sodDraft.trackId, note: sodNote.trim() });
+    const { error } = await sb.from('settings').upsert({ key: 'song_of_day', value: payload });
+    setSodBusy(false);
+    if (error) {
+      showToast('Не сохранилось: ' + error.message);
+      return;
+    }
+    setSodDraft(null);
+    setSodNote('');
+    reloadCfg();
+    showToast('Закреплено на главной как песня дня ✨');
+  };
+
+  const playlists = useMemo<Playlist[]>(() => {
+    try {
+      const arr = JSON.parse(cfg.playlists || '[]');
+      return Array.isArray(arr) ? arr : [];
+    } catch {
+      return [];
+    }
+  }, [cfg.playlists]);
+
+  // Динамически подписываем storage:-обложки плейлистов, чтобы ссылки не протухали
+  useEffect(() => {
+    const paths = playlists
+      .map((p) => p.cover)
+      .filter((c): c is string => !!c && c.startsWith('storage:'))
+      .map((c) => c.slice(8));
+    if (plCover.startsWith('storage:')) paths.push(plCover.slice(8));
+
+    const unique = Array.from(new Set(paths));
+    const need = unique.filter((p) => !urlCache.has(p));
+
+    const syncMap = () => {
+      const next: Record<string, string> = {};
+      unique.forEach((p) => {
+        const u = urlCache.get(p);
+        if (u) next[`storage:${p}`] = u;
+      });
+      setCoverUrls(next);
+    };
+
+    if (!need.length) {
+      syncMap();
+      return;
+    }
+
+    sb.storage
+      .from('album')
+      .createSignedUrls(need, 86400)
+      .then(({ data }) => {
+        (data || []).forEach((x) => {
+          if (x.path && x.signedUrl) urlCache.set(x.path, x.signedUrl);
+        });
+        syncMap();
+      });
+  }, [playlists, plCover]);
+
+  const resolveCover = (raw?: string) => {
+    if (!raw) return undefined;
+    if (raw.startsWith('storage:')) return coverUrls[raw];
+    return coverSrc(raw);
+  };
+
+  const toggleOpenPlaylist = (id: string) => {
+    setConfirmDelPl(null);
+    setOpenPlId((prev) => {
+      const next = prev === id ? null : id;
+      if (next) {
+        requestAnimationFrame(() => {
+          openedRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        });
+      }
+      return next;
+    });
+  };
+
+  const savePlaylists = async (next: Playlist[]) => {
+    const { error } = await sb.from('settings').upsert({ key: 'playlists', value: JSON.stringify(next) });
+    if (error) {
+      showToast('Не сохранилось: ' + error.message);
+      return;
+    }
+    reloadCfg();
+  };
+
+  const add = async () => {
+    const cleanUrl = url.trim();
+    if (!cleanUrl || addBusy) return;
+    setAddBusy(true);
+    const { error } = await sb.from('songs').insert({
+      url: cleanUrl,
+      title: title.trim() || null,
+      note: note.trim() || null,
+    });
+    setAddBusy(false);
+    if (error) {
+      showToast('Не добавилось: ' + error.message);
+      return;
+    }
+    setUrl('');
+    setTitle('');
+    setNote('');
+    setAdding(false);
+    reloadSongs();
+  };
+
+  const uploadAudio = async (files: FileList | null) => {
+    const f = files?.[0];
+    if (!f) return;
+    if (f.size > 35 * 1024 * 1024) {
+      showToast('Файл больше 35 МБ — лучше добавить ссылкой');
+      return;
+    }
+    setUpBusy(true);
+    const ext = (f.name.split('.').pop() || 'mp3').toLowerCase();
+    const path = `${me}/audio/${crypto.randomUUID()}.${ext}`;
+    const up = await sb.storage.from('album').upload(path, f, { contentType: f.type || 'audio/mpeg' });
+    if (up.error) {
+      showToast('Не загрузилось: ' + up.error.message);
+      setUpBusy(false);
+      return;
+    }
+    const cleanName = f.name.replace(/\.[^.]+$/, '');
+    await sb.from('songs').insert({
+      url: `storage:${path}`,
+      title: title.trim() || cleanName,
+      note: note.trim() || null,
+    });
+    setUrl('');
+    setTitle('');
+    setNote('');
+    setUpBusy(false);
+    setAdding(false);
+    reloadSongs();
+  };
+
+  const uploadPlaylistCover = async (files: FileList | null) => {
+    const f = files?.[0];
+    if (!f) return;
+    setCoverBusy(true);
+    try {
+      const blob = await prepareCover(f);
+      const path = `${me}/covers/${crypto.randomUUID()}.jpg`;
+      const up = await sb.storage.from('album').upload(path, blob, { contentType: 'image/jpeg' });
+      if (up.error) {
+        showToast('Не загрузилась обложка: ' + up.error.message);
+      } else {
+        if (plCover.startsWith('storage:')) {
+          sb.storage.from('album').remove([plCover.slice(8)]).catch(() => {});
+        }
+        const { data: signed } = await sb.storage.from('album').createSignedUrl(path, 86400);
+        if (signed?.signedUrl) urlCache.set(path, signed.signedUrl);
+        setPlCover(`storage:${path}`);
+      }
+    } catch {
+      showToast('Не удалось обработать обложку');
+    }
+    setCoverBusy(false);
+  };
+
+  const removeById = async (trackId: string) => {
+    if (!trackId.startsWith('db:')) return;
+    const dbId = trackId.slice(3);
+    const s = songs.find((x) => x.id === dbId);
+    if (!s) return;
+    if (pl.track?.id === trackId) pl.clear();
+    if (s.url.startsWith('storage:')) {
+      await sb.storage.from('album').remove([s.url.slice(8)]);
+    }
+    await sb.from('songs').delete().eq('id', dbId);
+    reloadSongs();
+  };
+
+  const startNewPlaylist = () => {
+    setEditingPl({ id: crypto.randomUUID(), name: '', tracks: [], cover: '' });
+    setPlName('');
+    setPlCover('');
+    setPlTracks([]);
+    setTrackQuery('');
+    setConfirmDelPl(null);
+  };
+
+  const startEditPlaylist = (p: Playlist) => {
+    setEditingPl(p);
+    setPlName(p.name);
+    setPlCover(p.cover || '');
+    setPlTracks(p.tracks);
+    setTrackQuery('');
+    setConfirmDelPl(null);
+  };
+
+  const toggleTrack = (uid: string) => {
+    setPlTracks((prev) => (prev.includes(uid) ? prev.filter((x) => x !== uid) : [...prev, uid]));
+  };
+
+  const commitPlaylist = async () => {
+    if (!editingPl) return;
+    const name = plName.trim() || 'Наш плейлист';
+    const nextItem: Playlist = {
+      id: editingPl.id,
+      name,
+      tracks: plTracks,
+      cover: plCover.trim() || undefined,
+    };
+    const exists = playlists.some((x) => x.id === editingPl.id);
+    const next = exists ? playlists.map((x) => (x.id === editingPl.id ? nextItem : x)) : [nextItem, ...playlists];
+    await savePlaylists(next);
+    setOpenPlId(nextItem.id);
+    setEditingPl(null);
+  };
+
+  const deletePlaylist = async (p: Playlist) => {
+    if (p.cover?.startsWith('storage:')) {
+      sb.storage.from('album').remove([p.cover.slice(8)]).catch(() => {});
+    }
+    await savePlaylists(playlists.filter((x) => x.id !== p.id));
+    if (openPlId === p.id) setOpenPlId(null);
+    setConfirmDelPl(null);
+  };
+
+  const playPlaylist = (p: Playlist) => {
+    const firstValid = p.tracks.find((uid) => pl.tracks.some((t) => t.id === uid));
+    if (!firstValid) {
+      showToast('В плейлисте пока нет доступных треков');
+      return;
+    }
+    pl.playById(firstValid);
+  };
+
+  const openedPlaylist = playlists.find((x) => x.id === openPlId);
+
+  const filteredTracks = useMemo(() => {
+    const q = trackQuery.trim().toLowerCase();
+    if (!q) return pl.tracks;
+    return pl.tracks.filter(
+      (t) =>
+        t.title.toLowerCase().includes(q) ||
+        (t.note && t.note.toLowerCase().includes(q)) ||
+        (t.badge && t.badge.toLowerCase().includes(q))
+    );
+  }, [pl.tracks, trackQuery]);
+
+  const playlistsBlock = (
+    <motion.section
+      layout
+      initial={{ opacity: 0, y: 14 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+      className="grid gap-4 pt-2"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5">
+          <h2 className="font-hand text-3xl text-lilac/85">Плейлисты</h2>
+          {playlists.length > 0 && (
+            <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-xs tabular-nums text-lilac/70">
+              {playlists.length}
+            </span>
+          )}
+        </div>
+
+        <motion.button
+          type="button"
+          whileTap={{ scale: 0.95 }}
+          onClick={startNewPlaylist}
+          className="flex items-center gap-1.5 rounded-full bg-gold px-4 py-2 text-xs font-semibold text-ink shadow-md shadow-gold/15 transition"
+        >
+          <Plus size={15} />
+          <span>Новый плейлист</span>
+        </motion.button>
+      </div>
+
+      {/* Редактор / создание плейлиста */}
+      <AnimatePresence>
+        {editingPl && (
+          <motion.div
+            key="playlist-editor"
+            initial={{ opacity: 0, y: 12, scale: 0.985 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -10, scale: 0.985 }}
+            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+            className={card + ' grid gap-3.5 ring-1 ring-gold/35'}
+          >
+            <div className="flex items-center justify-between">
+              <span className="font-hand text-3xl text-gold">
+                {playlists.some((x) => x.id === editingPl.id) ? 'Настроить плейлист' : 'Новый плейлист'}
+              </span>
+              <button type="button" onClick={() => setEditingPl(null)} className="rounded-full p-1 text-lilac/60 hover:text-lilac">
+                <X size={18} />
+              </button>
+            </div>
+
+            <input
+              className={inp}
+              placeholder="Название (например: Вечер вдвоём)"
+              value={plName}
+              onChange={(e) => setPlName(e.target.value)}
+            />
+
+            {/* Обложка */}
+            <div className="flex items-center gap-3 rounded-2xl bg-ink/45 p-3 ring-1 ring-white/10">
+              <div className="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-xl bg-plum ring-1 ring-white/15">
+                {resolveCover(plCover) ? (
+                  <img src={resolveCover(plCover)} alt="" className="h-full w-full object-cover" />
+                ) : (
+                  <ListMusic size={24} className="text-gold/70" />
+                )}
+              </div>
+              <div className="grid flex-1 gap-2">
+                <div className="flex flex-wrap gap-2">
+                  <label className="flex cursor-pointer items-center gap-1.5 rounded-xl bg-plum px-3 py-1.5 text-xs font-medium text-lilac ring-1 ring-white/15 transition hover:ring-coral">
+                    {coverBusy ? <Loader2 className="animate-spin" size={14} /> : <Upload size={14} />}
+                    <span>{coverBusy ? 'Сжимаю…' : 'Загрузить фото'}</span>
+                    <input
+                      type="file"
+                      accept="image/*,.heic,.heif"
+                      hidden
+                      disabled={coverBusy}
+                      onChange={(e) => {
+                        uploadPlaylistCover(e.target.files);
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                  {plCover && (
+                    <button
+                      type="button"
+                      onClick={() => setPlCover('')}
+                      className="rounded-xl px-2.5 py-1.5 text-xs text-coral ring-1 ring-white/15 hover:bg-coral/10"
+                    >
+                      Убрать
+                    </button>
+                  )}
+                </div>
+                <input
+                  className={inp + ' !rounded-xl !px-3 !py-1.5 text-xs'}
+                  placeholder="Или ссылка на картинку (https://...)"
+                  value={plCover.startsWith('storage:') ? '' : plCover}
+                  onChange={(e) => setPlCover(e.target.value)}
+                />
+              </div>
+            </div>
+
+            {/* Выбор треков в плейлист */}
+            <div className="grid gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-lilac/75">
+                  Треки в плейлисте: <strong className="text-gold">{plTracks.length}</strong>
+                </span>
+                {pl.tracks.length > 6 && (
+                  <input
+                    className="w-44 rounded-full bg-ink/60 px-3 py-1 text-xs text-lilac ring-1 ring-white/15 outline-none placeholder:text-lilac/40 focus:ring-coral"
+                    placeholder="Поиск трека…"
+                    value={trackQuery}
+                    onChange={(e) => setTrackQuery(e.target.value)}
+                  />
+                )}
+              </div>
+
+              <div className="grid max-h-64 gap-1.5 overflow-y-auto pr-1">
+                {filteredTracks.map((item) => {
+                  const checked = plTracks.includes(item.id);
+                  const src = coverSrc(item.cover);
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => toggleTrack(item.id)}
+                      className={`flex items-center gap-3 rounded-2xl p-2 text-left transition ${
+                        checked ? 'bg-coral/20 ring-1 ring-coral' : 'bg-ink/40 hover:bg-ink/65'
+                      }`}
+                    >
+                      <div className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-xl bg-plum">
+                        {src ? <img src={src} alt="" className="h-full w-full object-cover" /> : <Music size={15} className="text-gold" />}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium text-lilac">{item.title}</p>
+                        <p className="truncate text-xs text-lilac/50">{item.note || item.badge || 'В списке'}</p>
+                      </div>
+                      <span
+                        className={`grid h-6 w-6 shrink-0 place-items-center rounded-full transition ${
+                          checked ? 'bg-coral text-ink' : 'ring-1 ring-white/25'
+                        }`}
+                      >
+                        {checked && <Check size={14} />}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <button className={btn} onClick={commitPlaylist} disabled={coverBusy}>
+              Сохранить плейлист
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Плавное раскрытие выбранного плейлиста */}
+      <AnimatePresence mode="wait">
+        {openedPlaylist && !editingPl && (
+          <motion.div
+            ref={openedRef}
+            key={openedPlaylist.id}
+            layout
+            initial={{ opacity: 0, y: 18, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -12, scale: 0.97 }}
+            transition={{ type: 'spring', stiffness: 360, damping: 28, mass: 0.9 }}
+            className={card + ' grid gap-3.5 ring-1 ring-gold/30 shadow-xl shadow-black/30'}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-3.5">
+                {resolveCover(openedPlaylist.cover) ? (
+                  <motion.img
+                    initial={{ scale: 0.9, opacity: 0.6 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                    transition={{ duration: 0.25 }}
+                    src={resolveCover(openedPlaylist.cover)}
+                    alt={openedPlaylist.name}
+                    className="h-16 w-16 shrink-0 rounded-2xl object-cover shadow-md ring-1 ring-white/15"
+                  />
+                ) : (
+                  <div className="grid h-16 w-16 shrink-0 place-items-center rounded-2xl bg-ink/60 text-gold ring-1 ring-white/10">
+                    <ListMusic size={26} />
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <h3 className="truncate font-hand text-4xl text-gold">{openedPlaylist.name}</h3>
+                  <p className="text-xs text-lilac/60">
+                    {openedPlaylist.tracks.length} {plural(openedPlaylist.tracks.length, ['трек', 'трека', 'треков'])}
+                  </p>
+                  {openedPlaylist.tracks.length > 0 && (
+                    <motion.button
+                      type="button"
+                      whileTap={{ scale: 0.94 }}
+                      onClick={() => playPlaylist(openedPlaylist)}
+                      className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-coral px-3.5 py-1 text-xs font-semibold text-ink transition"
+                    >
+                      <Play size={12} className="fill-ink" />
+                      <span>Включить</span>
+                    </motion.button>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex shrink-0 items-center gap-1.5 self-start">
+                <button
+                  type="button"
+                  onClick={() => startEditPlaylist(openedPlaylist)}
+                  className="rounded-full p-2 text-lilac/80 ring-1 ring-white/15 transition hover:bg-white/5 hover:text-lilac"
+                  title="Редактировать"
+                >
+                  <Pencil size={15} />
+                </button>
+                {confirmDelPl === openedPlaylist.id ? (
+                  <div className="flex items-center gap-1 rounded-full bg-ink/80 px-2 py-1 ring-1 ring-coral/50">
+                    <button
+                      type="button"
+                      onClick={() => deletePlaylist(openedPlaylist)}
+                      className="px-1.5 text-xs font-semibold text-coral"
+                    >
+                      Удалить
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDelPl(null)}
+                      className="px-1 text-xs text-lilac/60"
+                    >
+                      Отмена
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelPl(openedPlaylist.id)}
+                    className="rounded-full p-2 text-coral/85 ring-1 ring-white/15 transition hover:bg-coral/10"
+                    title="Удалить плейлист"
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenPlId(null);
+                    setConfirmDelPl(null);
+                  }}
+                  className="rounded-full p-2 text-lilac/60 ring-1 ring-white/15 transition hover:bg-white/5 hover:text-lilac"
+                  aria-label="Свернуть"
+                >
+                  <X size={15} />
+                </button>
+              </div>
+            </div>
+
+            {openedPlaylist.tracks.length === 0 ? (
+              <p className="py-4 text-center text-sm text-lilac/60">
+                Плейлист пуст — нажми на карандаш, чтобы выбрать треки.
+              </p>
+            ) : (
+              <div className="grid gap-1.5">
+                {openedPlaylist.tracks.map((uid, idx) => {
+                  const info = pl.tracks.find((c) => c.id === uid);
+                  if (!info) return null;
+                  const src = coverSrc(info.cover);
+                  const isCurrent = pl.track?.id === uid;
+                  const isSod = songOfDay?.trackId === uid;
+                  return (
+                    <motion.button
+                      key={uid}
+                      type="button"
+                      initial={{ opacity: 0, x: -8 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ duration: 0.2, delay: Math.min(idx * 0.03, 0.24), ease: 'easeOut' }}
+                      whileTap={{ scale: 0.99 }}
+                      onClick={() => pl.playById(uid)}
+                      className={`group flex items-center gap-3 rounded-2xl p-2.5 text-left transition ${
+                        isCurrent ? 'bg-coral/20 ring-1 ring-coral/60' : 'bg-ink/45 hover:bg-ink/75'
+                      }`}
+                    >
+                      <span className="w-4 text-center text-xs tabular-nums text-lilac/45">
+                        {isCurrent ? '♪' : idx + 1}
+                      </span>
+                      <div className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-xl bg-plum">
+                        {src ? <img src={src} alt="" className="h-full w-full object-cover" /> : <Disc3 size={17} className="text-gold" />}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className={`truncate text-sm font-semibold ${isCurrent ? 'text-gold' : 'text-lilac'}`}>
+                          {info.title}
+                        </p>
+                        <p className="truncate text-xs text-lilac/55">{info.note || info.badge || 'В списке'}</p>
+                      </div>
+                      <span
+                        role="button"
+                        tabIndex={0}
+                        title="Поставить песней дня"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openSodPicker(uid, info.title);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.stopPropagation();
+                            openSodPicker(uid, info.title);
+                          }
+                        }}
+                        className={`grid h-8 w-8 shrink-0 place-items-center rounded-full transition ${
+                          isSod
+                            ? 'bg-gold/25 text-gold ring-1 ring-gold'
+                            : 'bg-white/5 text-lilac/55 hover:bg-gold/20 hover:text-gold'
+                        }`}
+                      >
+                        <Sparkles size={14} />
+                      </span>
+                      <span
+                        className={`grid h-8 w-8 shrink-0 place-items-center rounded-full transition ${
+                          isCurrent
+                            ? 'bg-gold text-ink'
+                            : 'bg-coral/90 text-ink opacity-85 group-hover:scale-105 group-hover:opacity-100'
+                        }`}
+                      >
+                        <Play size={13} className="fill-ink" />
+                      </span>
+                    </motion.button>
+                  );
+                })}
+              </div>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Сетка карточек плейлистов */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
+        {playlists.map((p, idx) => {
+          const customImg = resolveCover(p.cover);
+          const thumbs = p.tracks
+            .map((uid) => pl.tracks.find((c) => c.id === uid)?.cover)
+            .filter(Boolean)
+            .slice(0, 4) as string[];
+          const isSelected = openPlId === p.id;
+          return (
+            <motion.div
+              key={p.id}
+              layout
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.22, delay: Math.min(idx * 0.04, 0.2) }}
+              whileTap={{ scale: 0.98 }}
+              onClick={() => toggleOpenPlaylist(p.id)}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && toggleOpenPlaylist(p.id)}
+              className={`group relative cursor-pointer rounded-3xl bg-plum/70 p-3 text-left ring-1 transition duration-200 hover:-translate-y-0.5 hover:bg-plum/90 ${
+                isSelected ? 'ring-2 ring-gold shadow-lg shadow-gold/10' : 'ring-white/10'
+              }`}
+            >
+              <div className="relative aspect-square w-full overflow-hidden rounded-2xl bg-ink/60">
+                {customImg ? (
+                  <img
+                    src={customImg}
+                    alt={p.name}
+                    className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                  />
+                ) : thumbs.length === 0 ? (
+                  <div className="grid h-full w-full place-items-center text-gold/65">
+                    <ListMusic size={34} />
+                  </div>
+                ) : (
+                  <div className="grid h-full w-full grid-cols-2 grid-rows-2 gap-1 p-1">
+                    {Array.from({ length: 4 }, (_, i) => {
+                      const c = thumbs[i];
+                      const src = coverSrc(c);
+                      return src ? (
+                        <img key={i} src={src} alt="" className="h-full w-full rounded-lg object-cover" />
+                      ) : (
+                        <div key={i} className="rounded-lg bg-plum/60" />
+                      );
+                    })}
+                  </div>
+                )}
+
+                {p.tracks.length > 0 && (
+                  <button
+                    type="button"
+                    aria-label={`Включить ${p.name}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setOpenPlId(p.id);
+                      playPlaylist(p);
+                    }}
+                    className="absolute bottom-2.5 right-2.5 grid h-10 w-10 translate-y-1 place-items-center rounded-full bg-coral text-ink opacity-0 shadow-lg transition duration-200 hover:scale-105 group-hover:translate-y-0 group-hover:opacity-100"
+                  >
+                    <Play size={16} className="fill-ink" />
+                  </button>
+                )}
+              </div>
+
+              <p className="mt-2.5 truncate font-hand text-xl text-lilac">{p.name}</p>
+              <p className="text-xs text-lilac/55">
+                {p.tracks.length} {plural(p.tracks.length, ['трек', 'трека', 'треков'])}
+              </p>
+            </motion.div>
+          );
+        })}
+
+        <motion.button
+          type="button"
+          whileTap={{ scale: 0.98 }}
+          onClick={startNewPlaylist}
+          className="flex min-h-[180px] flex-col items-center justify-center gap-2 rounded-3xl border border-dashed border-white/20 bg-plum/30 p-4 text-center text-lilac/65 transition hover:border-gold/60 hover:bg-plum/50 hover:text-gold"
+        >
+          <span className="grid h-11 w-11 place-items-center rounded-full bg-white/5 ring-1 ring-white/10">
+            <Plus size={20} />
+          </span>
+          <span className="text-xs font-medium">Создать плейлист</span>
+        </motion.button>
+      </div>
+    </motion.section>
+  );
+
+  return (
+    <div className="grid gap-5">
+      <AnimatePresence>
+        {toast && (
+          <motion.div
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            className="rounded-2xl bg-plum px-4 py-2.5 text-center text-xs font-medium text-gold ring-1 ring-gold/30"
+          >
+            {toast}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Верхняя панель переключения */}
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <div className="flex rounded-full bg-plum/70 p-1 ring-1 ring-white/10">
+          <button
+            type="button"
+            onClick={() => setSub('all')}
+            className={`flex items-center gap-2 rounded-full px-4 py-1.5 transition ${
+              sub === 'all' ? 'bg-lilac font-semibold text-ink shadow-sm' : 'text-lilac/75 hover:text-lilac'
+            }`}
+          >
+            <Music size={15} />
+            <span>Все треки</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSub('playlists')}
+            className={`flex items-center gap-2 rounded-full px-4 py-1.5 transition ${
+              sub === 'playlists' ? 'bg-lilac font-semibold text-ink shadow-sm' : 'text-lilac/75 hover:text-lilac'
+            }`}
+          >
+            <ListMusic size={15} />
+            <span>Плейлисты{playlists.length > 0 ? ` (${playlists.length})` : ''}</span>
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setAdding((v) => !v)}
+          className={`ml-auto flex items-center gap-1.5 rounded-full px-4 py-2 font-semibold transition active:scale-95 ${
+            adding ? 'bg-plum text-lilac ring-1 ring-white/20' : 'bg-coral text-ink shadow-md shadow-coral/20'
+          }`}
+        >
+          {adding ? <X size={16} /> : <Plus size={16} />}
+          <span>{adding ? 'Закрыть' : 'Добавить трек'}</span>
+        </button>
+      </div>
+
+      {/* Окно настройки «Песни дня» */}
+      <AnimatePresence>
+        {sodDraft && (
+          <motion.div
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            className={card + ' grid gap-3 ring-1 ring-gold/40'}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="font-hand text-3xl text-gold">Песня дня</p>
+                <p className="truncate text-xs text-lilac/70">{sodDraft.title}</p>
+              </div>
+              <button type="button" onClick={() => setSodDraft(null)} className="rounded-full p-1 text-lilac/60 hover:text-lilac">
+                <X size={18} />
+              </button>
+            </div>
+            <input
+              className={inp + ' text-sm'}
+              maxLength={80}
+              placeholder="Короткая подпись: почему именно она сегодня? (необязательно)"
+              value={sodNote}
+              onChange={(e) => setSodNote(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && saveSongOfDay()}
+            />
+            <button type="button" className={btn} onClick={saveSongOfDay} disabled={sodBusy}>
+              {sodBusy ? 'Сохраняю…' : 'Закрепить на главной'}
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Форма добавления трека */}
+      <AnimatePresence>
+        {adding && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            className="overflow-hidden"
+          >
+            <div className={card + ' grid gap-3'}>
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="font-hand text-3xl text-gold">Добавить в общий список</p>
+                  <p className="text-xs text-lilac/55">Ссылки не занимают место в хранилище</p>
+                </div>
+                <button type="button" onClick={() => setAdding(false)} aria-label="Закрыть" className="rounded-full p-1 text-lilac/60 hover:text-lilac">
+                  <X size={18} />
+                </button>
+              </div>
+              <input
+                className={inp}
+                placeholder="Ссылка (YouTube, Spotify, Яндекс Музыка...)"
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+              />
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <input
+                  className={inp}
+                  placeholder="Название трека"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                />
+                <input
+                  className={inp}
+                  placeholder="Заметка (например: наша песня)"
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button className={btn + ' flex-1'} onClick={add} disabled={!url.trim() || upBusy || addBusy}>
+                  {addBusy ? 'Добавляю…' : 'Добавить по ссылке'}
+                </button>
+                <label
+                  title="Загрузить аудиофайл (если нет ссылки)"
+                  className="flex cursor-pointer items-center justify-center gap-2 rounded-2xl bg-ink/55 px-4 py-3 text-xs font-medium text-lilac/80 ring-1 ring-white/10 transition hover:text-lilac hover:ring-coral/60"
+                >
+                  {upBusy ? <Loader2 className="animate-spin" size={15} /> : <Upload size={15} />}
+                  <span>{upBusy ? 'Загружаю…' : 'Файл MP3'}</span>
+                  <input
+                    type="file"
+                    accept="audio/*,.mp3,.m4a,.wav,.ogg"
+                    hidden
+                    disabled={upBusy}
+                    onChange={(e) => {
+                      uploadAudio(e.target.files);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Плавный переход между «Все треки» и «Плейлисты» */}
+      <AnimatePresence mode="wait">
+        {sub === 'all' ? (
+          <motion.div
+            key="view-all"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            className="grid gap-4"
+          >
+            <PlayerCard pl={pl} onRemove={removeById} />
+            {pl.track && (
+              <div className="flex items-center justify-between gap-3 rounded-2xl bg-plum/60 px-4 py-2.5 ring-1 ring-white/10">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[11px] text-lilac/55">Выбранный трек</p>
+                  <p className="truncate text-sm font-medium text-lilac">{pl.track.title}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => openSodPicker(pl.track!.id, pl.track!.title)}
+                  className={`flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition active:scale-95 ${
+                    songOfDay?.trackId === pl.track.id
+                      ? 'bg-gold text-ink'
+                      : 'bg-ink/70 text-gold ring-1 ring-gold/40 hover:ring-gold'
+                  }`}
+                >
+                  <Sparkles size={14} />
+                  <span>{songOfDay?.trackId === pl.track.id ? 'Песня дня ✓' : 'Песней дня'}</span>
+                </button>
+              </div>
+            )}
+            {playlistsBlock}
+          </motion.div>
+        ) : (
+          <motion.div
+            key="view-playlists"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            className="grid gap-5"
+          >
+            <div className="[&>div>div:last-child]:hidden">
+              <PlayerCard pl={pl} onRemove={removeById} />
+            </div>
+            {playlistsBlock}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}

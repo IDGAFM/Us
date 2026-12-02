@@ -1,0 +1,362 @@
+import { useRef, useState } from 'react';
+import { BookOpen, Check, LayoutGrid, Loader2, Move, Plus, RotateCcw } from 'lucide-react';
+import { sb } from '../../lib/supabase';
+import { Media } from '../components/Media';
+import { useLive } from '../shared/hooks';
+import { type Photo } from '../shared/types';
+import { card, inp } from '../shared/ui';
+import { prepare, urlCache } from '../shared/utils';
+import { Book } from './album/Book';
+import { PageSurface } from './album/PageSurface';
+import { Viewer } from './album/Viewer';
+import { FRAME_STYLES, PAGE_AR, buildAlbumItems, clamp, defaultSlot, getPhotoStyle, rnd, type AddSlot, type FrameStyle, type LP, type Lay, type PerPage, type SurfaceEntry, useMobile } from './album/helpers';
+
+export const chip = 'flex items-center gap-1.5 rounded-full px-3.5 py-2 text-sm ring-1 ring-white/15 active:scale-95 disabled:opacity-35';
+
+export function AlbumTab({ me }: { me: string }) {
+  const [photos, reload] = useLive<Photo[]>('photos', async () => {
+    const { data } = await sb.from('photos').select('*').order('created_at', { ascending: true });
+    const rows = (data || []) as Photo[];
+    const need = rows.filter((r) => !urlCache.has(r.path)).map((r) => r.path);
+    if (need.length) {
+      const { data: s } = await sb.storage.from('album').createSignedUrls(need, 86400);
+      (s || []).forEach((x) => { if (x.path && x.signedUrl) urlCache.set(x.path, x.signedUrl); });
+    }
+    rows.forEach((r) => { r.url = urlCache.get(r.path); });
+    return rows;
+  }, []);
+  const [cfg, reloadCfg] = useLive('settings', async () => {
+    const { data } = await sb.from('settings').select('*');
+    return Object.fromEntries((data || []).map((r: any) => [r.key, r.value])) as Record<string, string>;
+  }, {} as Record<string, string>);
+  const mobile = useMobile();
+  const [book, setBook] = useState(true);
+  const [g, setG] = useState(0);
+  const [busy, setBusy] = useState('');
+  const [open, setOpen] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [sel, setSel] = useState<string | null>(null);
+  const [perLocal, setPerLocal] = useState<PerPage>(4);
+  const [defaultStyle, setDefaultStyle] = useState<FrameStyle>('polaroid');
+  const [over, setOver] = useState<Record<string, Lay>>({});
+  const overRef = useRef<Record<string, Lay>>({});
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  const per: PerPage = cfg.album_per === '6' ? 6 : cfg.album_per === '4' ? 4 : perLocal;
+  const choosePer = async (n: PerPage) => {
+    setPerLocal(n);
+    const { error } = await sb.from('settings').upsert({ key: 'album_per', value: String(n) });
+    if (!error) reloadCfg();
+  };
+
+  const laid = buildAlbumItems(photos, cfg, over, per);
+  const totalSlots = laid.length + 1;
+  const rawPages = Math.max(1, Math.ceil(totalSlots / per));
+  const N = Math.max(2, Math.ceil(rawPages / 2) * 2);
+  const selP = laid.find((p) => p.id === sel);
+
+  const addEntry: AddSlot = {
+    kind: 'add',
+    pg: Math.floor(laid.length / per),
+    slot: defaultSlot(laid.length % per, per),
+  };
+
+  const setLay = (id: string, l: Lay, soft?: boolean) => {
+    overRef.current = { ...overRef.current, [id]: l }; setOver(overRef.current);
+    if (soft) { clearTimeout(timer.current); timer.current = setTimeout(() => commit(id), 400); }
+  };
+  const commit = async (id: string) => {
+    const l = overRef.current[id]; if (!l) return;
+    const { error } = await sb.from('settings').upsert({ key: 'lay:' + id, value: JSON.stringify(l) });
+    if (error) { alert('Не сохранилось: ' + error.message); return; }
+    await reloadCfg();
+    if (JSON.stringify(overRef.current[id]) === JSON.stringify(l)) { const { [id]: _x, ...rest } = overRef.current; overRef.current = rest; setOver(rest); }
+  };
+  const patch = (p: LP, d: Partial<Lay>, soft = true) => setLay(p.id, { ...p.lay, ...d }, soft);
+  const toFront = (p: LP) => { const z = Math.max(0, ...laid.filter((x) => x.pg === p.pg).map((x) => x.lay.z)) + 1; patch(p, { z }); };
+
+  const moveToPage = async (p: LP, dir: -1 | 1) => {
+    const targetPg = clamp(p.pg + dir, 0, N - 1);
+    if (targetPg === p.pg) return;
+    const targetIdx = dir < 0 ? targetPg * per + (per - 1) : Math.min(laid.length - 1, targetPg * per);
+    const reordered = [...laid];
+    const [moved] = reordered.splice(p.idx, 1);
+    reordered.splice(targetIdx, 0, moved);
+
+    const nextOver = { ...overRef.current };
+    const rows = reordered.map((item, idx) => {
+      const nl: Lay = { ...item.lay, ord: idx };
+      nextOver[item.id] = nl;
+      return { key: 'lay:' + item.id, value: JSON.stringify(nl) };
+    });
+    overRef.current = nextOver;
+    setOver(nextOver);
+    setG(targetPg + 2);
+    await sb.from('settings').upsert(rows);
+    await reloadCfg();
+    overRef.current = {};
+    setOver({});
+  };
+
+  const resetPageGrid = async (pg: number) => {
+    const pageItems = laid.filter((x) => x.pg === pg);
+    if (!pageItems.length) return;
+    const nextOver = { ...overRef.current };
+    const rows = pageItems.map((item, slotIdx) => {
+      const slot = defaultSlot(slotIdx, per);
+      const nl: Lay = { ...item.lay, ...slot, r: 0, z: slotIdx, ord: item.idx };
+      nextOver[item.id] = nl;
+      return { key: 'lay:' + item.id, value: JSON.stringify(nl) };
+    });
+    overRef.current = nextOver;
+    setOver(nextOver);
+    await sb.from('settings').upsert(rows);
+    await reloadCfg();
+    overRef.current = {};
+    setOver({});
+  };
+
+  const startEdit = async () => {
+    setEditing(true); setBook(true);
+    const rows = laid.filter((p) => !cfg['lay:' + p.id]).map((p) => ({ key: 'lay:' + p.id, value: JSON.stringify(p.lay) }));
+    if (rows.length) { await sb.from('settings').upsert(rows); reloadCfg(); }
+  };
+  const stopEdit = () => { setEditing(false); setSel(null); };
+
+  const saveSign = async (i: 0 | 1, v: string) => {
+    const { error } = await sb.from('settings').upsert({ key: `sign${i + 1}`, value: v.trim() });
+    if (error) alert('Не сохранилось: ' + error.message);
+    reloadCfg();
+  };
+
+  const upload = async (files: FileList | null) => {
+    if (!files) return;
+    const list = Array.from(files);
+    let nextIdx = laid.length;
+    for (let n = 0; n < list.length; n++) {
+      const f = list[n];
+      const vid = f.type.startsWith('video/');
+      if (vid && f.size > 50 * 1024 * 1024) { alert(`«${f.name}» больше 50 МБ. Сожми видео и загрузи снова`); continue; }
+      setBusy(`Загружаю ${n + 1} из ${list.length}…`);
+      let blob: Blob = f;
+      if (!vid) { try { blob = await prepare(f); } catch { alert(`Не удалось обработать «${f.name}»`); continue; } }
+      let ar = 4 / 3;
+      if (!vid) { try { const b = await createImageBitmap(blob); ar = b.width / b.height; b.close(); } catch {} }
+
+      const slot = defaultSlot(nextIdx % per, per);
+      const slotAR = (slot.w / slot.h) * PAGE_AR;
+      let w = slot.w, h = slot.h;
+      if (ar > slotAR) {
+        h = clamp((w * PAGE_AR) / ar, 12, slot.h);
+      } else {
+        w = clamp((h * ar) / PAGE_AR, 14, slot.w);
+      }
+      const x = rnd(slot.x + (slot.w - w) / 2);
+      const y = rnd(slot.y + (slot.h - h) / 2);
+
+      const ext = vid ? (f.name.split('.').pop() || 'mp4').toLowerCase() : 'jpg';
+      const path = `${me}/${crypto.randomUUID()}.${ext}`;
+      const up = await sb.storage.from('album').upload(path, blob, { contentType: vid ? f.type || 'video/mp4' : 'image/jpeg' });
+      if (up.error) { alert('Не загрузилось: ' + up.error.message); continue; }
+      const id = crypto.randomUUID();
+      const lay: Lay = {
+        x,
+        y,
+        w: rnd(w),
+        h: rnd(h),
+        r: defaultStyle === 'clean' ? 0 : [-2.5, 2, -1.5, 2.5, -2, 1.5][nextIdx % 6],
+        z: nextIdx % per,
+        f: defaultStyle === 'clean' ? 0 : 1,
+        style: defaultStyle,
+        ord: nextIdx,
+      };
+      nextIdx++;
+      await sb.from('settings').upsert({ key: 'lay:' + id, value: JSON.stringify(lay) });
+      await sb.from('photos').insert({ id, path, kind: vid ? 'video' : 'image' });
+    }
+    setBusy(''); reload(); reloadCfg();
+    if (g < 2 || g > N + 1) setG(Math.floor(Math.max(0, nextIdx - 1) / per) + 2);
+  };
+
+  const remove = async (p: Photo) => {
+    if (!confirm('Удалить из альбома?')) return;
+    await sb.storage.from('album').remove([p.path]);
+    await sb.from('photos').delete().eq('id', p.id);
+    await sb.from('settings').delete().in('key', ['lay:' + p.id, 'react:' + p.id]);
+    setOpen(null); setSel(null); reload(); reloadCfg();
+  };
+  const caption = async (p: Photo, v: string) => { await sb.from('photos').update({ caption: v.trim() || null }).eq('id', p.id); reload(); };
+  const jump = (n: number) => { setG(laid[n].pg + 2); setBook(true); };
+
+  const getReactions = (photoId: string): Record<string, string> => {
+    try {
+      const o = JSON.parse(cfg['react:' + photoId] || '{}');
+      return o && typeof o === 'object' && !Array.isArray(o) ? o : {};
+    } catch {
+      return {};
+    }
+  };
+
+  const toggleReaction = async (p: Photo, emoji: string | null) => {
+    const next = { ...getReactions(p.id) };
+    if (emoji) next[me] = emoji;
+    else delete next[me];
+
+    if (Object.keys(next).length === 0) {
+      const { error } = await sb.from('settings').delete().eq('key', 'react:' + p.id);
+      if (error) { alert('Не сохранилось: ' + error.message); return; }
+    } else {
+      const { error } = await sb.from('settings').upsert({ key: 'react:' + p.id, value: JSON.stringify(next) });
+      if (error) { alert('Не сохранилось: ' + error.message); return; }
+    }
+    reloadCfg();
+  };
+
+  const surface = (pg: number) => {
+    const entries: SurfaceEntry[] = laid.filter((p) => p.pg === pg);
+    if (addEntry.pg === pg) entries.push(addEntry);
+    return (
+      <PageSurface
+        entries={entries}
+        editing={editing}
+        sel={sel}
+        busy={busy}
+        defaultStyle={defaultStyle}
+        onSel={setSel}
+        onOpen={(p) => setOpen(p.id)}
+        onLay={(id, l) => setLay(id, l)}
+        onCommit={commit}
+        onUpload={upload}
+      />
+    );
+  };
+  const opened = open ? photos.find((x) => x.id === open) : undefined;
+
+  return (
+    <div className="grid gap-5">
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        {([[true, BookOpen, 'Книга'], [false, LayoutGrid, 'Стол']] as const).map(([v, Ic, name]) => (
+          <button key={name} onClick={() => { setBook(v); if (!v) stopEdit(); }} className={`flex items-center gap-2 rounded-full px-4 py-2 ring-1 ring-white/15 ${book === v ? 'bg-lilac text-ink' : ''}`}><Ic size={16} />{name}</button>
+        ))}
+        {book && (
+          <div className="flex items-center gap-1 rounded-full bg-plum/80 p-1 ring-1 ring-white/15" title="Количество фото на странице">
+            <span className="px-2 text-xs text-lilac/70">На стр:</span>
+            {([4, 6] as const).map((n) => (
+              <button key={n} onClick={() => choosePer(n)} className={`h-7 w-7 rounded-full text-xs font-semibold transition ${per === n ? 'bg-lilac text-ink' : 'text-lilac/70 hover:text-lilac'}`}>{n}</button>
+            ))}
+          </div>
+        )}
+        {book && (editing
+          ? <button onClick={stopEdit} className="flex items-center gap-1 rounded-full bg-gold px-4 py-2 font-semibold text-ink"><Check size={16} />Готово</button>
+          : <button onClick={startEdit} className="flex items-center gap-1 rounded-full px-4 py-2 ring-1 ring-gold/60 text-gold"><Move size={16} />Расставить</button>)}
+
+        {/* Выбор стиля рамки для новых фото перед добавлением */}
+        <div className="flex flex-wrap items-center gap-1 rounded-full bg-plum/80 p-1 ring-1 ring-white/15">
+          <span className="px-2 text-xs text-lilac/70">Стиль новых:</span>
+          {FRAME_STYLES.map((st) => (
+            <button
+              key={st.id}
+              type="button"
+              onClick={() => setDefaultStyle(st.id)}
+              className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition ${
+                defaultStyle === st.id ? 'bg-coral text-ink font-semibold' : 'text-lilac/75 hover:text-lilac'
+              }`}
+            >
+              <span>{st.badge}</span>
+              <span>{st.label}</span>
+            </button>
+          ))}
+        </div>
+
+        <label className="ml-auto flex cursor-pointer items-center gap-1 rounded-full bg-coral px-4 py-2 font-semibold text-ink">
+          {busy ? <Loader2 className="animate-spin" size={16} /> : <Plus size={16} />}Фото
+          <input type="file" multiple accept="image/*,video/*,.heic,.heif" hidden disabled={!!busy} onChange={(e) => { upload(e.target.files); e.target.value = ''; }} />
+        </label>
+      </div>
+      {busy && <p className="-mt-3 text-center text-xs text-lilac/60">{busy}</p>}
+
+      {book
+        ? <Book photos={photos} count={photos.length} N={N} g={g} setG={setG} mobile={mobile} editing={editing} surface={surface} sign={[cfg.sign1 || '', cfg.sign2 || '']} onSign={saveSign} />
+        : photos.length === 0
+          ? <p className="py-10 text-center font-hand text-3xl text-lilac/60">Здесь пока пусто. Добавьте первое фото ✨</p>
+          : <div className="columns-2 gap-4 sm:columns-3">
+              {[...laid].reverse().map((p) => {
+                const st = getPhotoStyle(p.lay);
+                const tableCardCls =
+                  st === 'film'
+                    ? 'bg-[#16131D] text-gold ring-1 ring-white/15'
+                    : st === 'vintage'
+                      ? 'bg-[#F4E6C8] text-[#5A3E24] border border-[#C8AE82]'
+                      : st === 'dark'
+                        ? 'bg-[#26183B] text-gold border border-gold/40'
+                        : st === 'clean'
+                          ? 'bg-transparent p-0 text-lilac'
+                          : 'bg-[#FFF8F0] text-ink';
+                return (
+                  <button
+                    key={p.id}
+                    onClick={() => jump(p.idx)}
+                    className={`mb-4 block w-full break-inside-avoid p-2 pb-3 text-left shadow-xl transition hover:rotate-0 ${tableCardCls}`}
+                    style={{ transform: `rotate(${((p.idx * 7) % 5) - 2}deg)` }}
+                  >
+                    <Media key={p.id} p={p} cls="w-full rounded-sm" />
+                    <p className="mt-2 min-h-[1.5rem] px-1 font-hand text-xl leading-6">{p.caption}</p>
+                  </button>
+                );
+              })}
+            </div>}
+
+      {book && editing && (
+        <div className={card + ' mx-auto w-full max-w-2xl grid gap-3 text-sm'}>
+          {!selP ? <p className="text-center text-lilac/70">Нажми на фото на странице, чтобы двигать его, менять ширину и высоту (<span className="text-coral">⤡</span>), стиль рамки или поворачивать (<span className="text-gold">↻</span>).</p> : <>
+            {/* Переключатель стиля рамки для выбранного фото */}
+            <div className="grid gap-1.5">
+              <span className="text-xs text-lilac/70">Стиль карточки</span>
+              <div className="flex flex-wrap gap-1.5">
+                {FRAME_STYLES.map((st) => {
+                  const active = getPhotoStyle(selP.lay) === st.id;
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => patch(selP, { style: st.id, f: st.id === 'clean' ? 0 : 1 })}
+                      className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium ring-1 transition ${
+                        active ? 'bg-gold text-ink font-semibold ring-gold' : 'bg-ink/50 text-lilac/80 ring-white/15 hover:ring-gold/50'
+                      }`}
+                    >
+                      <span>{st.badge}</span>
+                      <span>{st.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <label className="grid gap-1">Ширина<input type="range" min={12} max={100} step={0.5} value={selP.lay.w} onChange={(e) => patch(selP, { w: +e.target.value })} className="w-full accent-[#FF7A93]" /></label>
+            <label className="grid gap-1">Высота<input type="range" min={10} max={100} step={0.5} value={selP.lay.h} onChange={(e) => patch(selP, { h: +e.target.value })} className="w-full accent-[#FF7A93]" /></label>
+            <label className="grid gap-1">Поворот<input type="range" min={-180} max={180} step={1} value={selP.lay.r} onChange={(e) => patch(selP, { r: +e.target.value })} className="w-full accent-[#FFD58A]" /></label>
+            <input key={selP.id} defaultValue={selP.caption || ''} placeholder="подпись…" onBlur={(e) => e.target.value !== (selP.caption || '') && caption(selP, e.target.value)} className={inp + ' text-center font-hand text-xl'} />
+            <div className="flex flex-wrap gap-2">
+              <button className={chip} onClick={() => toFront(selP)}>⬆ Наверх</button>
+              <button className={chip} disabled={selP.pg === 0} onClick={() => moveToPage(selP, -1)}>← Страница</button>
+              <button className={chip} disabled={selP.pg >= N - 1 || selP.idx === laid.length - 1} onClick={() => moveToPage(selP, 1)}>Страница →</button>
+              <button className={chip} onClick={() => resetPageGrid(selP.pg)}><RotateCcw size={14} />Сетка</button>
+              <button className={chip + ' ml-auto text-coral'} onClick={() => remove(selP)}>🗑 Удалить</button>
+            </div>
+          </>}
+        </div>
+      )}
+      {opened && !editing && (
+        <Viewer
+          p={opened}
+          me={me}
+          reactions={getReactions(opened.id)}
+          onReact={toggleReaction}
+          onClose={() => setOpen(null)}
+          onDel={remove}
+          onCap={caption}
+        />
+      )}
+    </div>
+  );
+}
