@@ -337,7 +337,7 @@ function PageSurface({ entries, editing, sel, busy, onSel, onOpen, onLay, onComm
   return (
     <div ref={ref} className="relative h-full w-full" onPointerDown={() => editing && onSel(null)}>
       {entries.map((item) => {
-        if ('kind' in item && item.kind === 'add') {
+        if ('slot' in item) {
           const s = item.slot;
           return (
             <label key="add-slot" style={{ left: `${s.x}%`, top: `${s.y}%`, width: `${s.w}%`, height: `${s.h}%`, zIndex: 1 }}
