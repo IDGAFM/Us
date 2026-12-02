@@ -1,69 +1,389 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { Heart, Pause, Play, SkipBack, SkipForward, X } from 'lucide-react';
+import { Disc3, ExternalLink, Heart, Pause, Play, SkipBack, SkipForward, Trash2, X } from 'lucide-react';
 import playlist from '../lib/playlist.json';
 import { SURPRISE } from '../lib/surprise';
 
 export const asset = (p: string) => `${process.env.NEXT_PUBLIC_BASE_PATH || ''}/assets/${p}`;
-type Track = { title: string; file: string; cover: string };
-const TRACKS = playlist as Track[];
-const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+export const coverSrc = (c?: string) => (!c ? '' : /^(https?:\/\/|blob:|data:)/i.test(c) ? c : asset(c));
+type RawTrack = { title: string; file: string; cover: string };
+export type ExtraTrack = {
+  id: string;
+  title: string;
+  src: string;
+  cover?: string;
+  note?: string | null;
+  badge?: string;
+  removable?: boolean;
+};
+
+export type UnifiedTrack = {
+  id: string;
+  title: string;
+  src: string;
+  cover: string;
+  note?: string | null;
+  badge?: string;
+  removable?: boolean;
+  kind: 'audio' | 'youtube' | 'spotify' | 'external';
+  embedId?: string;
+};
+
+const BUILT_IN = (playlist as RawTrack[]).map((t, i) => ({
+  id: `built:${i}`,
+  title: t.title,
+  src: asset(t.file),
+  cover: t.cover,
+  kind: 'audio' as const,
+}));
+
+const ytId = (u: string) => u.match(/(?:v=|youtu\.be\/|shorts\/)([\w-]{11})/)?.[1];
+const spotifyTrackId = (u: string) => u.match(/open\.spotify\.com\/(?:intl-[a-z]+\/)?track\/([a-zA-Z0-9]+)/)?.[1];
+const isDirectAudio = (u: string) =>
+  u.startsWith('blob:') ||
+  u.includes('/storage/v1/object/') ||
+  /\.(mp3|m4a|aac|ogg|wav|flac|opus)(\?|$)/i.test(u);
+
+function classifyTrack(t: ExtraTrack): UnifiedTrack {
+  const y = ytId(t.src);
+  if (y) {
+    return {
+      ...t,
+      cover: t.cover || `https://i.ytimg.com/vi/${y}/hqdefault.jpg`,
+      kind: 'youtube',
+      embedId: y,
+    };
+  }
+  const sp = spotifyTrackId(t.src);
+  if (sp) {
+    return {
+      ...t,
+      cover: t.cover || '',
+      kind: 'spotify',
+      embedId: sp,
+    };
+  }
+  if (isDirectAudio(t.src)) {
+    return {
+      ...t,
+      cover: t.cover || '',
+      kind: 'audio',
+    };
+  }
+  return {
+    ...t,
+    cover: t.cover || '',
+    kind: 'external',
+  };
+}
+
+const fmt = (s: number) =>
+  !Number.isFinite(s) || s < 0 ? '0:00' : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const spin = (on: boolean) => ({ animationPlayState: on ? 'running' : 'paused' } as const);
 
-export function usePlayer() {
+export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
   const ref = useRef<HTMLAudioElement>(null);
-  const [idx, setIdx] = useState(-1);
+  const ytRef = useRef<HTMLIFrameElement>(null);
+  const [activeId, setActiveId] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState({ cur: 0, dur: 0 });
-  const load = (i: number) => {
-    const a = ref.current; if (!a) return;
-    const n = (i + TRACKS.length) % TRACKS.length;
-    setIdx(n); a.src = asset(TRACKS[n].file); a.play().catch(() => {});
-  };
-  const toggle = () => { const a = ref.current; if (a && idx >= 0) { if (a.paused) a.play(); else a.pause(); } };
-  const audio = (
-    <audio ref={ref} preload="none" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => load(idx + 1)}
-      onTimeUpdate={(e) => setTime({ cur: e.currentTarget.currentTime, dur: e.currentTarget.duration || 0 })} />
+
+  const tracks = useMemo<UnifiedTrack[]>(
+    () => [...BUILT_IN, ...extraTracks.map(classifyTrack)],
+    [extraTracks]
   );
+
+  const idx = useMemo(
+    () => (activeId ? tracks.findIndex((t) => t.id === activeId) : -1),
+    [tracks, activeId]
+  );
+  const track = idx >= 0 ? tracks[idx] : null;
+
+  const stopAudio = () => {
+    const a = ref.current;
+    if (a) {
+      a.pause();
+      a.removeAttribute('src');
+      a.load();
+    }
+  };
+
+  const sendYt = (func: 'playVideo' | 'pauseVideo') => {
+    ytRef.current?.contentWindow?.postMessage(
+      JSON.stringify({ event: 'command', func, args: [] }),
+      '*'
+    );
+  };
+
+  // Слушаем реальное состояние плеера YouTube (пауза / воспроизведение / конец трека)
+  useEffect(() => {
+    const onMsg = (e: MessageEvent) => {
+      if (typeof e.data !== 'string' || !e.data.startsWith('{')) return;
+      try {
+        const msg = JSON.parse(e.data);
+        const state = msg?.info?.playerState;
+        if (state === 1) setPlaying(true);
+        if (state === 2) setPlaying(false);
+        if (state === 0) step(1);
+      } catch {}
+    };
+    window.addEventListener('message', onMsg);
+    return () => window.removeEventListener('message', onMsg);
+  });
+
+  const loadByIndex = (i: number) => {
+    if (!tracks.length) return;
+    const n = ((i % tracks.length) + tracks.length) % tracks.length;
+    const target = tracks[n];
+
+    if (target.kind === 'external') {
+      if (target.src) window.open(target.src, '_blank', 'noopener,noreferrer');
+      return;
+    }
+
+    setActiveId(target.id);
+    setTime({ cur: 0, dur: 0 });
+
+    if (target.kind === 'audio') {
+      const a = ref.current;
+      if (!a) return;
+      a.src = target.src;
+      a.play().catch(() => {});
+    } else {
+      stopAudio();
+      setPlaying(true);
+    }
+  };
+
+  const step = (dir: 1 | -1) => {
+    if (!tracks.length) return;
+    const start = idx >= 0 ? idx : 0;
+    for (let k = 1; k <= tracks.length; k++) {
+      const cand = (((start + dir * k) % tracks.length) + tracks.length) % tracks.length;
+      if (tracks[cand].kind !== 'external') {
+        loadByIndex(cand);
+        return;
+      }
+    }
+  };
+
+  const toggle = () => {
+    if (!track) {
+      loadByIndex(0);
+      return;
+    }
+    if (track.kind === 'audio') {
+      const a = ref.current;
+      if (!a) return;
+      if (a.paused) a.play().catch(() => {});
+      else a.pause();
+    } else if (track.kind === 'youtube') {
+      if (playing) {
+        sendYt('pauseVideo');
+        setPlaying(false);
+      } else {
+        sendYt('playVideo');
+        setPlaying(true);
+      }
+    } else {
+      setPlaying((p) => !p);
+    }
+  };
+
+  const playById = (id: string) => {
+    const found = tracks.findIndex((t) => t.id === id);
+    if (found < 0) return;
+    if (found === idx && tracks[found].kind !== 'external') toggle();
+    else loadByIndex(found);
+  };
+
+  const clear = () => {
+    stopAudio();
+    setActiveId(null);
+    setPlaying(false);
+    setTime({ cur: 0, dur: 0 });
+  };
+
+  // Единый audio + скрытый YouTube / видимый Spotify embed (работает на всех вкладках)
+  const audio = (
+    <>
+      <audio
+        ref={ref}
+        preload="none"
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onEnded={() => step(1)}
+        onTimeUpdate={(e) => setTime({ cur: e.currentTarget.currentTime, dur: e.currentTarget.duration || 0 })}
+      />
+      {track && track.kind === 'youtube' && track.embedId && (
+        <iframe
+          ref={ytRef}
+          key={track.embedId}
+          title={track.title}
+          className="pointer-events-none fixed -left-[9999px] top-0 h-[180px] w-[320px] opacity-0"
+          src={`https://www.youtube-nocookie.com/embed/${track.embedId}?autoplay=1&enablejsapi=1&playsinline=1`}
+          allow="autoplay; encrypted-media"
+          onLoad={() => {
+            ytRef.current?.contentWindow?.postMessage(JSON.stringify({ event: 'listening' }), '*');
+          }}
+        />
+      )}
+      {track && track.kind === 'spotify' && track.embedId && (
+        <div
+          className={
+            isMusicTab
+              ? 'mx-auto mb-4 w-full max-w-2xl px-3 sm:px-6'
+              : 'pointer-events-none fixed -left-[9999px] top-0 h-[180px] w-[320px] opacity-0'
+          }
+        >
+          <div className="overflow-hidden rounded-[1.75rem] bg-plum/70 p-3 ring-1 ring-white/10 backdrop-blur">
+            <iframe
+              key={track.embedId}
+              title={track.title}
+              className="h-[152px] w-full rounded-2xl"
+              src={`https://open.spotify.com/embed/track/${track.embedId}?theme=0`}
+              allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+            />
+          </div>
+        </div>
+      )}
+    </>
+  );
+
   return {
-    audio, idx, playing, time, toggle,
-    track: idx >= 0 ? TRACKS[idx] : null,
-    play: (i: number) => (i === idx ? toggle() : load(i)),
-    next: () => load(idx + 1), prev: () => load(idx - 1),
-    seek: (v: number) => { if (ref.current) ref.current.currentTime = v; },
-    find: (title: string) => TRACKS.findIndex((t) => t.title === title),
+    audio,
+    tracks,
+    idx,
+    playing,
+    time,
+    toggle,
+    track,
+    play: (i: number) => (i === idx ? toggle() : loadByIndex(i)),
+    playById,
+    next: () => step(1),
+    prev: () => step(-1),
+    seek: (v: number) => {
+      if (ref.current && track?.kind === 'audio') ref.current.currentTime = v;
+    },
+    find: (title: string) => tracks.findIndex((t) => t.title === title),
+    clear,
   };
 }
 export type Player = ReturnType<typeof usePlayer>;
 
-export function PlayerCard({ pl }: { pl: Player }) {
+export function PlayerCard({ pl, onRemove }: { pl: Player; onRemove?: (id: string) => void }) {
   const t = pl.track;
+  const img = coverSrc(t?.cover);
+  const isAudio = !t || t.kind === 'audio';
+
   return (
     <div className="grid gap-5">
       <div className="rounded-[2rem] bg-plum/70 p-6 text-center ring-1 ring-white/10">
-        <div className="mx-auto grid h-52 w-52 animate-[spin_14s_linear_infinite] place-items-center rounded-full shadow-2xl ring-8 ring-ink/80"
-          style={{ ...spin(pl.playing), background: t ? `url(${asset(t.cover)}) center/cover` : 'radial-gradient(circle, #FF7A93 0 14%, #150E22 15% 60%, #2B1E40 61%)' }}>
+        <div
+          className="mx-auto grid h-52 w-52 animate-[spin_14s_linear_infinite] place-items-center rounded-full shadow-2xl ring-8 ring-ink/80"
+          style={{
+            ...spin(pl.playing),
+            background: img
+              ? `url(${img}) center/cover`
+              : 'radial-gradient(circle, #FF7A93 0 14%, #150E22 15% 60%, #2B1E40 61%)',
+          }}
+        >
           <div className="h-9 w-9 rounded-full bg-ink ring-4 ring-white/20" />
         </div>
+
         <p className="mt-5 truncate font-hand text-4xl">{t?.title || 'Выбери песню'}</p>
-        <input type="range" min={0} max={pl.time.dur || 1} step={1} value={pl.time.cur} onChange={(e) => pl.seek(+e.target.value)} className="mt-3 w-full accent-coral" aria-label="Перемотка" />
-        <div className="flex justify-between text-xs tabular-nums text-lilac/60"><span>{fmt(pl.time.cur)}</span><span>{fmt(pl.time.dur)}</span></div>
+        {t?.note && <p className="mt-1 truncate text-xs text-lilac/65">{t.note}</p>}
+
+        {isAudio ? (
+          <>
+            <input
+              type="range"
+              min={0}
+              max={pl.time.dur || 1}
+              step={1}
+              value={pl.time.cur}
+              onChange={(e) => pl.seek(+e.target.value)}
+              className="mt-3 w-full accent-coral"
+              aria-label="Перемотка"
+            />
+            <div className="flex justify-between text-xs tabular-nums text-lilac/60">
+              <span>{fmt(pl.time.cur)}</span>
+              <span>{fmt(pl.time.dur)}</span>
+            </div>
+          </>
+        ) : (
+          <div className="mt-3 flex items-center justify-center gap-2 text-xs text-lilac/65">
+            <span>{t.badge || (t.kind === 'youtube' ? 'YouTube' : 'Spotify')}</span>
+            {t.src && (
+              <a href={t.src} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-gold hover:underline">
+                <ExternalLink size={12} />Открыть
+              </a>
+            )}
+          </div>
+        )}
+
         <div className="mt-2 flex items-center justify-center gap-6">
-          <button onClick={pl.prev} aria-label="Предыдущая" className="p-2"><SkipBack /></button>
-          <button onClick={() => (t ? pl.toggle() : pl.play(0))} aria-label="Играть" className="grid h-16 w-16 place-items-center rounded-full bg-coral text-ink active:scale-95">
+          <button onClick={pl.prev} aria-label="Предыдущая" className="p-2">
+            <SkipBack />
+          </button>
+          <button
+            onClick={() => (t ? pl.toggle() : pl.play(0))}
+            aria-label="Играть"
+            className="grid h-16 w-16 place-items-center rounded-full bg-coral text-ink active:scale-95"
+          >
             {pl.playing ? <Pause size={28} /> : <Play size={28} className="ml-1" />}
           </button>
-          <button onClick={pl.next} aria-label="Следующая" className="p-2"><SkipForward /></button>
+          <button onClick={pl.next} aria-label="Следующая" className="p-2">
+            <SkipForward />
+          </button>
         </div>
       </div>
+
       <div className="grid grid-cols-3 gap-3 sm:grid-cols-4">
-        {TRACKS.map((tr, i) => (
-          <button key={tr.file} onClick={() => pl.play(i)} className="text-left">
-            <img src={asset(tr.cover)} alt="" loading="lazy" className={`aspect-square w-full rounded-2xl bg-plum object-cover ${pl.idx === i ? 'ring-2 ring-coral' : 'ring-1 ring-white/10'}`} />
-            <span className={`mt-1 block truncate text-xs ${pl.idx === i ? 'text-coral' : 'text-lilac/70'}`}>{tr.title}</span>
-          </button>
-        ))}
+        {pl.tracks.map((tr, i) => {
+          const thumb = coverSrc(tr.cover);
+          const active = pl.idx === i;
+          return (
+            <div key={tr.id} className="group relative">
+              <button onClick={() => pl.play(i)} className="w-full text-left">
+                <div
+                  className={`relative aspect-square w-full overflow-hidden rounded-2xl bg-gradient-to-br from-[#5E2B62] via-[#3A2252] to-[#1D122C] ${
+                    active ? 'ring-2 ring-coral' : 'ring-1 ring-white/10'
+                  }`}
+                >
+                  {thumb ? (
+                    <img src={thumb} alt="" loading="lazy" className="h-full w-full object-cover" />
+                  ) : (
+                    <div className="grid h-full w-full place-items-center text-gold">
+                      <Disc3 size={30} />
+                    </div>
+                  )}
+                  {tr.badge && (
+                    <span className="absolute left-1.5 top-1.5 rounded-full bg-black/65 px-2 py-0.5 text-[10px] text-lilac/90 backdrop-blur-sm">
+                      {tr.badge}
+                    </span>
+                  )}
+                </div>
+                <span className={`mt-1 block truncate text-xs ${active ? 'font-semibold text-coral' : 'text-lilac/70'}`}>
+                  {tr.title}
+                </span>
+              </button>
+
+              {tr.removable && onRemove && (
+                <button
+                  type="button"
+                  onClick={() => onRemove(tr.id)}
+                  aria-label="Удалить трек"
+                  title="Удалить трек"
+                  className="absolute right-1.5 top-1.5 grid h-6 w-6 place-items-center rounded-full bg-black/70 text-coral opacity-85 transition hover:bg-black sm:opacity-0 sm:group-hover:opacity-100"
+                >
+                  <Trash2 size={12} />
+                </button>
+              )}
+            </div>
+          );
+        })}
       </div>
     </div>
   );
@@ -71,27 +391,67 @@ export function PlayerCard({ pl }: { pl: Player }) {
 
 export function MiniPlayer({ pl }: { pl: Player }) {
   if (!pl.track) return null;
+  const img = coverSrc(pl.track.cover);
   return (
     <div className="fixed inset-x-0 bottom-[5.25rem] z-40 mx-auto flex w-[min(92vw,420px)] items-center gap-3 rounded-full bg-plum/95 p-2 pr-4 ring-1 ring-white/10 backdrop-blur">
-      <img src={asset(pl.track.cover)} alt="" className="h-10 w-10 animate-[spin_14s_linear_infinite] rounded-full object-cover" style={spin(pl.playing)} />
+      {img ? (
+        <img
+          src={img}
+          alt=""
+          className="h-10 w-10 animate-[spin_14s_linear_infinite] rounded-full object-cover"
+          style={spin(pl.playing)}
+        />
+      ) : (
+        <span
+          className="grid h-10 w-10 shrink-0 animate-[spin_14s_linear_infinite] place-items-center rounded-full bg-coral/20 text-coral"
+          style={spin(pl.playing)}
+        >
+          <Disc3 size={20} />
+        </span>
+      )}
       <span className="min-w-0 flex-1 truncate text-sm">{pl.track.title}</span>
-      <button onClick={pl.prev} aria-label="Предыдущая"><SkipBack size={18} /></button>
-      <button onClick={pl.toggle} aria-label="Играть">{pl.playing ? <Pause size={22} /> : <Play size={22} />}</button>
-      <button onClick={pl.next} aria-label="Следующая"><SkipForward size={18} /></button>
+      <button onClick={pl.prev} aria-label="Предыдущая">
+        <SkipBack size={18} />
+      </button>
+      <button onClick={pl.toggle} aria-label="Играть">
+        {pl.playing ? <Pause size={22} /> : <Play size={22} />}
+      </button>
+      <button onClick={pl.next} aria-label="Следующая">
+        <SkipForward size={18} />
+      </button>
     </div>
   );
 }
 
 export function HeartsRain({ onDone, n = 26 }: { onDone: () => void; n?: number }) {
   const rm = useReducedMotion();
-  const hearts = useMemo(() => Array.from({ length: n }, (_, i) => ({ x: Math.random() * 100, s: 16 + Math.random() * 30, d: 5 + Math.random() * 4, w: Math.random() * 3, c: ['#FF7A93', '#FFD58A', '#EADCFF'][i % 3] })), [n]);
-  useEffect(() => { const t = setTimeout(onDone, 10000); return () => clearTimeout(t); }, [onDone]);
+  const hearts = useMemo(
+    () =>
+      Array.from({ length: n }, (_, i) => ({
+        x: Math.random() * 100,
+        s: 16 + Math.random() * 30,
+        d: 5 + Math.random() * 4,
+        w: Math.random() * 3,
+        c: ['#FF7A93', '#FFD58A', '#EADCFF'][i % 3],
+      })),
+    [n]
+  );
+  useEffect(() => {
+    const t = setTimeout(onDone, 10000);
+    return () => clearTimeout(t);
+  }, [onDone]);
   if (rm) return null;
   return (
     <div className="pointer-events-none fixed inset-0 z-[70] overflow-hidden">
       {hearts.map((h, i) => (
-        <motion.span key={i} className="absolute bottom-[-40px]" style={{ left: `${h.x}%` }}
-          initial={{ y: 0, opacity: 0 }} animate={{ y: '-115vh', opacity: [0, 1, 1, 0] }} transition={{ duration: h.d, delay: h.w, ease: 'easeOut' }}>
+        <motion.span
+          key={i}
+          className="absolute bottom-[-40px]"
+          style={{ left: `${h.x}%` }}
+          initial={{ y: 0, opacity: 0 }}
+          animate={{ y: '-115vh', opacity: [0, 1, 1, 0] }}
+          transition={{ duration: h.d, delay: h.w, ease: 'easeOut' }}
+        >
           <Heart size={h.s} fill={h.c} color={h.c} />
         </motion.span>
       ))}
@@ -100,12 +460,20 @@ export function HeartsRain({ onDone, n = 26 }: { onDone: () => void; n?: number 
 }
 
 function LoveWords() {
-  const words = useMemo(() => Array.from({ length: 16 }, (_, i) => ({ x: (i * 37) % 92, d: 16 + ((i * 3) % 10), w: -i * 1.7 })), []);
+  const words = useMemo(
+    () => Array.from({ length: 16 }, (_, i) => ({ x: (i * 37) % 92, d: 16 + ((i * 3) % 10), w: -i * 1.7 })),
+    []
+  );
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden">
       {words.map((w, i) => (
         <span key={i} className="absolute bottom-0" style={{ left: `${w.x}%`, animation: `rise ${w.d}s linear ${w.w}s infinite` }}>
-          <span className="inline-block whitespace-nowrap font-hand text-3xl text-coral" style={{ animation: 'sway 5s ease-in-out infinite alternate', textShadow: '0 0 12px #fff8' }}>I Love You</span>
+          <span
+            className="inline-block whitespace-nowrap font-hand text-3xl text-coral"
+            style={{ animation: 'sway 5s ease-in-out infinite alternate', textShadow: '0 0 12px #fff8' }}
+          >
+            I Love You
+          </span>
         </span>
       ))}
     </div>
@@ -116,11 +484,21 @@ export function Surprise({ pl, onClose }: { pl: Player; onClose: () => void }) {
   const [yes, setYes] = useState(false);
   const [rain, setRain] = useState(false);
   const [pos, setPos] = useState({ x: 0, y: 0 });
-  useEffect(() => { const i = pl.find(SURPRISE.song); if (i >= 0 && pl.idx !== i) pl.play(i); }, []); // eslint-disable-line
+  useEffect(() => {
+    const i = pl.find(SURPRISE.song);
+    if (i >= 0 && pl.idx !== i) pl.play(i);
+  }, []); // eslint-disable-line
   const dodge = () => setPos({ x: (Math.random() - 0.5) * 220, y: (Math.random() - 0.5) * 140 });
   return (
     <motion.div className="fixed inset-0 z-[60] overflow-hidden bg-ink" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-      <video src={asset('vid.mp4')} autoPlay loop muted playsInline className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-40" />
+      <video
+        src={asset('vid.mp4')}
+        autoPlay
+        loop
+        muted
+        playsInline
+        className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-40"
+      />
       <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-ink/60 via-transparent to-ink/80" />
       <LoveWords />
       <button
@@ -136,18 +514,45 @@ export function Surprise({ pl, onClose }: { pl: Player; onClose: () => void }) {
         <h1 className="whitespace-pre-line font-hand text-5xl leading-[3.2rem] text-lilac sm:text-6xl">{SURPRISE.title}</h1>
         <p className="text-lilac/70">{SURPRISE.sub}</p>
         <div className="mt-4 flex items-center gap-4">
-          <button className="rounded-2xl bg-coral px-6 py-3 font-semibold text-ink active:scale-95" onClick={() => { setYes(true); setRain(true); }}>{SURPRISE.yes}</button>
-          <motion.button animate={pos} onPointerEnter={dodge} onClick={dodge} className="rounded-2xl px-6 py-3 ring-1 ring-white/25">{SURPRISE.no}</motion.button>
+          <button
+            className="rounded-2xl bg-coral px-6 py-3 font-semibold text-ink active:scale-95"
+            onClick={() => {
+              setYes(true);
+              setRain(true);
+            }}
+          >
+            {SURPRISE.yes}
+          </button>
+          <motion.button animate={pos} onPointerEnter={dodge} onClick={dodge} className="rounded-2xl px-6 py-3 ring-1 ring-white/25">
+            {SURPRISE.no}
+          </motion.button>
         </div>
       </div>
       {rain && <HeartsRain onDone={() => setRain(false)} />}
       <AnimatePresence>
         {yes && (
-          <motion.div className="absolute inset-0 z-20 grid place-items-center bg-black/60 px-5" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setYes(false)}>
-            <motion.div initial={{ scale: 0.9, y: 20 }} animate={{ scale: 1, y: 0 }} onClick={(e) => e.stopPropagation()} className="max-h-[85vh] max-w-md overflow-auto rounded-[2rem] bg-plum p-7 text-center ring-1 ring-white/15">
+          <motion.div
+            className="absolute inset-0 z-20 grid place-items-center bg-black/60 px-5"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setYes(false)}
+          >
+            <motion.div
+              initial={{ scale: 0.9, y: 20 }}
+              animate={{ scale: 1, y: 0 }}
+              onClick={(e) => e.stopPropagation()}
+              className="max-h-[85vh] max-w-md overflow-auto rounded-[2rem] bg-plum p-7 text-center ring-1 ring-white/15"
+            >
               <h2 className="font-hand text-4xl text-coral">{SURPRISE.replyTitle}</h2>
-              <div className="mt-4 grid gap-3 text-lilac/90">{SURPRISE.reply.map((r) => <p key={r}>{r}</p>)}</div>
-              <button className="mt-6 rounded-2xl bg-coral px-6 py-3 font-semibold text-ink" onClick={() => setYes(false)}>Закрыть</button>
+              <div className="mt-4 grid gap-3 text-lilac/90">
+                {SURPRISE.reply.map((r) => (
+                  <p key={r}>{r}</p>
+                ))}
+              </div>
+              <button className="mt-6 rounded-2xl bg-coral px-6 py-3 font-semibold text-ink" onClick={() => setYes(false)}>
+                Закрыть
+              </button>
             </motion.div>
           </motion.div>
         )}
