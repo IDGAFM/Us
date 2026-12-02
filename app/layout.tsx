@@ -1,16 +1,34 @@
-import type { Metadata } from 'next';
-import { Manrope, Caveat } from 'next/font/google';
+import type { Metadata, Viewport } from 'next';
 import './globals.css';
 
-const ui = Manrope({ subsets: ['latin', 'cyrillic'], variable: '--f-ui' });
-const hand = Caveat({ subsets: ['latin', 'cyrillic'], variable: '--f-hand' });
+const base = process.env.NEXT_PUBLIC_BASE_PATH || '';
 
-export const metadata: Metadata = { title: 'Мы', description: 'Наше место' };
+export const metadata: Metadata = {
+  title: 'Мы',
+  description: 'Наше пространство',
+  manifest: `${base}/manifest.webmanifest`,
+  icons: {
+    icon: `${base}/icon.png`,
+    apple: `${base}/apple-icon.png`,
+  },
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'black-translucent',
+    title: 'Мы',
+  },
+};
 
-export default function Layout({ children }: { children: React.ReactNode }) {
+export const viewport: Viewport = {
+  themeColor: '#1A1128',
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
+};
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="ru">
-      <body className={`${ui.variable} ${hand.variable} font-sans min-h-screen`}>{children}</body>
+      <body>{children}</body>
     </html>
   );
 }
