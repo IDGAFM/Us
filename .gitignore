@@ -11,4 +11,5 @@ next-env.d.ts
 !.env.example
 
 # macOS
-.DS_Store*.zip
+.DS_Store
+*.zip
