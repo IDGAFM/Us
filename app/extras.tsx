@@ -120,10 +120,17 @@ export function Surprise({ pl, onClose }: { pl: Player; onClose: () => void }) {
   const dodge = () => setPos({ x: (Math.random() - 0.5) * 220, y: (Math.random() - 0.5) * 140 });
   return (
     <motion.div className="fixed inset-0 z-[60] overflow-hidden bg-ink" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-      <video src={asset('vid.mp4')} autoPlay loop muted playsInline className="absolute inset-0 h-full w-full object-cover opacity-40" />
-      <div className="absolute inset-0 bg-gradient-to-b from-ink/60 via-transparent to-ink/80" />
+      <video src={asset('vid.mp4')} autoPlay loop muted playsInline className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-40" />
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-ink/60 via-transparent to-ink/80" />
       <LoveWords />
-      <button onClick={onClose} aria-label="Закрыть" className="absolute right-4 top-4 z-10 rounded-full p-2 ring-1 ring-white/20"><X /></button>
+      <button
+        type="button"
+        onClick={onClose}
+        aria-label="Закрыть"
+        className="absolute right-4 top-[max(1.25rem,env(safe-area-inset-top))] z-50 grid h-11 w-11 touch-manipulation place-items-center rounded-full border border-white/25 bg-white/10 text-white active:scale-90"
+      >
+        <X size={20} />
+      </button>
       <div className="relative z-10 mx-auto grid h-full max-w-lg content-center justify-items-center gap-6 px-6 text-center">
         <Heart className="fill-coral text-coral" size={44} />
         <h1 className="whitespace-pre-line font-hand text-5xl leading-[3.2rem] text-lilac sm:text-6xl">{SURPRISE.title}</h1>
