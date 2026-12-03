@@ -1,14 +1,62 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
-body { background: radial-gradient(1200px 700px at 50% -10%, #3F2760, #150E22 65%) fixed; color: #EADCFF; }
+
+html,
+body {
+  background-color: #150E22;
+  color: #EADCFF;
+  overflow-x: clip;
+}
+
+body {
+  background-image: radial-gradient(1100px 650px at 50% 4%, #3F2760 0%, #150E22 68%);
+  background-repeat: no-repeat;
+}
+
 body::before {
-  content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: .75; background-size: 340px 340px;
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0.75;
+  background-size: 340px 340px;
   background-image:
-    radial-gradient(1px 1px at 20% 30%, #fff9 50%, transparent), radial-gradient(1.5px 1.5px at 70% 20%, #ffd58acc 50%, transparent),
-    radial-gradient(1px 1px at 40% 80%, #fff6 50%, transparent), radial-gradient(1px 1px at 85% 65%, #fff8 50%, transparent),
+    radial-gradient(1px 1px at 20% 30%, #fff9 50%, transparent),
+    radial-gradient(1.5px 1.5px at 70% 20%, #ffd58acc 50%, transparent),
+    radial-gradient(1px 1px at 40% 80%, #fff6 50%, transparent),
+    radial-gradient(1px 1px at 85% 65%, #fff8 50%, transparent),
     radial-gradient(1.5px 1.5px at 10% 70%, #ff7a9399 50%, transparent);
 }
-@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
-@keyframes rise { from { transform: translateY(20vh); opacity: 0; } 10%, 90% { opacity: 1; } to { transform: translateY(-120vh); opacity: 0; } }
-@keyframes sway { from { transform: translateX(-40px) rotate(-24deg); } to { transform: translateX(40px) rotate(-24deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@keyframes rise {
+  from {
+    transform: translateY(20vh);
+    opacity: 0;
+  }
+  10%,
+  90% {
+    opacity: 1;
+  }
+  to {
+    transform: translateY(-120vh);
+    opacity: 0;
+  }
+}
+
+@keyframes sway {
+  from {
+    transform: translateX(-40px) rotate(-24deg);
+  }
+  to {
+    transform: translateX(40px) rotate(-24deg);
+  }
+}
