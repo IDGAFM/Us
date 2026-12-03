@@ -2003,7 +2003,7 @@ export function DrawTab({ me }: { me: string }) {
   };
 
   return (
-    <div className="grid gap-4 pb-28">
+    <div className="grid min-w-0 gap-4 pb-36">
       {toast && (
         <div className="rounded-2xl bg-plum px-4 py-2.5 text-center text-xs font-medium text-gold ring-1 ring-gold/30">
           {toast}
@@ -2045,7 +2045,7 @@ export function DrawTab({ me }: { me: string }) {
 
       {mode === 'pixels' ? (
         <>
-          <section className={card + ' grid gap-3.5'}>
+          <section className={card + ' grid min-w-0 gap-3'}>
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <h2 className="truncate font-hand text-3xl text-gold">
@@ -2086,8 +2086,8 @@ export function DrawTab({ me }: { me: string }) {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-ink/50 px-3 py-2 text-xs ring-1 ring-white/10">
-              <div className="flex items-center gap-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-ink/50 px-2.5 py-2 text-xs ring-1 ring-white/10 sm:px-3">
+              <div className="flex flex-wrap items-center gap-1">
                 <button
                   type="button"
                   onClick={() => changeZoom(-1)}
@@ -2097,7 +2097,7 @@ export function DrawTab({ me }: { me: string }) {
                 >
                   <ZoomOut size={14} />
                 </button>
-                <span className="w-8 text-center font-semibold text-gold">{zoom}×</span>
+                <span className="w-7 text-center font-semibold text-gold">{zoom}×</span>
                 <button
                   type="button"
                   onClick={() => changeZoom(1)}
@@ -2111,7 +2111,7 @@ export function DrawTab({ me }: { me: string }) {
                   <button
                     type="button"
                     onClick={() => setTool((t) => (t === 'pan' ? 'paint' : 'pan'))}
-                    className={`ml-1 flex items-center gap-1 rounded-full px-2.5 py-1 font-medium ring-1 transition ${
+                    className={`flex items-center gap-1 rounded-full px-2.5 py-1 font-medium ring-1 transition ${
                       tool === 'pan' ? 'bg-gold text-ink font-semibold ring-gold' : 'text-lilac/80 ring-white/15'
                     }`}
                   >
@@ -2123,7 +2123,7 @@ export function DrawTab({ me }: { me: string }) {
                   type="button"
                   onClick={() => setTool((t) => (t === 'fill' ? 'paint' : 'fill'))}
                   title="Залить область одним тапом"
-                  className={`ml-1 flex items-center gap-1 rounded-full px-2.5 py-1 font-medium ring-1 transition ${
+                  className={`flex items-center gap-1 rounded-full px-2.5 py-1 font-medium ring-1 transition ${
                     tool === 'fill' ? 'bg-coral text-ink font-semibold ring-coral' : 'text-lilac/80 ring-white/15'
                   }`}
                 >
@@ -2134,7 +2134,7 @@ export function DrawTab({ me }: { me: string }) {
                   type="button"
                   onClick={() => setShowGrid((g) => !g)}
                   title="Показать/скрыть сетку"
-                  className={`ml-1 flex items-center gap-1 rounded-full px-2.5 py-1 font-medium ring-1 transition ${
+                  className={`flex items-center gap-1 rounded-full px-2.5 py-1 font-medium ring-1 transition ${
                     showGrid ? 'bg-lilac/90 text-ink font-semibold ring-lilac' : 'text-lilac/80 ring-white/15'
                   }`}
                 >
@@ -2165,7 +2165,7 @@ export function DrawTab({ me }: { me: string }) {
               </div>
             </div>
 
-            <div className="flex flex-wrap gap-1.5">
+            <div className="grid min-w-0 grid-flow-col grid-rows-2 auto-cols-max gap-1.5 overflow-x-auto py-1 sm:flex sm:flex-wrap sm:overflow-visible">
               {board.palette.map((hex, idx) => {
                 const active = activeColorIdx === idx;
                 const leftCount = leftCounts[idx] ?? 0;
@@ -2178,8 +2178,8 @@ export function DrawTab({ me }: { me: string }) {
                       setActiveColorIdx(idx);
                       setTool((t) => (t === 'pan' ? 'paint' : t));
                     }}
-                    className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold transition active:scale-95 ${
-                      active ? 'scale-105 ring-2 ring-white shadow-md' : 'opacity-85 ring-1 ring-white/20'
+                    className={`flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold transition active:scale-95 ${
+                      active ? 'ring-2 ring-white shadow-md' : 'opacity-85 ring-1 ring-white/20'
                     } ${leftCount === 0 ? 'opacity-45' : ''}`}
                     style={{
                       backgroundColor: hex,
@@ -2193,18 +2193,20 @@ export function DrawTab({ me }: { me: string }) {
               })}
             </div>
 
-            <canvas
-              ref={boardCanvasRef}
-              onPointerDown={onBoardPointerDown}
-              onPointerMove={onBoardPointerMove}
-              onPointerUp={onBoardPointerUp}
-              onPointerCancel={onBoardPointerUp}
-              onPointerLeave={onBoardPointerLeave}
-              style={{ touchAction: 'none', imageRendering: 'pixelated' }}
-              className={`mx-auto aspect-square w-full max-w-[480px] rounded-2xl bg-[#140D20] ring-1 ring-white/15 select-none ${
-                tool === 'pan' && zoom > 1 ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'
-              }`}
-            />
+            <div className="w-full min-w-0">
+              <canvas
+                ref={boardCanvasRef}
+                onPointerDown={onBoardPointerDown}
+                onPointerMove={onBoardPointerMove}
+                onPointerUp={onBoardPointerUp}
+                onPointerCancel={onBoardPointerUp}
+                onPointerLeave={onBoardPointerLeave}
+                style={{ touchAction: 'none', imageRendering: 'pixelated' }}
+                className={`mx-auto block aspect-square w-full max-w-[min(100%,52dvh)] rounded-2xl bg-[#140D20] ring-1 ring-white/15 select-none sm:max-w-[480px] ${
+                  tool === 'pan' && zoom > 1 ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'
+                }`}
+              />
+            </div>
 
             <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
               <button
@@ -2237,7 +2239,7 @@ export function DrawTab({ me }: { me: string }) {
             </div>
           </section>
 
-          <section className={card + ' grid gap-3'}>
+          <section className={card + ' grid min-w-0 gap-3'}>
             <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-gold">
               <Sparkles size={14} /> Милые шаблоны
             </p>
@@ -2304,7 +2306,7 @@ export function DrawTab({ me }: { me: string }) {
                       ))}
                     </div>
 
-                    <div className="flex rounded-full bg-ink/65 p-0.5 text-[11px] ring-1 ring-white/15">
+                    <div className="flex flex-wrap rounded-full bg-ink/65 p-0.5 text-[11px] ring-1 ring-white/15">
                       {GRID_SIZES.map((sz) => (
                         <button
                           key={sz}
@@ -2331,7 +2333,7 @@ export function DrawTab({ me }: { me: string }) {
                     </button>
                   </div>
                 </div>
-                <div className="flex gap-2 overflow-x-auto pb-1">
+                <div className="flex min-w-0 gap-2 overflow-x-auto pb-1">
                   {photos.map((p) => (
                     <button
                       key={p.id}
@@ -2350,7 +2352,7 @@ export function DrawTab({ me }: { me: string }) {
         </>
       ) : mode === 'museum' ? (
         <>
-          <section className={card + ' grid gap-3.5'}>
+          <section className={card + ' grid min-w-0 gap-3.5'}>
             <div>
               <h2 className="font-hand text-3xl text-gold">Наш музей</h2>
               <p className="text-xs text-lilac/60">
@@ -2366,7 +2368,7 @@ export function DrawTab({ me }: { me: string }) {
                 {museum.map((m) => {
                   const url = urlCache.get(m.path);
                   return (
-                    <button key={m.key} type="button" onClick={() => setMuseumSel(m)} className="group grid gap-1.5 text-left">
+                    <button key={m.key} type="button" onClick={() => setMuseumSel(m)} className="group grid min-w-0 gap-1.5 text-left">
                       <div className="aspect-square overflow-hidden rounded-2xl bg-ink ring-1 ring-white/15 transition group-hover:ring-gold">
                         {url && (
                           <img src={url} alt={m.title} style={{ imageRendering: 'pixelated' }} className="h-full w-full object-cover" />
@@ -2385,11 +2387,18 @@ export function DrawTab({ me }: { me: string }) {
 
           {museumSel && (
             <div
-              className="fixed inset-0 z-50 grid place-items-center bg-black/80 p-4"
+              className="fixed inset-0 z-[70] grid place-items-center bg-black/80 p-3 backdrop-blur-sm"
+              style={{
+                paddingTop: 'max(0.75rem, env(safe-area-inset-top))',
+                paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))',
+              }}
               onClick={() => setMuseumSel(null)}
             >
               <div
-                className="grid max-h-full w-full max-w-[560px] gap-3 overflow-y-auto rounded-3xl bg-plum p-4 ring-1 ring-white/15"
+                className="grid w-full max-w-[520px] gap-3 overflow-y-auto rounded-3xl bg-plum p-4 ring-1 ring-white/15"
+                style={{
+                  maxHeight: 'calc(100dvh - 1.5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom))',
+                }}
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="flex items-start justify-between gap-2">
@@ -2403,13 +2412,13 @@ export function DrawTab({ me }: { me: string }) {
                   <button
                     type="button"
                     onClick={() => setMuseumSel(null)}
-                    className="rounded-full p-2 text-lilac/70 ring-1 ring-white/15 hover:text-lilac"
+                    className="shrink-0 rounded-full p-2 text-lilac/70 ring-1 ring-white/15 hover:text-lilac"
                   >
                     <X size={16} />
                   </button>
                 </div>
 
-                <div className="relative mx-auto aspect-square w-full overflow-hidden rounded-2xl bg-ink ring-1 ring-white/15">
+                <div className="relative mx-auto aspect-square w-full max-w-[min(100%,48dvh)] overflow-hidden rounded-2xl bg-ink ring-1 ring-white/15">
                   {timelapseActive ? (
                     <>
                       <canvas
@@ -2482,9 +2491,9 @@ export function DrawTab({ me }: { me: string }) {
           )}
         </>
       ) : (
-        <section className={card + ' grid gap-3.5'}>
+        <section className={card + ' grid min-w-0 gap-3.5'}>
           <div className="flex items-start justify-between gap-2">
-            <div>
+            <div className="min-w-0">
               <h2 className="font-hand text-3xl text-coral">Оставь каракулю</h2>
               <p className="text-xs text-lilac/60">
                 {doodleSlot === 'shared'
@@ -2538,7 +2547,7 @@ export function DrawTab({ me }: { me: string }) {
                 className="flex items-center gap-1 rounded-full bg-ink/60 px-3 py-1.5 text-coral ring-1 ring-coral/35 transition hover:bg-coral/10"
               >
                 <RotateCcw size={12} />
-                <span>Открыть её рисунок ♥</span>
+                <span>Открыть рисунок партнёра ♥</span>
               </button>
             )}
           </div>
@@ -2580,7 +2589,7 @@ export function DrawTab({ me }: { me: string }) {
             )}
           </div>
 
-          <div className={doodleKind === 'pixel' ? 'grid gap-3' : 'hidden'}>
+          <div className={doodleKind === 'pixel' ? 'grid min-w-0 gap-3' : 'hidden'}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1 rounded-full bg-ink/65 p-0.5 text-[11px] ring-1 ring-white/15" title="Размер сетки">
                 {PAD_SIZES.map((n) => (
@@ -2636,15 +2645,17 @@ export function DrawTab({ me }: { me: string }) {
               </div>
             </div>
 
-            <canvas
-              ref={padCanvasRef}
-              onPointerDown={onPadDown}
-              onPointerMove={onPadMove}
-              onPointerUp={onPadUp}
-              onPointerCancel={onPadUp}
-              style={{ touchAction: 'none', imageRendering: 'pixelated' }}
-              className="mx-auto aspect-square w-full max-w-[400px] cursor-crosshair select-none rounded-2xl bg-[#1A1128] ring-2 ring-white/15"
-            />
+            <div className="w-full min-w-0">
+              <canvas
+                ref={padCanvasRef}
+                onPointerDown={onPadDown}
+                onPointerMove={onPadMove}
+                onPointerUp={onPadUp}
+                onPointerCancel={onPadUp}
+                style={{ touchAction: 'none', imageRendering: 'pixelated' }}
+                className="mx-auto block aspect-square w-full max-w-[min(100%,48dvh)] cursor-crosshair select-none rounded-2xl bg-[#1A1128] ring-2 ring-white/15 sm:max-w-[400px]"
+              />
+            </div>
 
             <div className="flex flex-wrap items-center justify-center gap-1.5">
               {PIXEL_PALETTE.map((col) => (
@@ -2675,7 +2686,7 @@ export function DrawTab({ me }: { me: string }) {
             </div>
           </div>
 
-          <div className={doodleKind === 'free' ? 'grid gap-3' : 'hidden'}>
+          <div className={doodleKind === 'free' ? 'grid min-w-0 gap-3' : 'hidden'}>
             <div className="flex items-center justify-end gap-1 text-xs">
               <button
                 type="button"
@@ -2716,17 +2727,19 @@ export function DrawTab({ me }: { me: string }) {
               </button>
             </div>
 
-            <canvas
-              ref={canvasRef}
-              width={560}
-              height={560}
-              onPointerDown={onDown}
-              onPointerMove={onMove}
-              onPointerUp={onUp}
-              onPointerCancel={onUp}
-              style={{ touchAction: 'none' }}
-              className="mx-auto aspect-square w-full max-w-[400px] cursor-crosshair rounded-3xl bg-[#1A1128] ring-2 ring-white/15"
-            />
+            <div className="w-full min-w-0">
+              <canvas
+                ref={canvasRef}
+                width={560}
+                height={560}
+                onPointerDown={onDown}
+                onPointerMove={onMove}
+                onPointerUp={onUp}
+                onPointerCancel={onUp}
+                style={{ touchAction: 'none' }}
+                className="mx-auto block aspect-square w-full max-w-[min(100%,48dvh)] cursor-crosshair rounded-3xl bg-[#1A1128] ring-2 ring-white/15 sm:max-w-[400px]"
+              />
+            </div>
 
             <div className="flex flex-wrap items-center justify-center gap-1.5">
               {PIXEL_PALETTE.map((col) => (
