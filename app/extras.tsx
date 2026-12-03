@@ -173,6 +173,37 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
     }
   };
 
+  // Media Session: системные кнопки prev/next (шторка, экран блокировки, наушники, клавиатура)
+  const stepRef = useRef(step);
+  stepRef.current = step;
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    const ms = navigator.mediaSession;
+    const set = (a: MediaSessionAction, h: MediaSessionActionHandler | null) => {
+      try {
+        ms.setActionHandler(a, h);
+      } catch {}
+    };
+    set('previoustrack', () => stepRef.current(-1));
+    set('nexttrack', () => stepRef.current(1));
+    set('seekbackward', null); // иначе мобилка показывает ±10 сек вместо prev/next
+    set('seekforward', null);
+    return () => {
+      set('previoustrack', null);
+      set('nexttrack', null);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator) || !track) return;
+    const img = coverSrc(track.cover);
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: track.title,
+      artwork: img ? [{ src: new URL(img, location.href).href }] : [],
+    });
+  }, [track?.id]); // eslint-disable-line
+
   const toggle = () => {
     if (!track) {
       loadByIndex(0);
