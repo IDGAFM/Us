@@ -10,6 +10,7 @@ export const metadata: Metadata = {
   title: 'Мы',
   description: 'Наше место',
   manifest: `${base}/manifest.webmanifest`,
+  other: { 'mobile-web-app-capable': 'yes' },
   icons: {
     icon: `${base}/icon.png`,
     apple: `${base}/apple-icon.png`,
