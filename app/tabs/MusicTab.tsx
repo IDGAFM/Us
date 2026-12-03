@@ -1,14 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, Disc3, Heart, ListMusic, Loader2, Music, Pencil, Play, Plus, Sparkles, Trash2, Trophy, Upload, X } from 'lucide-react';
+import { Check, Disc3, Headphones, Heart, ListMusic, Loader2, Music, Pencil, Play, Plus, Sparkles, Trash2, Trophy, Upload, X } from 'lucide-react';
+import { esc, notifyPartner } from '../../lib/notify';
 import { sb } from '../../lib/supabase';
-import { coverSrc, PlayerCard, usePlayer } from '../extras';
-import { useLive } from '../shared/hooks';
+import { coverSrc, PlayerCard, type TrackHeartInfo, usePlayer } from '../extras';
+import { roomSocket, useLive } from '../shared/hooks';
 import { type Playlist, type Song, type SongRatingsMap } from '../shared/types';
 import { btn, card, inp, plural } from '../shared/ui';
 import { prepareCover, urlCache } from '../shared/utils';
 
 const SONG_TAGS = ['🔥 В топ', '😭 До мурашек', '💃 На повтор', '🌙 Вайб', '💔 Скучаю'] as const;
+
+type NowPlayingPayload = {
+  trackId: string;
+  by: string;
+  updatedAt: string;
+};
 
 export function MusicTab({ me, pl, songs, reloadSongs }: {
   me: string;
@@ -41,6 +48,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
   const [sodDraft, setSodDraft] = useState<{ trackId: string; title: string } | null>(null);
   const [sodNote, setSodNote] = useState('');
   const [sodBusy, setSodBusy] = useState(false);
+  const [npBusy, setNpBusy] = useState(false);
 
   const [confirmDelPl, setConfirmDelPl] = useState<string | null>(null);
   const [toast, setToast] = useState('');
@@ -60,6 +68,19 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
     }
   }, [cfg.song_ratings]);
 
+  const heartsMap = useMemo<Record<string, TrackHeartInfo>>(() => {
+    const out: Record<string, TrackHeartInfo> = {};
+    for (const t of pl.tracks) {
+      const r = ratings[t.id] || {};
+      const mine = (r[me]?.hearts || 0) > 0;
+      const partnerEntry = Object.entries(r).find(([uid]) => uid !== me);
+      const partner = (partnerEntry?.[1]?.hearts || 0) > 0;
+      const total = Object.values(r).reduce((acc, x) => acc + (x.hearts || 0), 0);
+      out[t.id] = { mine, partner, total };
+    }
+    return out;
+  }, [pl.tracks, ratings, me]);
+
   const rateTrack = async (trackId: string, patch: { hearts?: number; tag?: string }) => {
     const curTrack = ratings[trackId] || {};
     const curMine = curTrack[me] || { hearts: 5 };
@@ -73,7 +94,64 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
     };
     const { error } = await sb.from('settings').upsert({ key: 'song_ratings', value: JSON.stringify(next) });
     if (error) showToast('Не сохранилось: ' + error.message);
-    else reloadCfg();
+    else {
+      await reloadCfg();
+      roomSocket.broadcastSync('settings');
+
+      const tr = pl.tracks.find((x) => x.id === trackId);
+      const trackTitle = esc(tr?.title || 'трек');
+      if (patch.hearts !== undefined && patch.hearts > 0) {
+        notifyPartner(me, `💗 <b>Оценил(а) трек:</b> ${trackTitle} (${patch.hearts}/5)`);
+      } else if (patch.tag && nextMine.tag) {
+        notifyPartner(me, `🏷️ <b>Тег к треку «${trackTitle}»:</b> ${esc(nextMine.tag)}`);
+      }
+    }
+  };
+
+  const toggleQuickHeart = (trackId: string) => {
+    const curHearts = ratings[trackId]?.[me]?.hearts || 0;
+    rateTrack(trackId, { hearts: curHearts > 0 ? 0 : 5 });
+  };
+
+  const nowPlaying = useMemo<NowPlayingPayload | null>(() => {
+    try {
+      const o = JSON.parse(cfg.now_playing || '');
+      return o && typeof o.trackId === 'string' && typeof o.by === 'string' ? o : null;
+    } catch {
+      return null;
+    }
+  }, [cfg.now_playing]);
+
+  const toggleNowPlaying = async (trackId: string) => {
+    if (npBusy) return;
+    setNpBusy(true);
+    const isAlreadyMine = nowPlaying?.trackId === trackId && nowPlaying?.by === me;
+    if (isAlreadyMine) {
+      const { error } = await sb.from('settings').delete().eq('key', 'now_playing');
+      setNpBusy(false);
+      if (error) showToast('Не сохранилось: ' + error.message);
+      else {
+        await reloadCfg();
+        roomSocket.broadcastSync('settings');
+        showToast('Статус «Сейчас играет» снят');
+      }
+      return;
+    }
+    const payload: NowPlayingPayload = {
+      trackId,
+      by: me,
+      updatedAt: new Date().toISOString(),
+    };
+    const { error } = await sb.from('settings').upsert({ key: 'now_playing', value: JSON.stringify(payload) });
+    setNpBusy(false);
+    if (error) showToast('Не сохранилось: ' + error.message);
+    else {
+      await reloadCfg();
+      roomSocket.broadcastSync('settings');
+      const tr = pl.tracks.find((x) => x.id === trackId);
+      notifyPartner(me, `🎧 <b>Сейчас играет:</b> ${esc(tr?.title || 'трек')}`);
+      showToast('Показано на главной: «Сейчас играет у меня» 🎧');
+    }
   };
 
   const topTracks = useMemo(() => {
@@ -104,16 +182,24 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
   const saveSongOfDay = async () => {
     if (!sodDraft || sodBusy) return;
     setSodBusy(true);
-    const payload = JSON.stringify({ trackId: sodDraft.trackId, note: sodNote.trim() });
+    const cleanNote = sodNote.trim();
+    const payload = JSON.stringify({ trackId: sodDraft.trackId, note: cleanNote });
     const { error } = await sb.from('settings').upsert({ key: 'song_of_day', value: payload });
     setSodBusy(false);
     if (error) {
       showToast('Не сохранилось: ' + error.message);
       return;
     }
+    notifyPartner(
+      me,
+      cleanNote
+        ? `✨ <b>Песня дня:</b> ${esc(sodDraft.title)}\n«${esc(cleanNote)}»`
+        : `✨ <b>Новая песня дня:</b> ${esc(sodDraft.title)}`
+    );
     setSodDraft(null);
     setSodNote('');
-    reloadCfg();
+    await reloadCfg();
+    roomSocket.broadcastSync('settings');
     showToast('Закреплено на главной как песня дня ✨');
   };
 
@@ -186,16 +272,18 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
       showToast('Не сохранилось: ' + error.message);
       return;
     }
-    reloadCfg();
+    await reloadCfg();
+    roomSocket.broadcastSync('settings');
   };
 
   const add = async () => {
     const cleanUrl = url.trim();
     if (!cleanUrl || addBusy) return;
     setAddBusy(true);
+    const cleanTitle = title.trim();
     const { error } = await sb.from('songs').insert({
       url: cleanUrl,
-      title: title.trim() || null,
+      title: cleanTitle || null,
       note: note.trim() || null,
     });
     setAddBusy(false);
@@ -203,11 +291,13 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
       showToast('Не добавилось: ' + error.message);
       return;
     }
+    notifyPartner(me, `🎵 <b>Новый трек в списке:</b> ${esc(cleanTitle || cleanUrl)}`);
     setUrl('');
     setTitle('');
     setNote('');
     setAdding(false);
     reloadSongs();
+    roomSocket.broadcastSync('songs');
   };
 
   const uploadAudio = async (files: FileList | null) => {
@@ -227,17 +317,20 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
       return;
     }
     const cleanName = f.name.replace(/\.[^.]+$/, '');
+    const trackLabel = title.trim() || cleanName;
     await sb.from('songs').insert({
       url: `storage:${path}`,
-      title: title.trim() || cleanName,
+      title: trackLabel,
       note: note.trim() || null,
     });
+    notifyPartner(me, `🎧 <b>Загружен новый аудиофайл:</b> ${esc(trackLabel)}`);
     setUrl('');
     setTitle('');
     setNote('');
     setUpBusy(false);
     setAdding(false);
     reloadSongs();
+    roomSocket.broadcastSync('songs');
   };
 
   const uploadPlaylistCover = async (files: FileList | null) => {
@@ -275,6 +368,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
     }
     await sb.from('songs').delete().eq('id', dbId);
     reloadSongs();
+    roomSocket.broadcastSync('songs');
   };
 
   const startNewPlaylist = () => {
@@ -311,6 +405,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
     const exists = playlists.some((x) => x.id === editingPl.id);
     const next = exists ? playlists.map((x) => (x.id === editingPl.id ? nextItem : x)) : [nextItem, ...playlists];
     await savePlaylists(next);
+    notifyPartner(me, `🎶 <b>Плейлист «${esc(name)}»</b> обновлён (${plTracks.length} треков)`);
     setOpenPlId(nextItem.id);
     setEditingPl(null);
   };
@@ -349,6 +444,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
   const activeTrackRatings = pl.track ? ratings[pl.track.id] || {} : {};
   const myActiveRating = activeTrackRatings[me];
   const partnerActiveRating = Object.entries(activeTrackRatings).find(([uid]) => uid !== me)?.[1];
+  const isTrackNowPlaying = !!(pl.track && nowPlaying?.trackId === pl.track.id && nowPlaying?.by === me);
 
   const playlistsBlock = (
     <motion.section
@@ -780,7 +876,6 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
         )}
       </AnimatePresence>
 
-      {/* Верхняя панель переключения */}
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <div className="flex flex-wrap rounded-full bg-plum/70 p-1 ring-1 ring-white/10">
           <button
@@ -827,7 +922,6 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
         </button>
       </div>
 
-      {/* Окно настройки «Песни дня» */}
       <AnimatePresence>
         {sodDraft && (
           <motion.div
@@ -860,7 +954,6 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
         )}
       </AnimatePresence>
 
-      {/* Форма добавления трека */}
       <AnimatePresence>
         {adding && (
           <motion.div
@@ -926,7 +1019,6 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
         )}
       </AnimatePresence>
 
-      {/* Плавный переход между «Все треки», «Плейлисты» и «Наш топ» */}
       <AnimatePresence mode="wait">
         {sub === 'top' ? (
           <motion.div
@@ -943,7 +1035,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
             </div>
             {topTracks.length === 0 ? (
               <p className="py-6 text-center text-sm text-lilac/55">
-                Включите любой трек во вкладке «Все» и поставьте ему сердечки, чтобы собрать ваш рейтинг 💗
+                Нажмите на сердечко у любого трека во вкладке «Все», чтобы собрать ваш рейтинг 💗
               </p>
             ) : (
               <div className="grid gap-2">
@@ -990,29 +1082,48 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
             transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
             className="grid gap-4"
           >
-            <PlayerCard pl={pl} onRemove={removeById} />
+            <PlayerCard
+              pl={pl}
+              onRemove={removeById}
+              heartsMap={heartsMap}
+              onToggleHeart={toggleQuickHeart}
+            />
             {pl.track && (
               <div className="grid gap-3 rounded-2xl bg-plum/60 p-3.5 ring-1 ring-white/10">
-                <div className="flex items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0 flex-1">
                     <p className="text-[11px] text-lilac/55">Выбранный трек</p>
                     <p className="truncate text-sm font-medium text-lilac">{pl.track.title}</p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => openSodPicker(pl.track!.id, pl.track!.title)}
-                    className={`flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition active:scale-95 ${
-                      songOfDay?.trackId === pl.track.id
-                        ? 'bg-gold text-ink'
-                        : 'bg-ink/70 text-gold ring-1 ring-gold/40 hover:ring-gold'
-                    }`}
-                  >
-                    <Sparkles size={14} />
-                    <span>{songOfDay?.trackId === pl.track.id ? 'Песня дня ✓' : 'Песней дня'}</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={npBusy}
+                      onClick={() => toggleNowPlaying(pl.track!.id)}
+                      className={`flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition active:scale-95 ${
+                        isTrackNowPlaying
+                          ? 'bg-coral text-ink shadow-sm'
+                          : 'bg-ink/70 text-coral ring-1 ring-coral/40 hover:ring-coral'
+                      }`}
+                    >
+                      <Headphones size={14} />
+                      <span>{isTrackNowPlaying ? 'Играет у меня ✓' : 'Сейчас играет у меня'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openSodPicker(pl.track!.id, pl.track!.title)}
+                      className={`flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition active:scale-95 ${
+                        songOfDay?.trackId === pl.track.id
+                          ? 'bg-gold text-ink'
+                          : 'bg-ink/70 text-gold ring-1 ring-gold/40 hover:ring-gold'
+                      }`}
+                    >
+                      <Sparkles size={14} />
+                      <span>{songOfDay?.trackId === pl.track.id ? 'Песня дня ✓' : 'Песней дня'}</span>
+                    </button>
+                  </div>
                 </div>
 
-                {/* Оценка трека и стикер-реакция */}
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2.5">
                   <div className="flex items-center gap-1">
                     {[1, 2, 3, 4, 5].map((n) => {

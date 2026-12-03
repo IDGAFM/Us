@@ -1,18 +1,25 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { Check, Dices, Disc3, Heart, Pause, Play, Plus, RotateCcw, Sparkles, Trash2, X } from 'lucide-react';
+import { Check, Dices, Disc3, Headphones, Heart, Pause, Play, Plus, RotateCcw, Sparkles, Trash2, Users, X } from 'lucide-react';
+import { esc, notifyPartner } from '../../lib/notify';
 import { sb } from '../../lib/supabase';
 import { asset, coverSrc, HeartsRain, usePlayer } from '../extras';
 import { DateField } from '../components/DateField';
-import { Tile } from '../components/Tile';
-import { useLive, useNow } from '../shared/hooks';
+import { roomSocket, useLive, useNow } from '../shared/hooks';
 import { type SongRatingsMap, type VibeMap } from '../shared/types';
-import { DAYS, MONTHS, YEARS, btn, card, inp, plural } from '../shared/ui';
+import { btn, card, inp, plural } from '../shared/ui';
 import { ymd } from '../shared/utils';
 
 type SongOfDay = { trackId: string; note?: string };
 type WishCat = 'place' | 'games' | 'movies' | 'try';
 type WishItem = { id: string; text: string; cat: WishCat; done: boolean };
+type DoodleEntry = {
+  img?: string;
+  path?: string;
+  author?: string;
+  updatedAt?: string;
+  kind?: 'free' | 'pixel';
+};
 
 const WISH_CATS: Record<WishCat, { label: string; single: string; emoji: string }> = {
   place: { label: 'Сходить', single: 'Сходить', emoji: '📍' },
@@ -22,6 +29,75 @@ const WISH_CATS: Record<WishCat, { label: string; single: string; emoji: string 
 };
 
 const SOD_TAGS = ['🔥 В топ', '😭 До мурашек', '💃 На повтор', '🌙 Вайб'] as const;
+
+function parseDoodle(raw?: string): DoodleEntry | null {
+  if (!raw) return null;
+  try {
+    const o = JSON.parse(raw);
+    return o && (typeof o.path === 'string' || typeof o.img === 'string') ? o : null;
+  } catch {
+    return null;
+  }
+}
+
+function useDoodleUrl(entry: DoodleEntry | null) {
+  const [url, setUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!entry) {
+      setUrl(null);
+      return;
+    }
+    if (!entry.path) {
+      setUrl(entry.img ?? null);
+      return;
+    }
+    let alive = true;
+    sb.storage
+      .from('album')
+      .createSignedUrl(entry.path, 86400)
+      .then(({ data }) => {
+        if (!alive) return;
+        const u = data?.signedUrl;
+        setUrl(
+          u
+            ? `${u}${u.includes('?') ? '&' : '?'}t=${encodeURIComponent(entry.updatedAt ?? '')}`
+            : (entry.img ?? null)
+        );
+      });
+    return () => {
+      alive = false;
+    };
+  }, [entry?.path, entry?.img, entry?.updatedAt]);
+
+  return url;
+}
+
+function MiniTimeRow({ h, m, s }: { h: number; m: number; s: number }) {
+  const items = [
+    { v: h, short: 'час', full: 'часов' },
+    { v: m, short: 'мин', full: 'минут' },
+    { v: s, short: 'сек', full: 'секунд' },
+  ];
+  return (
+    <div className="mt-3.5 grid grid-cols-3 gap-1 sm:gap-2">
+      {items.map((it) => (
+        <div
+          key={it.short}
+          className="rounded-xl bg-ink/55 px-1 py-1.5 ring-1 ring-white/10 sm:rounded-2xl sm:py-2"
+        >
+          <p className="tabular-nums text-base font-bold leading-tight text-lilac sm:text-xl">
+            {String(it.v).padStart(2, '0')}
+          </p>
+          <p className="mt-0.5 text-[10px] text-lilac/55 sm:text-[11px]">
+            <span className="sm:hidden">{it.short}</span>
+            <span className="hidden sm:inline">{it.full}</span>
+          </p>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise: () => void; pl: ReturnType<typeof usePlayer> }) {
   const now = useNow();
@@ -36,7 +112,12 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
     if (!value) return false;
     const { error } = await sb.from('settings').upsert({ key, value });
     if (error) { alert('Не сохранилось: ' + error.message); return false; }
-    reload();
+    await reload();
+    roomSocket.broadcastSync('settings');
+    if (key === 'since' || key === 'meet') {
+      const label = key === 'since' ? 'дату начала отношений' : 'дату встречи';
+      notifyPartner(me, `📅 <b>Обновили ${label}:</b> ${esc(value)}`);
+    }
     return true;
   };
 
@@ -51,41 +132,39 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
     }
   }, [cfg.vibe_check, me]);
 
-  // Последняя каракуля с холста
-  // Новые каракули лежат в Storage (в таблице только путь), старые — как раньше, в поле img
-  const doodle = useMemo<{ img?: string; path?: string; author?: string; updatedAt?: string; kind?: 'free' | 'pixel' } | null>(() => {
+  // «Сейчас играет» (твоё или партнёра)
+  const nowPlayingInfo = useMemo(() => {
     try {
-      const o = JSON.parse(cfg.doodle_card || '');
-      return o && (typeof o.path === 'string' || typeof o.img === 'string') ? o : null;
+      const o = JSON.parse(cfg.now_playing || '');
+      if (!o || typeof o.trackId !== 'string' || typeof o.by !== 'string') return null;
+      if (o.updatedAt && Date.now() - new Date(o.updatedAt).getTime() > 6 * 3600 * 1000) return null;
+      const track = pl.tracks.find((t) => t.id === o.trackId);
+      return track ? { track, isMine: o.by === me, updatedAt: o.updatedAt as string } : null;
     } catch {
       return null;
     }
-  }, [cfg.doodle_card]);
+  }, [cfg.now_playing, me, pl.tracks]);
 
-  const [doodleUrl, setDoodleUrl] = useState<string | null>(null);
-  useEffect(() => {
-    if (!doodle) {
-      setDoodleUrl(null);
-      return;
-    }
-    if (!doodle.path) {
-      setDoodleUrl(doodle.img ?? null);
-      return;
-    }
-    let alive = true;
-    sb.storage
-      .from('album')
-      .createSignedUrl(doodle.path, 86400)
-      .then(({ data }) => {
-        if (!alive) return;
-        const u = data?.signedUrl;
-        // t=… — чтобы после новой каракули браузер не показывал старую из кэша
-        setDoodleUrl(u ? `${u}${u.includes('?') ? '&' : '?'}t=${encodeURIComponent(doodle.updatedAt ?? '')}` : (doodle.img ?? null));
-      });
-    return () => {
-      alive = false;
-    };
-  }, [doodle]);
+  // Каракули: слева — от партнёра, справа — моя, снизу — общая
+  const myDoodle = useMemo(() => parseDoodle(cfg[`doodle_user:${me}`]), [cfg, me]);
+
+  const partnerDoodle = useMemo(() => {
+    const entry = Object.entries(cfg).find(
+      ([k]) => k.startsWith('doodle_user:') && k !== `doodle_user:${me}`
+    );
+    return entry ? parseDoodle(entry[1]) : null;
+  }, [cfg, me]);
+
+  const sharedDoodle = useMemo(
+    () => parseDoodle(cfg.doodle_shared || cfg.doodle_card),
+    [cfg.doodle_shared, cfg.doodle_card]
+  );
+
+  const partnerDoodleUrl = useDoodleUrl(partnerDoodle);
+  const myDoodleUrl = useDoodleUrl(myDoodle);
+  const sharedDoodleUrl = useDoodleUrl(sharedDoodle);
+
+  const [zoomDoodle, setZoomDoodle] = useState<{ title: string; url: string; pixel: boolean } | null>(null);
 
   // Оценки треков
   const ratings = useMemo<SongRatingsMap>(() => {
@@ -109,7 +188,18 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
       [trackId]: { ...curTrack, [me]: nextMine },
     };
     const { error } = await sb.from('settings').upsert({ key: 'song_ratings', value: JSON.stringify(next) });
-    if (!error) reload();
+    if (!error) {
+      await reload();
+      roomSocket.broadcastSync('settings');
+
+      const tr = pl.tracks.find((x) => x.id === trackId);
+      const trackTitle = esc(tr?.title || 'песню дня');
+      if (patch.hearts !== undefined && patch.hearts > 0) {
+        notifyPartner(me, `💗 <b>Оценил(а) песню дня:</b> ${trackTitle} (${patch.hearts}/5)`);
+      } else if (patch.tag && nextMine.tag) {
+        notifyPartner(me, `🏷️ <b>Тег к песне дня «${trackTitle}»:</b> ${esc(nextMine.tag)}`);
+      }
+    }
   };
 
   // Песня дня
@@ -130,7 +220,8 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
 
   const clearSongOfDay = async () => {
     await sb.from('settings').delete().eq('key', 'song_of_day');
-    reload();
+    await reload();
+    roomSocket.broadcastSync('settings');
   };
 
   // Хотелки и планы + рулетка
@@ -177,7 +268,8 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
   const saveWishlist = async (next: WishItem[]) => {
     const { error } = await sb.from('settings').upsert({ key: 'wishlist', value: JSON.stringify(next) });
     if (error) { alert('Не сохранилось: ' + error.message); return; }
-    reload();
+    await reload();
+    roomSocket.broadcastSync('settings');
   };
 
   const addWish = async () => {
@@ -185,10 +277,16 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
     if (!text) return;
     setWishText('');
     await saveWishlist([{ id: crypto.randomUUID(), text, cat: wishCat, done: false }, ...wishlist]);
+    notifyPartner(me, `${WISH_CATS[wishCat].emoji} <b>Новая хотелка (${WISH_CATS[wishCat].label}):</b> ${esc(text)}`);
   };
 
-  const toggleWish = (id: string) =>
-    saveWishlist(wishlist.map((w) => (w.id === id ? { ...w, done: !w.done } : w)));
+  const toggleWish = (id: string) => {
+    const target = wishlist.find((w) => w.id === id);
+    void saveWishlist(wishlist.map((w) => (w.id === id ? { ...w, done: !w.done } : w)));
+    if (target && !target.done) {
+      notifyPartner(me, `✅ <b>Выполнено из списка желаний:</b> ${esc(target.text)}`);
+    }
+  };
 
   const removeWish = (id: string) =>
     saveWishlist(wishlist.filter((w) => w.id !== id));
@@ -214,8 +312,10 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
     if (spinTimer.current) clearTimeout(spinTimer.current);
 
     if (roulettePool.length === 1) {
+      const solo = roulettePool[0];
       setPreviewId(null);
-      setWinnerId(roulettePool[0].id);
+      setWinnerId(solo.id);
+      notifyPartner(me, `🎲 <b>Рулетка выбрала:</b> ${WISH_CATS[solo.cat].emoji} <b>${esc(solo.text)}</b>`);
       return;
     }
 
@@ -238,6 +338,10 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
         setPreviewId(null);
         setWinnerId(finalWinner.id);
         setSpinning(false);
+        notifyPartner(
+          me,
+          `🎲 <b>Рулетка выбрала:</b> ${WISH_CATS[finalWinner.cat].emoji} <b>${esc(finalWinner.text)}</b>`
+        );
       }
     };
 
@@ -247,32 +351,110 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
   const since = cfg.since ? new Date(cfg.since) : null;
   const sec = since ? Math.max(0, Math.floor((now - since.getTime()) / 1000)) : 0;
   const t = since ? ymd(since, new Date(now)) : null;
-  const left = cfg.meet ? Math.floor((new Date(cfg.meet).getTime() - now) / 1000) : null;
+  const meetDate = cfg.meet ? new Date(cfg.meet) : null;
+  const left = meetDate ? Math.floor((meetDate.getTime() - now) / 1000) : null;
   const parts = (s: number) => ({ d: Math.floor(s / 86400), h: Math.floor((s % 86400) / 3600), m: Math.floor((s % 3600) / 60), s: s % 60 });
   const c = left !== null && left > 0 ? parts(left) : null;
   const total = Math.floor(sec / 86400), hh = Math.floor((sec % 86400) / 3600), mm = Math.floor((sec % 3600) / 60);
 
+  const meetLabel =
+    meetDate && !isNaN(meetDate.getTime())
+      ? meetDate.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })
+      : 'скоро обнимемся';
+
   return (
     <div className="grid gap-5">
-      <section className="relative isolate overflow-hidden rounded-[2rem] p-7 text-center ring-1 ring-white/10" style={{ background: 'radial-gradient(120% 100% at 50% 0%, #5E2B62 0%, #2B1E40 62%)' }}>
-        <video src={asset('vid.mp4')} autoPlay loop muted playsInline onError={(e) => (e.currentTarget.style.display = 'none')} className="absolute inset-0 -z-10 h-full w-full object-cover opacity-30" />
-        <motion.div className="mx-auto w-fit" animate={rm ? undefined : { scale: [1, 1.18, 1] }} transition={{ repeat: Infinity, duration: 1.6 }}>
-          <Heart className="fill-coral text-coral" size={34} />
-        </motion.div>
-        <p className="mt-2 font-hand text-4xl text-lilac/80">мы вместе</p>
-        {t ? <>
-          <p className="mt-1 text-7xl font-extrabold leading-none text-gold sm:text-8xl">{total}</p>
-          <p className="mt-2 text-lilac/70">{plural(total, DAYS)}</p>
-          <p className="mt-3 text-lg text-lilac">
-            {[t.y && `${t.y} ${plural(t.y, YEARS)}`, t.m && `${t.m} ${plural(t.m, MONTHS)}`, `${t.d} ${plural(t.d, DAYS)}`].filter(Boolean).join(' ')}
-          </p>
-          <div className="mt-6 flex justify-center gap-3"><Tile v={hh} label="часов" /><Tile v={mm} label="минут" /><Tile v={sec % 60} label="секунд" /></div>
-        </> : <p className="py-8 text-lilac/60">Задай дату начала ниже</p>}
-      </section>
+      {/* Два отсчёта рядом: слева «мы вместе», справа «до встречи» */}
+      <div className="grid grid-cols-2 gap-3">
+        <section
+          className="relative isolate flex flex-col justify-between overflow-hidden rounded-[1.75rem] p-3.5 text-center ring-1 ring-white/10 sm:rounded-[2rem] sm:p-6"
+          style={{ background: 'radial-gradient(120% 100% at 50% 0%, #5E2B62 0%, #2B1E40 68%)' }}
+        >
+          <video
+            src={asset('vid.mp4')}
+            autoPlay
+            loop
+            muted
+            playsInline
+            onError={(e) => (e.currentTarget.style.display = 'none')}
+            className="absolute inset-0 -z-10 h-full w-full object-cover opacity-30"
+          />
+          <div>
+            <motion.div
+              className="mx-auto w-fit"
+              animate={rm ? undefined : { scale: [1, 1.18, 1] }}
+              transition={{ repeat: Infinity, duration: 1.6 }}
+            >
+              <Heart className="fill-coral text-coral" size={24} />
+            </motion.div>
+            <p className="mt-1.5 font-hand text-2xl leading-none text-lilac/85 sm:text-3xl">мы вместе</p>
+          </div>
+
+          {t ? (
+            <div className="mt-2">
+              <p className="tabular-nums text-5xl font-extrabold leading-none text-gold sm:text-6xl">{total}</p>
+              <p className="mt-1 text-xs text-lilac/70">{plural(total, ['день', 'дня', 'дней'])}</p>
+              <p className="mt-1.5 truncate text-[11px] text-lilac/80 sm:text-xs">
+                {[
+                  t.y && `${t.y} ${plural(t.y, ['год', 'года', 'лет'])}`,
+                  t.m && `${t.m} ${plural(t.m, ['месяц', 'месяца', 'месяцев'])}`,
+                  `${t.d} ${plural(t.d, ['день', 'дня', 'дней'])}`,
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+              </p>
+              <MiniTimeRow h={hh} m={mm} s={sec % 60} />
+            </div>
+          ) : (
+            <p className="my-auto py-6 text-xs text-lilac/60">Задай дату начала ниже</p>
+          )}
+        </section>
+
+        <section
+          className="relative isolate flex flex-col justify-between overflow-hidden rounded-[1.75rem] p-3.5 text-center ring-1 ring-white/10 sm:rounded-[2rem] sm:p-6"
+          style={{ background: 'radial-gradient(120% 100% at 50% 0%, #4A285B 0%, #2B1E40 68%)' }}
+        >
+          <div>
+            <Sparkles className="mx-auto text-gold" size={24} />
+            <p className="mt-1.5 font-hand text-2xl leading-none text-coral sm:text-3xl">до встречи</p>
+          </div>
+
+          {left === null ? (
+            <p className="my-auto py-6 text-xs text-lilac/60">Задай дату встречи ниже</p>
+          ) : c ? (
+            <div className="mt-2">
+              <p className="tabular-nums text-5xl font-extrabold leading-none text-coral sm:text-6xl">{c.d}</p>
+              <p className="mt-1 text-xs text-lilac/70">{plural(c.d, ['день', 'дня', 'дней'])}</p>
+              <p className="mt-1.5 truncate text-[11px] text-gold/85 sm:text-xs">{meetLabel}</p>
+              <MiniTimeRow h={c.h} m={c.m} s={c.s} />
+            </div>
+          ) : (
+            <div className="my-auto py-4">
+              <p className="font-hand text-3xl leading-tight text-gold sm:text-4xl">Мы вместе! 🤍</p>
+            </div>
+          )}
+        </section>
+      </div>
 
       <div className="flex gap-3">
-        <button className={btn + ' flex-1'} onClick={() => setRainKey((k) => k + 1)}>💗 Сердечки</button>
-        <button className={btn + ' flex-1'} onClick={onSurprise}>💌 Сюрприз</button>
+        <button
+          className={btn + ' flex-1'}
+          onClick={() => {
+            setRainKey((k) => k + 1);
+            notifyPartner(me, '💗 <b>Тебе отправили дождь из сердечек!</b>');
+          }}
+        >
+          💗 Сердечки
+        </button>
+        <button
+          className={btn + ' flex-1'}
+          onClick={() => {
+            notifyPartner(me, '💌 <b>Открыли сюрприз на главной!</b>');
+            onSurprise();
+          }}
+        >
+          💌 Сюрприз
+        </button>
       </div>
       {rainKey > 0 && <HeartsRain key={rainKey} onDone={() => setRainKey(0)} />}
 
@@ -292,23 +474,213 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
         </section>
       )}
 
-      {/* Открытка с каракулей с холста */}
-      {doodle && doodleUrl && (
-        <section className={card + ' flex items-center justify-between gap-4'}>
-          <div className="grid gap-1">
-            <span className="text-xs font-semibold uppercase tracking-wider text-coral">
-              {doodle.author && doodle.author !== me ? '🎨 Рисунок от партнёра ♥' : '🎨 Наша открытка'}
-            </span>
-            <p className="font-hand text-3xl text-lilac">Свежая каракуля с холста</p>
-            <p className="text-xs text-lilac/55">Нарисовать новую можно во вкладке «Холст»</p>
+      {/* Сейчас играет (у тебя или у партнёра) */}
+      {nowPlayingInfo && (
+        <section className="flex items-center justify-between gap-3 rounded-3xl bg-plum/75 px-4 py-3 ring-1 ring-gold/40 backdrop-blur">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="relative grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-2xl bg-ink/70 ring-1 ring-white/15">
+              {coverSrc(nowPlayingInfo.track.cover) ? (
+                <img src={coverSrc(nowPlayingInfo.track.cover)} alt="" className="h-full w-full object-cover" />
+              ) : (
+                <Disc3 size={20} className="text-gold" />
+              )}
+            </div>
+            <div className="min-w-0">
+              <p className="flex items-center gap-1 text-[11px] font-medium text-gold">
+                <Headphones size={12} />
+                <span>
+                  {nowPlayingInfo.isMine
+                    ? 'Сейчас играет у тебя (видно партнёру)'
+                    : 'Сейчас играет у второй половинки ♥'}
+                </span>
+              </p>
+              <p className="truncate text-sm font-semibold text-lilac">{nowPlayingInfo.track.title}</p>
+            </div>
           </div>
-          <img
-            src={doodleUrl}
-            alt="Каракуля"
-            style={{ imageRendering: doodle.kind === 'pixel' ? 'pixelated' : 'auto' }}
-            className="h-24 w-24 shrink-0 rounded-2xl object-cover shadow-lg ring-1 ring-white/15"
-          />
+          {nowPlayingInfo.isMine ? (
+            <button
+              type="button"
+              onClick={async () => {
+                await sb.from('settings').delete().eq('key', 'now_playing');
+                await reload();
+                roomSocket.broadcastSync('settings');
+              }}
+              className="shrink-0 rounded-full bg-ink/70 px-3 py-1.5 text-xs text-lilac/75 ring-1 ring-white/15 transition hover:text-coral"
+            >
+              Снять
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() =>
+                pl.track?.id === nowPlayingInfo.track.id
+                  ? pl.toggle()
+                  : pl.playById(nowPlayingInfo.track.id)
+              }
+              className="flex shrink-0 items-center gap-1.5 rounded-full bg-coral px-3.5 py-2 text-xs font-semibold text-ink shadow-sm transition active:scale-95"
+            >
+              {pl.track?.id === nowPlayingInfo.track.id && pl.playing ? (
+                <>
+                  <Pause size={13} className="fill-ink" />
+                  <span>Пауза</span>
+                </>
+              ) : (
+                <>
+                  <Play size={13} className="fill-ink" />
+                  <span>Слушать</span>
+                </>
+              )}
+            </button>
+          )}
         </section>
+      )}
+
+      {/* Блок каракуль: слева от неё, справа от меня, снизу общая */}
+      <section className={card + ' grid gap-3.5'}>
+        <div className="flex items-center justify-between">
+          <p className="font-hand text-3xl text-coral">🎨 Наши каракули</p>
+          <span className="text-[11px] text-lilac/50">вкладка «Холст»</span>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          {/* Слева — от второй половинки */}
+          <div className="grid gap-1.5 rounded-2xl bg-ink/55 p-2.5 ring-1 ring-coral/25">
+            <span className="truncate text-center text-[11px] font-semibold text-coral">
+              От неё ♥
+            </span>
+            {partnerDoodleUrl ? (
+              <button
+                type="button"
+                onClick={() =>
+                  setZoomDoodle({
+                    title: 'Рисунок от неё ♥',
+                    url: partnerDoodleUrl,
+                    pixel: partnerDoodle?.kind === 'pixel',
+                  })
+                }
+                className="group relative aspect-square w-full overflow-hidden rounded-xl bg-[#1A1128] ring-1 ring-white/10"
+              >
+                <img
+                  src={partnerDoodleUrl}
+                  alt="Каракуля от неё"
+                  style={{ imageRendering: partnerDoodle?.kind === 'pixel' ? 'pixelated' : 'auto' }}
+                  className="h-full w-full object-cover transition group-hover:scale-105"
+                />
+              </button>
+            ) : (
+              <div className="grid aspect-square w-full place-items-center rounded-xl border border-dashed border-white/15 bg-[#1A1128]/60 p-2 text-center text-[11px] text-lilac/45">
+                Ждём рисунок ♥
+              </div>
+            )}
+          </div>
+
+          {/* Справа — от меня */}
+          <div className="grid gap-1.5 rounded-2xl bg-ink/55 p-2.5 ring-1 ring-gold/25">
+            <span className="truncate text-center text-[11px] font-semibold text-gold">
+              От меня
+            </span>
+            {myDoodleUrl ? (
+              <button
+                type="button"
+                onClick={() =>
+                  setZoomDoodle({
+                    title: 'Мой рисунок',
+                    url: myDoodleUrl,
+                    pixel: myDoodle?.kind === 'pixel',
+                  })
+                }
+                className="group relative aspect-square w-full overflow-hidden rounded-xl bg-[#1A1128] ring-1 ring-white/10"
+              >
+                <img
+                  src={myDoodleUrl}
+                  alt="Моя каракуля"
+                  style={{ imageRendering: myDoodle?.kind === 'pixel' ? 'pixelated' : 'auto' }}
+                  className="h-full w-full object-cover transition group-hover:scale-105"
+                />
+              </button>
+            ) : (
+              <div className="grid aspect-square w-full place-items-center rounded-xl border border-dashed border-white/15 bg-[#1A1128]/60 p-2 text-center text-[11px] text-lilac/45">
+                Пока пусто ✨
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Снизу — общая совместная каракуля */}
+        <div className="grid gap-2 rounded-2xl bg-gradient-to-r from-coral/10 via-ink/70 to-gold/10 p-3 ring-1 ring-white/15">
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5 text-xs font-semibold text-lilac">
+              <Users size={14} className="text-gold" />
+              <span>Наша общая каракуля</span>
+            </span>
+            {sharedDoodle?.author && (
+              <span className="text-[11px] text-lilac/55">
+                {sharedDoodle.author === me ? 'обновил ты' : 'обновила она ♥'}
+              </span>
+            )}
+          </div>
+
+          {sharedDoodleUrl ? (
+            <button
+              type="button"
+              onClick={() =>
+                setZoomDoodle({
+                  title: 'Наша общая каракуля 🎨',
+                  url: sharedDoodleUrl,
+                  pixel: sharedDoodle?.kind === 'pixel',
+                })
+              }
+              className="group flex items-center gap-3.5 text-left"
+            >
+              <img
+                src={sharedDoodleUrl}
+                alt="Общая каракуля"
+                style={{ imageRendering: sharedDoodle?.kind === 'pixel' ? 'pixelated' : 'auto' }}
+                className="h-28 w-28 shrink-0 rounded-2xl bg-[#1A1128] object-cover shadow-lg ring-1 ring-white/15 transition group-hover:scale-[1.03] sm:h-32 sm:w-32"
+              />
+              <div className="min-w-0 flex-1 grid gap-1">
+                <p className="font-hand text-2xl leading-6 text-gold sm:text-3xl">Рисуем вдвоём</p>
+                <p className="text-xs leading-relaxed text-lilac/65">
+                  Открой «Холст» → «Каракуля на главную», чтобы дорисовать общую картинку поверх
+                </p>
+              </div>
+            </button>
+          ) : (
+            <div className="grid place-items-center rounded-xl border border-dashed border-white/15 bg-[#1A1128]/50 py-6 text-center text-xs text-lilac/50">
+              Общий холст пока пуст — начните рисовать вдвоём во вкладке «Холст» 🎨
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Полноэкранный просмотр каракули */}
+      {zoomDoodle && (
+        <div
+          className="fixed inset-0 z-50 grid place-items-center bg-black/80 p-4 backdrop-blur-sm"
+          onClick={() => setZoomDoodle(null)}
+        >
+          <div
+            className="grid w-full max-w-[420px] gap-3 rounded-3xl bg-plum p-4 ring-1 ring-white/15"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <p className="font-hand text-3xl text-gold">{zoomDoodle.title}</p>
+              <button
+                type="button"
+                onClick={() => setZoomDoodle(null)}
+                className="rounded-full p-2 text-lilac/70 ring-1 ring-white/15 hover:text-lilac"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <img
+              src={zoomDoodle.url}
+              alt={zoomDoodle.title}
+              style={{ imageRendering: zoomDoodle.pixel ? 'pixelated' : 'auto' }}
+              className="aspect-square w-full rounded-2xl bg-[#1A1128] object-contain ring-1 ring-white/15"
+            />
+          </div>
+        </div>
       )}
 
       {sodTrack && (
@@ -346,7 +718,6 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
             </div>
           </div>
 
-          {/* Оценка песни дня сердечками + реакция партнёра */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2.5">
             <div className="flex items-center gap-1">
               {[1, 2, 3, 4, 5].map((n) => {
@@ -385,13 +756,6 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
           </div>
         </section>
       )}
-
-      <section className={card + ' text-center'}>
-        <p className="font-hand text-4xl text-coral">до встречи</p>
-        {left === null ? <p className="py-6 text-lilac/60">Задай дату встречи ниже</p>
-          : c ? <div className="mt-4 flex justify-center gap-3"><Tile v={c.d} label="дней" wide /><Tile v={c.h} label="часов" /><Tile v={c.m} label="минут" /><Tile v={c.s} label="секунд" /></div>
-          : <p className="py-6 font-hand text-5xl text-gold">Мы вместе! 🤍</p>}
-      </section>
 
       <section className={card + ' grid gap-3.5'}>
         <div className="flex items-center justify-between gap-2">

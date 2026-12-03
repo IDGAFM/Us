@@ -30,6 +30,12 @@ export type UnifiedTrack = {
   embedId?: string;
 };
 
+export type TrackHeartInfo = {
+  mine: boolean;
+  partner: boolean;
+  total: number;
+};
+
 const BUILT_IN = (playlist as RawTrack[]).map((t, i) => ({
   id: `built:${i}`,
   title: t.title,
@@ -116,7 +122,6 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
     );
   };
 
-  // Слушаем реальное состояние плеера YouTube (пауза / воспроизведение / конец трека)
   useEffect(() => {
     const onMsg = (e: MessageEvent) => {
       if (typeof e.data !== 'string' || !e.data.startsWith('{')) return;
@@ -205,7 +210,6 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
     setTime({ cur: 0, dur: 0 });
   };
 
-  // Единый audio + скрытый YouTube / видимый Spotify embed (работает на всех вкладках)
   const audio = (
     <>
       <audio
@@ -272,7 +276,17 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
 }
 export type Player = ReturnType<typeof usePlayer>;
 
-export function PlayerCard({ pl, onRemove }: { pl: Player; onRemove?: (id: string) => void }) {
+export function PlayerCard({
+  pl,
+  onRemove,
+  heartsMap,
+  onToggleHeart,
+}: {
+  pl: Player;
+  onRemove?: (id: string) => void;
+  heartsMap?: Record<string, TrackHeartInfo>;
+  onToggleHeart?: (id: string) => void;
+}) {
   const t = pl.track;
   const img = coverSrc(t?.cover);
   const isAudio = !t || t.kind === 'audio';
@@ -344,6 +358,7 @@ export function PlayerCard({ pl, onRemove }: { pl: Player; onRemove?: (id: strin
         {pl.tracks.map((tr, i) => {
           const thumb = coverSrc(tr.cover);
           const active = pl.idx === i;
+          const hInfo = heartsMap?.[tr.id];
           return (
             <div key={tr.id} className="group relative">
               <button onClick={() => pl.play(i)} className="w-full text-left">
@@ -369,6 +384,26 @@ export function PlayerCard({ pl, onRemove }: { pl: Player; onRemove?: (id: strin
                   {tr.title}
                 </span>
               </button>
+
+              {onToggleHeart && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleHeart(tr.id);
+                  }}
+                  aria-label="Оценить сердечком"
+                  title={hInfo?.partner ? 'Нравится партнёру ♥' : 'Поставить сердечко'}
+                  className={`absolute bottom-6 right-1.5 flex items-center gap-0.5 rounded-full px-1.5 py-1 text-[10px] backdrop-blur-sm transition active:scale-125 ${
+                    hInfo?.mine || hInfo?.partner
+                      ? 'bg-black/75 text-coral ring-1 ring-coral/45'
+                      : 'bg-black/55 text-lilac/70 opacity-80 hover:opacity-100 sm:opacity-0 sm:group-hover:opacity-100'
+                  }`}
+                >
+                  <Heart size={12} className={hInfo?.mine ? 'fill-coral text-coral' : ''} />
+                  {hInfo && hInfo.total > 0 && <span className="font-semibold tabular-nums">{hInfo.total}</span>}
+                </button>
+              )}
 
               {tr.removable && onRemove && (
                 <button

@@ -72,7 +72,8 @@ export function PageSurface({ entries, editing, sel, busy, defaultStyle, reactio
         const l = p.lay, on = editing && sel === p.id;
         const frameStyle = getPhotoStyle(l);
         const rList = Object.values(reactionsMap[p.id] || {});
-        const hasNotes = rList.some((r) => !!r.note);
+        const notedList = rList.filter((r) => !!r.note);
+        const emojiOnlyList = rList.filter((r) => !r.note);
 
         return (
           <div
@@ -106,12 +107,27 @@ export function PageSurface({ entries, editing, sel, busy, defaultStyle, reactio
               )}
             </PhotoCardFrame>
 
-            {!editing && rList.length > 0 && (
-              <span className="pointer-events-none absolute -bottom-1.5 -right-1 z-20 flex items-center gap-0.5 rounded-full bg-[#1A1128]/90 px-1.5 py-0.5 text-xs shadow-md ring-1 ring-white/20">
-                {rList.map((r, i) => (
+            {/* Комментарии обоих прямо снаружи на карточке */}
+            {!editing && notedList.length > 0 && (
+              <div className="pointer-events-none absolute -bottom-2 left-1 right-1 z-20 flex flex-col items-start gap-0.5">
+                {notedList.map((r, i) => (
+                  <span
+                    key={i}
+                    className="inline-flex max-w-full items-center gap-1 rounded-full bg-[#1A1128]/92 px-2 py-0.5 text-[10px] leading-tight text-lilac shadow-md ring-1 ring-white/20 backdrop-blur-sm sm:text-[11px]"
+                  >
+                    <span className="shrink-0">{r.emoji}</span>
+                    <span className="truncate">{r.note}</span>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {/* Реакции без текста */}
+            {!editing && emojiOnlyList.length > 0 && (
+              <span className="pointer-events-none absolute -top-1.5 -right-1 z-20 flex items-center gap-0.5 rounded-full bg-[#1A1128]/90 px-1.5 py-0.5 text-xs shadow-md ring-1 ring-white/20">
+                {emojiOnlyList.map((r, i) => (
                   <span key={i}>{r.emoji}</span>
                 ))}
-                {hasNotes && <span className="ml-0.5 text-[9px] text-gold">💬</span>}
               </span>
             )}
 

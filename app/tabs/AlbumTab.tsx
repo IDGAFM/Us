@@ -1,8 +1,9 @@
 import { useMemo, useRef, useState } from 'react';
 import { BookOpen, Check, LayoutGrid, Loader2, Move, Plus, RotateCcw } from 'lucide-react';
+import { esc, notifyPartner } from '../../lib/notify';
 import { sb } from '../../lib/supabase';
 import { Media } from '../components/Media';
-import { useLive } from '../shared/hooks';
+import { roomSocket, useLive } from '../shared/hooks';
 import { type Photo, type PhotoReaction, type PhotoReactions } from '../shared/types';
 import { card, inp } from '../shared/ui';
 import { prepare, urlCache } from '../shared/utils';
@@ -66,7 +67,10 @@ export function AlbumTab({ me }: { me: string }) {
   const choosePer = async (n: PerPage) => {
     setPerLocal(n);
     const { error } = await sb.from('settings').upsert({ key: 'album_per', value: String(n) });
-    if (!error) reloadCfg();
+    if (!error) {
+      await reloadCfg();
+      roomSocket.broadcastSync('settings');
+    }
   };
 
   const reactionsMap = useMemo(() => {
@@ -98,6 +102,7 @@ export function AlbumTab({ me }: { me: string }) {
     const { error } = await sb.from('settings').upsert({ key: 'lay:' + id, value: JSON.stringify(l) });
     if (error) { alert('Не сохранилось: ' + error.message); return; }
     await reloadCfg();
+    roomSocket.broadcastSync('settings');
     if (JSON.stringify(overRef.current[id]) === JSON.stringify(l)) { const { [id]: _x, ...rest } = overRef.current; overRef.current = rest; setOver(rest); }
   };
   const patch = (p: LP, d: Partial<Lay>, soft = true) => setLay(p.id, { ...p.lay, ...d }, soft);
@@ -122,6 +127,7 @@ export function AlbumTab({ me }: { me: string }) {
     setG(targetPg + 2);
     await sb.from('settings').upsert(rows);
     await reloadCfg();
+    roomSocket.broadcastSync('settings');
     overRef.current = {};
     setOver({});
   };
@@ -140,6 +146,7 @@ export function AlbumTab({ me }: { me: string }) {
     setOver(nextOver);
     await sb.from('settings').upsert(rows);
     await reloadCfg();
+    roomSocket.broadcastSync('settings');
     overRef.current = {};
     setOver({});
   };
@@ -147,20 +154,26 @@ export function AlbumTab({ me }: { me: string }) {
   const startEdit = async () => {
     setEditing(true); setBook(true);
     const rows = laid.filter((p) => !cfg['lay:' + p.id]).map((p) => ({ key: 'lay:' + p.id, value: JSON.stringify(p.lay) }));
-    if (rows.length) { await sb.from('settings').upsert(rows); reloadCfg(); }
+    if (rows.length) {
+      await sb.from('settings').upsert(rows);
+      await reloadCfg();
+      roomSocket.broadcastSync('settings');
+    }
   };
   const stopEdit = () => { setEditing(false); setSel(null); };
 
   const saveSign = async (i: 0 | 1, v: string) => {
     const { error } = await sb.from('settings').upsert({ key: `sign${i + 1}`, value: v.trim() });
     if (error) alert('Не сохранилось: ' + error.message);
-    reloadCfg();
+    await reloadCfg();
+    roomSocket.broadcastSync('settings');
   };
 
   const upload = async (files: FileList | null) => {
     if (!files) return;
     const list = Array.from(files);
-    let nextIdx = laid.length;
+    const startIdx = laid.length;
+    let nextIdx = startIdx;
     for (let n = 0; n < list.length; n++) {
       const f = list[n];
       const vid = f.type.startsWith('video/');
@@ -202,7 +215,22 @@ export function AlbumTab({ me }: { me: string }) {
       await sb.from('settings').upsert({ key: 'lay:' + id, value: JSON.stringify(lay) });
       await sb.from('photos').insert({ id, path, kind: vid ? 'video' : 'image' });
     }
-    setBusy(''); reload(); reloadCfg();
+    setBusy('');
+    await reload();
+    await reloadCfg();
+    roomSocket.broadcastSync('photos');
+    roomSocket.broadcastSync('settings');
+
+    const addedCount = nextIdx - startIdx;
+    if (addedCount > 0) {
+      notifyPartner(
+        me,
+        addedCount === 1
+          ? '📸 <b>В альбоме новое фото/видео!</b>'
+          : `📸 <b>В альбом добавлено медиа: ${addedCount} шт.</b>`
+      );
+    }
+
     if (g < 2 || g > N + 1) setG(Math.floor(Math.max(0, nextIdx - 1) / per) + 2);
   };
 
@@ -211,9 +239,22 @@ export function AlbumTab({ me }: { me: string }) {
     await sb.storage.from('album').remove([p.path]);
     await sb.from('photos').delete().eq('id', p.id);
     await sb.from('settings').delete().in('key', ['lay:' + p.id, 'react:' + p.id]);
-    setOpen(null); setSel(null); reload(); reloadCfg();
+    urlCache.delete(p.path);
+    setOpen(null); setSel(null);
+    await reload();
+    await reloadCfg();
+    roomSocket.broadcastSync('photos');
+    roomSocket.broadcastSync('settings');
   };
-  const caption = async (p: Photo, v: string) => { await sb.from('photos').update({ caption: v.trim() || null }).eq('id', p.id); reload(); };
+  const caption = async (p: Photo, v: string) => {
+    const cleanCap = v.trim();
+    await sb.from('photos').update({ caption: cleanCap || null }).eq('id', p.id);
+    await reload();
+    roomSocket.broadcastSync('photos');
+    if (cleanCap) {
+      notifyPartner(me, `✍️ <b>Подпись к фото:</b> «${esc(cleanCap)}»`);
+    }
+  };
   const jump = (n: number) => { setG(laid[n].pg + 2); setBook(true); };
 
   const setReaction = async (p: Photo, val: PhotoReaction | null) => {
@@ -228,7 +269,17 @@ export function AlbumTab({ me }: { me: string }) {
       const { error } = await sb.from('settings').upsert({ key: 'react:' + p.id, value: JSON.stringify(next) });
       if (error) { alert('Не сохранилось: ' + error.message); return; }
     }
-    reloadCfg();
+    await reloadCfg();
+    roomSocket.broadcastSync('settings');
+
+    if (val) {
+      notifyPartner(
+        me,
+        val.note
+          ? `${val.emoji} <b>Комментарий к фото:</b> «${esc(val.note)}»`
+          : `${val.emoji} <b>Реакция на фото в альбоме</b>`
+      );
+    }
   };
 
   const surface = (pg: number) => {
@@ -250,7 +301,8 @@ export function AlbumTab({ me }: { me: string }) {
       />
     );
   };
-  const opened = open ? photos.find((x) => x.id === open) : undefined;
+  const openedIdx = open ? laid.findIndex((x) => x.id === open) : -1;
+  const opened = openedIdx >= 0 ? laid[openedIdx] : (open ? photos.find((x) => x.id === open) : undefined);
 
   return (
     <div className="grid gap-5">
@@ -310,7 +362,7 @@ export function AlbumTab({ me }: { me: string }) {
                       : st === 'dark'
                         ? 'bg-[#26183B] text-gold border border-gold/40'
                         : st === 'clean'
-                          ? 'bg-transparent p-0 text-lilac'
+                          ? 'bg-transparent px-1 pt-0 pb-3 text-lilac'
                           : 'bg-[#FFF8F0] text-ink';
                 return (
                   <button
@@ -381,6 +433,8 @@ export function AlbumTab({ me }: { me: string }) {
           me={me}
           reactions={reactionsMap[opened.id] || {}}
           onReact={setReaction}
+          onPrev={openedIdx > 0 ? () => setOpen(laid[openedIdx - 1].id) : undefined}
+          onNext={openedIdx >= 0 && openedIdx < laid.length - 1 ? () => setOpen(laid[openedIdx + 1].id) : undefined}
           onClose={() => setOpen(null)}
           onDel={remove}
           onCap={caption}

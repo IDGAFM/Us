@@ -9,8 +9,9 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { esc, notifyPartner } from '../../lib/notify';
 import { sb } from '../../lib/supabase';
-import { useLive } from '../shared/hooks';
+import { roomSocket, useLive } from '../shared/hooks';
 import { type Mood, type VibeMap } from '../shared/types';
 import { btn, card, inp } from '../shared/ui';
 import { urlCache } from '../shared/utils';
@@ -195,7 +196,6 @@ export function MoodTab({ me }: { me: string }) {
   const [vibeUploading, setVibeUploading] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
-  // Живая камера + фильтры + маски
   const [camOpen, setCamOpen] = useState(false);
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
   const [filterId, setFilterId] = useState<FilterId>('none');
@@ -259,18 +259,31 @@ export function MoodTab({ me }: { me: string }) {
 
   useEffect(() => () => stopCamera(), []);
 
-  const saveVibe = async (patch: Partial<VibeEntry>) => {
+  const saveVibe = async (patch: Partial<VibeEntry>, notify = false) => {
+    const nextBattery = patch.battery ?? myVibe.battery;
+    const nextMode = patch.mode ?? myVibe.mode;
+    const nextPhoto = patch.photoPath !== undefined ? patch.photoPath : myVibe.photoPath;
+
     const next: LiveVibeMap = {
       ...vibeMap,
       [me]: {
-        battery: patch.battery ?? myVibe.battery,
-        mode: patch.mode ?? myVibe.mode,
-        photoPath: patch.photoPath !== undefined ? patch.photoPath : myVibe.photoPath,
+        battery: nextBattery,
+        mode: nextMode,
+        photoPath: nextPhoto,
         updatedAt: new Date().toISOString(),
       },
     };
     const { error } = await sb.from('settings').upsert({ key: 'vibe_check', value: JSON.stringify(next) });
-    if (!error) reloadCfg();
+    if (!error) {
+      await reloadCfg();
+      roomSocket.broadcastSync('settings');
+      if (notify) {
+        notifyPartner(
+          me,
+          `📡 <b>Вайб-чек обновился</b>\nСтатус: <b>${esc(nextMode)}</b> · 🔋 ${nextBattery}%`
+        );
+      }
+    }
   };
 
   const uploadVibeBlob = async (blob: Blob) => {
@@ -286,6 +299,7 @@ export function MoodTab({ me }: { me: string }) {
       if (up.error) throw up.error;
       urlCache.delete(path);
       await saveVibe({ photoPath: path, battery: batteryDraft });
+      notifyPartner(me, '📸 <b>Прилетело новое живое фото</b> в вайб-чеке!');
       setCamOpen(false);
     } catch (err: any) {
       alert('Не удалось отправить фото: ' + (err?.message || 'ошибка'));
@@ -376,14 +390,17 @@ export function MoodTab({ me }: { me: string }) {
     setSending(false);
     if (error) { alert('Не отправилось: ' + error.message); return; }
     setBody('');
-    reload();
+    await reload();
+    roomSocket.broadcastSync('moods');
+    notifyPartner(me, `${emoji || '💭'} <b>Новое настроение:</b>\n${esc(txt)}`);
   };
 
   const removeMood = async (id: string) => {
     if (!confirm('Удалить эту запись?')) return;
     const { error } = await sb.from('moods').delete().eq('id', id);
     if (error) { alert('Не удалилось: ' + error.message); return; }
-    reload();
+    await reload();
+    roomSocket.broadcastSync('moods');
   };
 
   const latestMine = moods.find((m) => m.author === me);
@@ -416,7 +433,6 @@ export function MoodTab({ me }: { me: string }) {
           <Radio size={16} className="text-emerald-400" />
         </div>
 
-        {/* Статус партнёра и твой статус рядом */}
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           <div className="rounded-2xl bg-ink/60 p-3.5 ring-1 ring-coral/30">
             <div className="flex items-center justify-between text-[11px] text-lilac/60">
@@ -595,7 +611,6 @@ export function MoodTab({ me }: { me: string }) {
               </div>
             )}
 
-            {/* Фильтры */}
             <div className="flex flex-wrap gap-1.5">
               {FILTERS.map((f) => (
                 <button
@@ -613,7 +628,6 @@ export function MoodTab({ me }: { me: string }) {
               ))}
             </div>
 
-            {/* Маски / стикеры */}
             <div className="flex flex-wrap gap-1.5">
               {MASKS.map((m) => (
                 <button
@@ -645,7 +659,6 @@ export function MoodTab({ me }: { me: string }) {
           </div>
         )}
 
-        {/* Быстрый выбор формата вечера */}
         <div className="flex flex-wrap gap-1.5">
           {VIBE_MODES.map((m) => {
             const active = myVibe.mode === m;
@@ -653,7 +666,7 @@ export function MoodTab({ me }: { me: string }) {
               <button
                 key={m}
                 type="button"
-                onClick={() => saveVibe({ mode: m, battery: batteryDraft })}
+                onClick={() => saveVibe({ mode: m, battery: batteryDraft }, true)}
                 className={`rounded-full px-3 py-1.5 text-xs font-medium transition active:scale-95 ${
                   active ? 'bg-coral font-semibold text-ink shadow-sm' : 'bg-ink/55 text-lilac/80 ring-1 ring-white/10 hover:text-lilac'
                 }`}

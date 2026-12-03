@@ -10,18 +10,23 @@ import {
   Landmark,
   PaintBucket,
   Paintbrush,
+  Play,
+  RefreshCw,
   RotateCcw,
-  Send,
   Share2,
   Sparkles,
+  Square,
   Trash2,
+  User,
+  Users,
   Wand2,
   X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { esc, notifyPartner } from '../../lib/notify';
 import { sb } from '../../lib/supabase';
-import { useLive } from '../shared/hooks';
+import { roomSocket, useLive } from '../shared/hooks';
 import { type Photo } from '../shared/types';
 import { btn, card } from '../shared/ui';
 import { urlCache } from '../shared/utils';
@@ -41,10 +46,8 @@ type ZoomLevel = (typeof ZOOMS)[number];
 const GRID_SIZES = [18, 48, 64, 128, 180, 220] as const;
 type GridRes = (typeof GRID_SIZES)[number];
 
-// Сколько оттенков брать под размер сетки: маленькая ретро-сетка — меньше, большие — до 32
 const colorsFor = (size: number) => (size <= 18 ? 10 : size <= 48 ? 20 : size <= 64 ? 24 : 32);
 
-// radius: 0 → 1×1, 1 → 3×3, 2 → 5×5, 3 → 7×7, 5 → 11×11
 const BRUSHES: [number, string][] = [
   [0, '1×1'],
   [1, '3×3'],
@@ -53,7 +56,6 @@ const BRUSHES: [number, string][] = [
   [5, '11×11'],
 ];
 
-// Сетки для пиксель-арта «рисуй сам» (максимум 18×18)
 const PAD_SIZES = [8, 10, 12, 16, 18] as const;
 type PadSize = (typeof PAD_SIZES)[number];
 
@@ -174,11 +176,56 @@ type MuseumItem = {
   at: string;
 };
 
-// Компактная запись клеток: 1 символ на клетку (0-9, a-z), «-» = не закрашено.
-// Было ~250 КБ на доску 220×220, стало ~100 КБ.
+type SavedDoodle = {
+  img?: string;
+  path?: string;
+  author?: string;
+  updatedAt?: string;
+  kind?: 'free' | 'pixel';
+  padSize?: number;
+  pal?: string[];
+  cells?: string;
+};
+
+function parseSavedDoodle(raw?: string): SavedDoodle | null {
+  if (!raw) return null;
+  try {
+    const o = JSON.parse(raw);
+    return o && (typeof o.path === 'string' || typeof o.img === 'string') ? o : null;
+  } catch {
+    return null;
+  }
+}
+
+function sampleSourceToPad(source: CanvasImageSource, w: number, h: number, size: number): (string | null)[] {
+  const off = document.createElement('canvas');
+  off.width = w;
+  off.height = h;
+  const ctx = off.getContext('2d')!;
+  ctx.drawImage(source, 0, 0, w, h);
+  const data = ctx.getImageData(0, 0, w, h).data;
+  const out: (string | null)[] = Array(size * size).fill(null);
+
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
+      const x = Math.min(w - 1, Math.floor(((c + 0.5) / size) * w));
+      const y = Math.min(h - 1, Math.floor(((r + 0.5) / size) * h));
+      const i = (y * w + x) * 4;
+      const red = data[i];
+      const green = data[i + 1];
+      const blue = data[i + 2];
+      const alpha = data[i + 3];
+      if (alpha < 40) continue;
+      if (Math.abs(red - 0x1a) <= 14 && Math.abs(green - 0x11) <= 14 && Math.abs(blue - 0x28) <= 14) {
+        continue;
+      }
+      out[r * size + c] = `#${[red, green, blue].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+    }
+  }
+  return out;
+}
+
 const CELL_ALPHA = '0123456789abcdefghijklmnopqrstuvwxyz';
-// + сжатие повторов (RLE): «a*120;» = 120 клеток подряд цвета a. Пустая доска 220×220 = «-*48400;».
-// «;» нужен как конец числа, иначе цифра следующей клетки склеилась бы с числом повторов.
 const encodeCells = (arr: number[]) => {
   const out: string[] = [];
   let i = 0;
@@ -192,7 +239,7 @@ const encodeCells = (arr: number[]) => {
   }
   return out.join('');
 };
-// Старые записи (без «*») читаются так же
+
 const decodeCells = (str: string) => {
   const out: number[] = [];
   let i = 0;
@@ -213,7 +260,23 @@ const decodeCells = (str: string) => {
   return out;
 };
 
-// Понимает и новый компактный формат, и старый (массивы чисел)
+function encodePadCells(cells: (string | null)[]) {
+  const pal = Array.from(new Set(cells.filter((c): c is string => Boolean(c))));
+  const indices = cells.map((c) => (c ? pal.indexOf(c) : -1));
+  return { pal, cells: encodeCells(indices) };
+}
+
+function decodePadCells(pal: string[], encoded: string, size: number): (string | null)[] {
+  const idx = decodeCells(encoded);
+  const total = size * size;
+  const out: (string | null)[] = Array(total).fill(null);
+  for (let i = 0; i < Math.min(total, idx.length); i++) {
+    const k = idx[i];
+    if (k >= 0 && k < pal.length) out[i] = pal[k];
+  }
+  return out;
+}
+
 function normalizeBoard(o: any): PixelBoard | null {
   if (!o || !Array.isArray(o.palette)) return null;
   let target: number[];
@@ -250,7 +313,6 @@ function serializeBoard(b: PixelBoard): string {
   });
 }
 
-// Рисует картину: каждая клетка — квадрат scale×scale без сглаживания, поэтому края идеально чёткие
 function renderBoardCanvas(size: number, palette: string[], cells: number[], scale: number) {
   const c = document.createElement('canvas');
   c.width = size * scale;
@@ -272,8 +334,6 @@ function renderBoardCanvas(size: number, palette: string[], cells: number[], sca
 }
 
 const canvasToBlob = (c: HTMLCanvasElement) => new Promise<Blob | null>((res) => c.toBlob((b) => res(b), 'image/png'));
-
-// Масштаб для файла на устройство: целое число пикселей на клетку, итог около 2400 px
 const exportScale = (n: number) => Math.max(4, Math.floor(2400 / Math.max(1, n)));
 
 function downloadBlob(blob: Blob, name: string) {
@@ -287,7 +347,6 @@ function downloadBlob(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 3000);
 }
 
-// true — поделились через системное меню; false — на этом устройстве так нельзя
 async function shareBlob(blob: Blob, name: string, title: string): Promise<boolean> {
   const file = new File([blob], name, { type: 'image/png' });
   const nav = navigator as Navigator & { canShare?: (d: any) => boolean };
@@ -316,8 +375,6 @@ function isLightHex(hex: string) {
   return r * 0.299 + g * 0.587 + b * 0.114 > 155;
 }
 
-// Все клетки на отрезке между двумя точками (алгоритм Брезенхема).
-// Нужен, чтобы при быстром свайпе не оставались дырки между клетками.
 function lineCells(r0: number, c0: number, r1: number, c1: number): [number, number][] {
   const out: [number, number][] = [];
   const dr = Math.abs(r1 - r0);
@@ -343,7 +400,6 @@ function lineCells(r0: number, c0: number, r1: number, c1: number): [number, num
   return out;
 }
 
-// Усиление резкости на матрице RGB, чтобы глаза, губы и контуры не размывались при сжатии
 function sharpenBuffer(buf: Float32Array, w: number, h: number, amount = 0.45) {
   const copy = new Float32Array(buf);
   for (let y = 1; y < h - 1; y++) {
@@ -364,7 +420,6 @@ function sharpenBuffer(buf: Float32Array, w: number, h: number, amount = 0.45) {
   }
 }
 
-// Локальный контраст по яркости: подчёркивает глаза, брови, ресницы и контуры, не трогая цвет
 function microContrast(buf: Float32Array, w: number, h: number, amount: number) {
   const n = w * h;
   const lum = new Float32Array(n);
@@ -402,7 +457,6 @@ function srgbToLinear(v: number) {
   return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
 }
 
-// sRGB → CIELAB (D65), пишет L,a,b в out[o..o+2]
 function rgbToLab(r: number, g: number, b: number, out: Float32Array, o: number) {
   const lr = srgbToLinear(r);
   const lg = srgbToLinear(g);
@@ -419,8 +473,6 @@ function rgbToLab(r: number, g: number, b: number, out: Float32Array, o: number)
   out[o + 2] = 200 * (fy - fz);
 }
 
-// Многоступенчатое сжатие: уменьшаем вдвое за шаг, а не одним махом.
-// Так мелкие детали (глаза, ресницы, губы) усредняются корректно и не «замыливаются» и не «лесенят».
 function downsampleProgressive(
   img: HTMLImageElement,
   sx: number,
@@ -471,13 +523,11 @@ async function pixelateImage(
     img.src = url;
   });
 
-  // даём интерфейсу отрисовать «busy», прежде чем считать тяжёлое
   await new Promise<void>((r) => setTimeout(r, 0));
 
   const baseSide = Math.min(img.width, img.height);
   const cropSide = baseSide / Math.max(1, cropZoom);
   const sx = (img.width - cropSide) / 2;
-  // Слегка смещаем вверх (0.44), чтобы лица на портретах попадали точно в кадр
   const sy = Math.max(0, (img.height - cropSide) * 0.44);
 
   const small = downsampleProgressive(img, sx, sy, cropSide, size);
@@ -485,7 +535,6 @@ async function pixelateImage(
   const total = size * size;
   const rgb = new Float32Array(total * 3);
 
-  // Находим 2% и 98% перцентили яркости, чтобы вытянуть тёмные кадры
   const lums: number[] = [];
   for (let i = 0; i < total; i++) {
     const r = raw[i * 4];
@@ -502,14 +551,12 @@ async function pixelateImage(
   const scale = 255 / (hi - lo);
 
   for (let i = 0; i < total; i++) {
-    // Автоконтраст + лёгкая гамма для осветления теней (лиц в темноте)
     for (let ch = 0; ch < 3; ch++) {
       let v = (rgb[i * 3 + ch] - lo) * scale;
       v = Math.max(0, Math.min(255, v));
       v = 255 * Math.pow(v / 255, 0.86);
       rgb[i * 3 + ch] = v;
     }
-    // Лёгкий буст насыщенности, чтобы кожа и одежда не были серыми
     const avg = (rgb[i * 3] + rgb[i * 3 + 1] + rgb[i * 3 + 2]) / 3;
     for (let ch = 0; ch < 3; ch++) {
       const sat = avg + (rgb[i * 3 + ch] - avg) * 1.22;
@@ -517,22 +564,19 @@ async function pixelateImage(
     }
   }
 
-  // На мелких сетках усиление мягче (там и так каждый пиксель = крупная деталь)
   const tiny = size <= 24;
   const [shA, shB] = sharp === 'soft' ? [0.2, 0.45] : sharp === 'max' ? [0.45, 1.3] : [0.32, 0.8];
   sharpenBuffer(rgb, size, size, tiny ? shA * 0.65 : shA);
   microContrast(rgb, size, size, tiny ? shB * 0.4 : shB);
 
-  // --- Кластеризация в CIELAB ---
   const lab = new Float32Array(total * 3);
   for (let i = 0; i < total; i++) rgbToLab(rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2], lab, i * 3);
 
-  const WL = 1.25; // яркость важнее для формы (глаза, контуры), поэтому вес чуть больше
+  const WL = 1.25;
   const cap = Math.max(2, maxColors);
   const cen = new Float32Array(cap * 3);
   let K = 0;
 
-  // Детерминированный Farthest-First с хранением минимальных расстояний (быстро даже для 220×220)
   const minD = new Float32Array(total).fill(Infinity);
   let pick = Math.floor(total / 2);
   while (K < cap) {
@@ -553,7 +597,7 @@ async function pixelateImage(
         far = i;
       }
     }
-    if (farD <= 2) break; // дальше цвета уже неразличимы
+    if (farD <= 2) break;
     pick = far;
   }
 
@@ -601,8 +645,6 @@ async function pixelateImage(
     }
   }
 
-  // Чистка шума: одиночный пиксель, у которого ни один сосед не такого же цвета,
-  // а почти все вокруг другого — перекрашиваем. Картина чище, красить удобнее.
   if (size >= 48) {
     const src = Int32Array.from(assign);
     for (let y = 1; y < size - 1; y++) {
@@ -641,7 +683,6 @@ async function pixelateImage(
     }
   }
 
-  // Цвет палитры — среднее реальных пикселей кластера
   const clusterRgb = (k: number): [number, number, number] => [
     Math.round(sumRgb[k * 3] / cnt[k]),
     Math.round(sumRgb[k * 3 + 1] / cnt[k]),
@@ -669,11 +710,10 @@ async function pixelateImage(
 
 export function DrawTab({ me }: { me: string }) {
   const [cfg, reloadCfg] = useLive('settings', async () => {
-    // Этой вкладке нужны только доска и записи музея — остальные ключи (в т.ч. каракуля) не качаем
     const { data } = await sb
       .from('settings')
       .select('key, value')
-      .or('key.eq.pixel_art_board,key.like.museum_*');
+      .or('key.eq.pixel_art_board,key.eq.doodle_card,key.eq.doodle_shared,key.like.doodle_user:*,key.like.museum_*');
     return Object.fromEntries((data || []).map((r: any) => [r.key, r.value])) as Record<string, string>;
   }, {} as Record<string, string>);
 
@@ -701,19 +741,23 @@ export function DrawTab({ me }: { me: string }) {
   const [genBusy, setGenBusy] = useState(false);
   const [toast, setToast] = useState('');
 
-  // Навигация и кисть на HD-холсте пиксель-арта
+  const [timelapseActive, setTimelapseActive] = useState(false);
+  const [timelapsePct, setTimelapsePct] = useState(0);
+  const timelapseCanvasRef = useRef<HTMLCanvasElement>(null);
+  const timelapseRafRef = useRef<number | null>(null);
+
   const [zoom, setZoom] = useState<ZoomLevel>(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 }); // 0..1 левый верхний угол видимой области
+  const [pan, setPan] = useState({ x: 0, y: 0 });
   const [tool, setTool] = useState<'paint' | 'pan' | 'fill'>('paint');
-  const [brushRadius, setBrushRadius] = useState<number>(1); // радиус: 0=1×1, 1=3×3, 2=5×5, 3=7×7, 5=11×11
+  const [brushRadius, setBrushRadius] = useState<number>(1);
   const [showGrid, setShowGrid] = useState(true);
   const [hover, setHover] = useState<{ row: number; col: number } | null>(null);
-  const [pxSize, setPxSize] = useState(800); // реальное разрешение canvas (с учётом retina)
+  const [pxSize, setPxSize] = useState(800);
 
   const boardCanvasRef = useRef<HTMLCanvasElement>(null);
   const [localPainted, setLocalPainted] = useState<number[] | null>(null);
-  const paintedRef = useRef<number[] | null>(null); // актуальная раскраска (синхронно, без ожидания рендера)
-  const pendingRef = useRef(false); // есть несохранённые мазки
+  const paintedRef = useRef<number[] | null>(null);
+  const pendingRef = useRef(false);
   const strokeColorRef = useRef(0);
   const lastCellRef = useRef<{ row: number; col: number } | null>(null);
   const swipingRef = useRef(false);
@@ -759,7 +803,6 @@ export function DrawTab({ me }: { me: string }) {
 
   const effectivePainted = localPainted ?? board.painted;
 
-  // Меняем зум, оставляя в центре то же место картинки
   const changeZoom = (dir: 1 | -1) => {
     const i = ZOOMS.indexOf(zoom);
     const nz = ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, i + dir))];
@@ -774,7 +817,6 @@ export function DrawTab({ me }: { me: string }) {
     setZoom(nz);
   };
 
-  // Сколько клеток каждого цвета осталось закрасить (считаем один раз, а не на каждую кнопку)
   const leftCounts = useMemo(() => {
     const arr: number[] = new Array(board.palette.length).fill(0);
     for (let i = 0; i < board.target.length; i++) {
@@ -784,7 +826,6 @@ export function DrawTab({ me }: { me: string }) {
     return arr;
   }, [board, effectivePainted]);
 
-  // Подгоняем разрешение canvas под реальный размер на экране × devicePixelRatio — тогда всё чёткое
   useEffect(() => {
     if (mode !== 'pixels') return;
     const canvas = boardCanvasRef.current;
@@ -801,7 +842,6 @@ export function DrawTab({ me }: { me: string }) {
     return () => ro.disconnect();
   }, [mode]);
 
-  // Отрисовка HD-сетки на <canvas>
   useEffect(() => {
     if (mode !== 'pixels') return;
     const canvas = boardCanvasRef.current;
@@ -816,12 +856,10 @@ export function DrawTab({ me }: { me: string }) {
     const W = canvas.width;
     const N = board.size;
     const viewSpan = 1 / zoom;
-    const k = canvas.clientWidth ? W / canvas.clientWidth : 1; // device px на 1 css px
+    const k = canvas.clientWidth ? W / canvas.clientWidth : 1;
     const cellPx = (W * zoom) / N;
     const cellCss = cellPx / k;
 
-    // Границы клеток считаем одной формулой и округляем одинаково:
-    // у соседей общий край, поэтому ни щелей, ни наложений, ни «рваных» клеток
     const ex = (i: number) => Math.round((i / N - pan.x) * W * zoom);
     const ey = (i: number) => Math.round((i / N - pan.y) * W * zoom);
 
@@ -842,10 +880,9 @@ export function DrawTab({ me }: { me: string }) {
       ctx.textBaseline = 'middle';
     }
 
-    const hairline = Math.max(1, Math.round(k)); // 1 css px толщиной
+    const hairline = Math.max(1, Math.round(k));
     const drawCellGrid = showGrid && cellCss >= 6;
 
-    // 1-й проход: заливка (закрашенные клетки без швов — как настоящая картинка)
     for (let r = startRow; r <= endRow; r++) {
       const y0 = ey(r);
       const ch = ey(r + 1) - y0;
@@ -869,7 +906,6 @@ export function DrawTab({ me }: { me: string }) {
       }
     }
 
-    // 2-й проход: сетка и цифры поверх (линии ровно по границам клеток, без размытия)
     if (drawCellGrid) {
       ctx.lineWidth = hairline;
       for (let r = startRow; r <= endRow; r++) {
@@ -882,7 +918,7 @@ export function DrawTab({ me }: { me: string }) {
           const pIdx = effectivePainted[idx];
           const isPainted = pIdx >= 0 && pIdx < board.palette.length;
           if (isPainted) {
-            if (cellCss < 14) continue; // на закрашенных сетка только при хорошем приближении
+            if (cellCss < 14) continue;
             ctx.strokeStyle = 'rgba(0, 0, 0, 0.14)';
           } else {
             ctx.strokeStyle =
@@ -911,7 +947,6 @@ export function DrawTab({ me }: { me: string }) {
       }
     }
 
-    // Рамка кисти под курсором (для мыши) — видно, что именно закрасится
     if (hover && tool !== 'pan') {
       const hr = tool === 'fill' ? 0 : brushRadius;
       const hx0 = ex(hover.col - hr);
@@ -924,14 +959,15 @@ export function DrawTab({ me }: { me: string }) {
     }
   }, [mode, board, effectivePainted, activeColorIdx, zoom, pan, pxSize, showGrid, hover, tool, brushRadius]);
 
-  // reload=false для мазков: на экране уже актуальная раскраска, повторно качать всю таблицу незачем
   const saveBoard = async (next: PixelBoard, reload = true) => {
     const { error } = await sb.from('settings').upsert({ key: 'pixel_art_board', value: serializeBoard(next) });
     if (error) showToast('Не сохранилось: ' + error.message);
-    else if (reload) reloadCfg();
+    else {
+      if (reload) await reloadCfg();
+      roomSocket.broadcastSync('settings');
+    }
   };
 
-  // Мгновенно отправляем накопленную раскраску в базу
   const flushNow = async () => {
     if (saveTimerRef.current) {
       clearTimeout(saveTimerRef.current);
@@ -943,7 +979,6 @@ export function DrawTab({ me }: { me: string }) {
     if (paintedRef.current === p) pendingRef.current = false;
   };
 
-  // Применить новую раскраску: сразу на экран, в базу — с небольшой задержкой (пока рука рисует)
   const commit = (next: number[]) => {
     paintedRef.current = next;
     pendingRef.current = true;
@@ -986,7 +1021,6 @@ export function DrawTab({ me }: { me: string }) {
     [pan, zoom, board.size]
   );
 
-  // Красит кистью клетки вокруг (row, col) прямо в массив next. Возвращает true, если что-то изменилось.
   const paintInto = (next: number[], row: number, col: number, colorIdx: number): boolean => {
     let changed = false;
     const N = board.size;
@@ -1007,7 +1041,6 @@ export function DrawTab({ me }: { me: string }) {
 
   const getBase = () => paintedRef.current ?? board.painted;
 
-  // Заливка: закрашивает всю связную область клеток того же номера
   const floodFillFrom = (startIdx: number) => {
     const N = board.size;
     const tgt = board.target;
@@ -1059,7 +1092,6 @@ export function DrawTab({ me }: { me: string }) {
     const base = getBase();
     const targetColor = board.target[cell.idx];
     const isUnpainted = base[cell.idx] !== targetColor;
-    // Тап по незакрашенной клетке сам выбирает её номер — удобно, не надо искать цвет в палитре
     const useColor = isUnpainted && targetColor !== activeColorIdx ? targetColor : activeColorIdx;
     if (useColor !== activeColorIdx) setActiveColorIdx(useColor);
     strokeColorRef.current = useColor;
@@ -1108,7 +1140,7 @@ export function DrawTab({ me }: { me: string }) {
     swipingRef.current = false;
     panStartRef.current = null;
     lastCellRef.current = null;
-    void flushNow(); // отпустили палец — сразу сохраняем, не ждём таймер
+    void flushNow();
   };
 
   const onBoardPointerLeave = () => {
@@ -1121,7 +1153,6 @@ export function DrawTab({ me }: { me: string }) {
     commitNow(next);
   };
 
-  // ---------- Сохранение на устройство / «Поделиться» / Музей ----------
   const boardPngBlob = async () => {
     const b = boardRef.current;
     const c = renderBoardCanvas(b.size, b.palette, getBase(), exportScale(b.size));
@@ -1172,7 +1203,6 @@ export function DrawTab({ me }: { me: string }) {
     return out.sort((a, b) => (b.at || '').localeCompare(a.at || ''));
   }, [cfg]);
 
-  // Подписанные ссылки на картинки музея (как у фото в альбоме)
   useEffect(() => {
     if (mode !== 'museum') return;
     const need = museum.map((m) => m.path).filter((p) => !urlCache.has(p));
@@ -1190,7 +1220,109 @@ export function DrawTab({ me }: { me: string }) {
     };
   }, [mode, museum]);
 
-  // Кладём готовую картину в музей: маленький PNG (1 пиксель = 1 клетка) в хранилище + крошечная запись в settings
+  const stopTimelapse = useCallback(() => {
+    if (timelapseRafRef.current !== null) {
+      cancelAnimationFrame(timelapseRafRef.current);
+      timelapseRafRef.current = null;
+    }
+    setTimelapseActive(false);
+    setTimelapsePct(0);
+  }, []);
+
+  useEffect(() => {
+    stopTimelapse();
+  }, [museumSel, stopTimelapse]);
+
+  const startTimelapse = async (m: MuseumItem) => {
+    if (timelapseActive) {
+      stopTimelapse();
+      return;
+    }
+    try {
+      const { data, error } = await sb.storage.from('album').download(m.path);
+      if (error || !data) throw error || new Error('download');
+      const bmp = await createImageBitmap(data);
+      const N = bmp.width;
+      const off = document.createElement('canvas');
+      off.width = N;
+      off.height = N;
+      const octx = off.getContext('2d')!;
+      octx.drawImage(bmp, 0, 0);
+      bmp.close?.();
+
+      const imgData = octx.getImageData(0, 0, N, N).data;
+      const groups = new Map<string, { lum: number; cells: [number, number][] }>();
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const i = (y * N + x) * 4;
+          const r = imgData[i];
+          const g = imgData[i + 1];
+          const b = imgData[i + 2];
+          if (r === 20 && g === 13 && b === 32) continue;
+          const hex = `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+          let entry = groups.get(hex);
+          if (!entry) {
+            entry = { lum: r * 0.299 + g * 0.587 + b * 0.114, cells: [] };
+            groups.set(hex, entry);
+          }
+          entry.cells.push([x, y]);
+        }
+      }
+
+      const orderedSteps: { hex: string; x: number; y: number }[] = [];
+      Array.from(groups.entries())
+        .sort((a, b) => a[1].lum - b[1].lum)
+        .forEach(([hex, { cells }]) => {
+          for (const [x, y] of cells) orderedSteps.push({ hex, x, y });
+        });
+
+      setTimelapseActive(true);
+      setTimelapsePct(0);
+
+      requestAnimationFrame(() => {
+        const canvas = timelapseCanvasRef.current;
+        if (!canvas) return;
+        const scale = Math.max(2, Math.floor(720 / Math.max(1, N)));
+        canvas.width = N * scale;
+        canvas.height = N * scale;
+        const ctx = canvas.getContext('2d')!;
+        ctx.imageSmoothingEnabled = false;
+        ctx.fillStyle = '#140D20';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        const total = orderedSteps.length;
+        if (total === 0) {
+          setTimelapsePct(100);
+          return;
+        }
+        const durationMs = 3400;
+        const t0 = performance.now();
+        let cursor = 0;
+
+        const tick = (now: number) => {
+          const progress = Math.min(1, (now - t0) / durationMs);
+          const targetIdx = Math.floor(progress * total);
+          while (cursor < targetIdx) {
+            const s = orderedSteps[cursor++];
+            ctx.fillStyle = s.hex;
+            ctx.fillRect(s.x * scale, s.y * scale, scale, scale);
+          }
+          setTimelapsePct(Math.round(progress * 100));
+          if (progress < 1) {
+            timelapseRafRef.current = requestAnimationFrame(tick);
+          } else {
+            timelapseRafRef.current = null;
+          }
+        };
+
+        timelapseRafRef.current = requestAnimationFrame(tick);
+      });
+    } catch {
+      showToast('Не удалось запустить таймлапс');
+      setTimelapseActive(false);
+    }
+  };
+
   const saveToMuseum = async () => {
     if (museumBusy) return;
     setMuseumBusy(true);
@@ -1206,7 +1338,9 @@ export function DrawTab({ me }: { me: string }) {
       const meta = { id, title: b.title, size: b.size, colors: b.palette.length, path, by: existing?.by ?? me, at: existing?.at ?? new Date().toISOString() };
       const { error } = await sb.from('settings').upsert({ key: `museum_${id}`, value: JSON.stringify(meta) });
       if (error) throw error;
-      reloadCfg();
+      await reloadCfg();
+      roomSocket.broadcastSync('settings');
+      notifyPartner(me, `🖼️ <b>Новая картина в музее:</b> ${esc(b.title)} (${b.size}×${b.size})`);
       showToast(existing ? 'Картина в музее обновлена 🖼️' : 'Картина в музее 🖼️');
     } catch (e: any) {
       showToast('Не вышло: ' + (e?.message || 'ошибка'));
@@ -1214,7 +1348,6 @@ export function DrawTab({ me }: { me: string }) {
     setMuseumBusy(false);
   };
 
-  // Из маленького PNG делаем большой чёткий (без сглаживания)
   const museumHiRes = async (m: MuseumItem) => {
     const { data, error } = await sb.storage.from('album').download(m.path);
     if (error || !data) throw error || new Error('download');
@@ -1233,7 +1366,7 @@ export function DrawTab({ me }: { me: string }) {
   const downloadMuseum = async (m: MuseumItem) => {
     try {
       const blob = await museumHiRes(m);
-      if (!blob) throw new Error('png');
+      if (!blob) return showToast('Не получилось собрать картинку');
       downloadBlob(blob, `kartina-${m.id}.png`);
       showToast('Сохранено на устройство 💾');
     } catch {
@@ -1244,7 +1377,7 @@ export function DrawTab({ me }: { me: string }) {
   const shareMuseum = async (m: MuseumItem) => {
     try {
       const blob = await museumHiRes(m);
-      if (!blob) throw new Error('png');
+      if (!blob) return showToast('Не получилось собрать картинку');
       const ok = await shareBlob(blob, `kartina-${m.id}.png`, m.title);
       if (!ok) {
         downloadBlob(blob, `kartina-${m.id}.png`);
@@ -1261,7 +1394,8 @@ export function DrawTab({ me }: { me: string }) {
     const { error } = await sb.from('settings').delete().eq('key', m.key);
     if (error) return showToast('Не удалилось: ' + error.message);
     setMuseumSel(null);
-    reloadCfg();
+    await reloadCfg();
+    roomSocket.broadcastSync('settings');
     showToast('Убрано из музея');
   };
 
@@ -1274,14 +1408,19 @@ export function DrawTab({ me }: { me: string }) {
       setActiveColorIdx(0);
       resetLocal();
       setZoom(1);
+      const boardTitle = p.caption ? `📸 ${p.caption}` : `📸 Наше фото (${gridRes}×${gridRes})`;
       await saveBoard({
-        title: p.caption ? `📸 ${p.caption}` : `📸 Наше фото (${gridRes}×${gridRes})`,
+        title: boardTitle,
         size: gridRes,
         palette,
         target,
         painted: Array(target.length).fill(-1),
         secret: secretMode,
       });
+      notifyPartner(
+        me,
+        `🧩 <b>Новая картина по номерам:</b> ${secretMode ? '🕵️ Загаданное фото' : esc(boardTitle)} (${gridRes}×${gridRes})`
+      );
       showToast(`HD-картина ${gridRes}×${gridRes} готова! 🎨`);
     } catch {
       showToast('Не удалось превратить фото в пиксели');
@@ -1300,16 +1439,37 @@ export function DrawTab({ me }: { me: string }) {
     prevProgressRef.current = progressPct;
   }, [progressPct]);
 
-  // Свободный холст-каракуля
+  const sharedDoodle = useMemo(
+    () => parseSavedDoodle(cfg.doodle_shared || cfg.doodle_card),
+    [cfg.doodle_shared, cfg.doodle_card]
+  );
+
+  const myDoodle = useMemo(
+    () => parseSavedDoodle(cfg[`doodle_user:${me}`]),
+    [cfg, me]
+  );
+
+  const partnerDoodle = useMemo(() => {
+    const entry = Object.entries(cfg).find(
+      ([k]) => k.startsWith('doodle_user:') && k !== `doodle_user:${me}`
+    );
+    return entry ? parseSavedDoodle(entry[1]) : null;
+  }, [cfg, me]);
+
+  const [doodleSlot, setDoodleSlot] = useState<'shared' | 'mine'>('shared');
+  const [liveSyncing, setLiveSyncing] = useState(false);
+
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const drawingRef = useRef(false);
+  const syncPendingRef = useRef(false);
+  const liveSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastLoadedDoodleKeyRef = useRef<string>('');
   const [brushColor, setBrushColor] = useState(BRUSH_COLORS[0]);
   const [brushSize, setBrushSize] = useState(6);
   const [freeEraser, setFreeEraser] = useState(false);
   const [freeCanUndo, setFreeCanUndo] = useState(false);
   const freeHistoryRef = useRef<ImageData[]>([]);
 
-  // Каракуля, режим 2: пиксель-арт «рисуй сам»
   const [doodleKind, setDoodleKind] = useState<'free' | 'pixel'>('pixel');
   const [padSize, setPadSize] = useState<PadSize>(16);
   const [padCells, setPadCells] = useState<(string | null)[]>(() => Array(16 * 16).fill(null));
@@ -1323,6 +1483,13 @@ export function DrawTab({ me }: { me: string }) {
   const padDrawingRef = useRef(false);
   const padLastRef = useRef<{ row: number; col: number } | null>(null);
 
+  const doodleKindRef = useRef(doodleKind);
+  doodleKindRef.current = doodleKind;
+  const doodleSlotRef = useRef(doodleSlot);
+  doodleSlotRef.current = doodleSlot;
+  const padSizeRef = useRef(padSize);
+  padSizeRef.current = padSize;
+
   const clearCanvas = () => {
     const c = canvasRef.current;
     if (!c) return;
@@ -1331,9 +1498,263 @@ export function DrawTab({ me }: { me: string }) {
     ctx.fillRect(0, 0, c.width, c.height);
   };
 
+  const setPad = (next: (string | null)[]) => {
+    padCellsRef.current = next;
+    setPadCells(next);
+  };
+
+  const renderPad = useCallback((scale: number) => {
+    const N = padSizeRef.current;
+    const c = document.createElement('canvas');
+    c.width = N * scale;
+    c.height = N * scale;
+    const ctx = c.getContext('2d')!;
+    ctx.imageSmoothingEnabled = false;
+    ctx.fillStyle = '#1A1128';
+    ctx.fillRect(0, 0, c.width, c.height);
+    padCellsRef.current.forEach((v, i) => {
+      if (!v) return;
+      ctx.fillStyle = v;
+      ctx.fillRect((i % N) * scale, Math.floor(i / N) * scale, scale, scale);
+    });
+    return c;
+  }, []);
+
+  const uploadDoodle = useCallback(
+    async (target: 'mine' | 'shared', silent = false) => {
+      const kind = doodleKindRef.current;
+      const curPadSize = padSizeRef.current;
+      let canvas: HTMLCanvasElement;
+
+      if (kind === 'pixel') {
+        if (!padCellsRef.current.some(Boolean)) {
+          if (!silent) showToast('Сначала нарисуй что-нибудь 🙂');
+          return;
+        }
+        canvas = renderPad(Math.max(8, Math.floor(360 / curPadSize)));
+      } else {
+        const c = canvasRef.current;
+        if (!c) return;
+        canvas = document.createElement('canvas');
+        canvas.width = 400;
+        canvas.height = 400;
+        const sctx = canvas.getContext('2d')!;
+        sctx.imageSmoothingEnabled = true;
+        sctx.imageSmoothingQuality = 'high';
+        sctx.drawImage(c, 0, 0, 400, 400);
+      }
+
+      if (silent) setLiveSyncing(true);
+      try {
+        const mime = kind === 'pixel' ? 'image/png' : 'image/webp';
+        const blob = await new Promise<Blob | null>((res) => canvas.toBlob((b) => res(b), mime, 0.78));
+        if (!blob) {
+          if (!silent) showToast('Не получилось собрать картинку');
+          return;
+        }
+
+        const updatedAt = new Date().toISOString();
+        const ext = blob.type === 'image/webp' ? 'webp' : 'png';
+        const baseName = target === 'mine' ? `doodle/user_${me}` : 'doodle/shared';
+        const path = `${baseName}.${ext}`;
+        const pixelMeta = kind === 'pixel' ? { padSize: curPadSize, ...encodePadCells(padCellsRef.current) } : {};
+
+        let payload: string;
+        const up = await sb.storage
+          .from('album')
+          .upload(path, blob, { contentType: blob.type, upsert: true, cacheControl: '60' });
+        if (!up.error) {
+          payload = JSON.stringify({ path, author: me, updatedAt, kind, ...pixelMeta });
+          void sb.storage
+            .from('album')
+            .remove([ext === 'webp' ? `${baseName}.png` : `${baseName}.webp`]);
+        } else {
+          payload = JSON.stringify({ img: canvas.toDataURL(mime, 0.78), author: me, updatedAt, kind, ...pixelMeta });
+        }
+
+        const dbKey = target === 'mine' ? `doodle_user:${me}` : 'doodle_shared';
+        lastLoadedDoodleKeyRef.current = `${target}:${updatedAt}`;
+        const { error } = await sb.from('settings').upsert({ key: dbKey, value: payload });
+        if (error) {
+          if (!silent) showToast('Не отправилось: ' + error.message);
+        } else {
+          await reloadCfg();
+          roomSocket.broadcastSync('settings');
+          if (!silent) {
+            setDoodleSlot(target);
+            notifyPartner(
+              me,
+              target === 'mine'
+                ? '💌 <b>Прилетела новая личная каракуля</b> на главную!'
+                : '🎨 <b>Обновилась общая каракуля</b> на главной!'
+            );
+            showToast(
+              target === 'mine'
+                ? 'Личная каракуля отправлена на главную 💌'
+                : 'Общая каракуля обновлена на главной 🎨'
+            );
+          }
+        }
+      } finally {
+        syncPendingRef.current = false;
+        if (silent) setLiveSyncing(false);
+      }
+    },
+    [me, reloadCfg, renderPad]
+  );
+
+  const scheduleSharedSync = useCallback(() => {
+    if (doodleSlotRef.current !== 'shared') return;
+    syncPendingRef.current = true;
+    if (liveSyncTimerRef.current) clearTimeout(liveSyncTimerRef.current);
+    liveSyncTimerRef.current = setTimeout(() => {
+      liveSyncTimerRef.current = null;
+      void uploadDoodle('shared', true);
+    }, 900);
+  }, [uploadDoodle]);
+
   useEffect(() => {
-    if (mode === 'doodle') clearCanvas();
-  }, [mode]);
+    return () => {
+      if (liveSyncTimerRef.current) clearTimeout(liveSyncTimerRef.current);
+    };
+  }, []);
+
+  const loadDoodleIntoEditor = useCallback(
+    async (targetDoodle: SavedDoodle | null, cacheKey: string, toastMsg?: string) => {
+      lastLoadedDoodleKeyRef.current = cacheKey;
+
+      if (!targetDoodle) {
+        const curSz = padSizeRef.current;
+        setPad(Array(curSz * curSz).fill(null));
+        padHistoryRef.current = [];
+        setPadCanUndo(false);
+        clearCanvas();
+        freeHistoryRef.current = [];
+        setFreeCanUndo(false);
+        return;
+      }
+
+      if (
+        targetDoodle.kind === 'pixel' &&
+        Array.isArray(targetDoodle.pal) &&
+        typeof targetDoodle.cells === 'string'
+      ) {
+        const rawSz = Number(targetDoodle.padSize) || 16;
+        const validSz = (PAD_SIZES.includes(rawSz as PadSize) ? rawSz : 16) as PadSize;
+        const decoded = decodePadCells(targetDoodle.pal, targetDoodle.cells, validSz);
+        setDoodleKind('pixel');
+        setPadSize(validSz);
+        setPad(decoded);
+        padHistoryRef.current = [];
+        setPadCanUndo(false);
+        if (toastMsg) showToast(toastMsg);
+        return;
+      }
+
+      let src = targetDoodle.img || '';
+      if (targetDoodle.path) {
+        const { data } = await sb.storage.from('album').createSignedUrl(targetDoodle.path, 3600);
+        if (data?.signedUrl) {
+          const sep = data.signedUrl.includes('?') ? '&' : '?';
+          src = `${data.signedUrl}${sep}t=${encodeURIComponent(targetDoodle.updatedAt || '')}`;
+        }
+      }
+      if (!src) return;
+
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        if (targetDoodle.kind === 'pixel') {
+          const rawSz = Number(targetDoodle.padSize) || padSizeRef.current || 16;
+          const validSz = (PAD_SIZES.includes(rawSz as PadSize) ? rawSz : 16) as PadSize;
+          const sampled = sampleSourceToPad(img, img.width, img.height, validSz);
+          setDoodleKind('pixel');
+          setPadSize(validSz);
+          setPad(sampled);
+          padHistoryRef.current = [];
+          setPadCanUndo(false);
+          if (toastMsg) showToast(toastMsg);
+          return;
+        }
+
+        const c = canvasRef.current;
+        if (!c) return;
+        const ctx = c.getContext('2d')!;
+        ctx.fillStyle = '#1A1128';
+        ctx.fillRect(0, 0, c.width, c.height);
+        ctx.drawImage(img, 0, 0, c.width, c.height);
+        setDoodleKind('free');
+        freeHistoryRef.current = [];
+        setFreeCanUndo(false);
+        if (toastMsg) showToast(toastMsg);
+      };
+      img.src = src;
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (mode !== 'doodle') return;
+    if (drawingRef.current || padDrawingRef.current || syncPendingRef.current) return;
+    const activeDoodle = doodleSlot === 'shared' ? sharedDoodle : myDoodle;
+    const key = `${doodleSlot}:${activeDoodle?.updatedAt || 'empty'}`;
+    if (key !== lastLoadedDoodleKeyRef.current) {
+      const fromPartner =
+        doodleSlot === 'shared' && activeDoodle?.author && activeDoodle.author !== me;
+      void loadDoodleIntoEditor(
+        activeDoodle,
+        key,
+        fromPartner ? 'Партнёр обновил общую каракулю ♥' : undefined
+      );
+    }
+  }, [mode, doodleSlot, sharedDoodle, myDoodle, me, loadDoodleIntoEditor]);
+
+  const switchDoodleSlot = (slot: 'shared' | 'mine') => {
+    if (liveSyncTimerRef.current) {
+      clearTimeout(liveSyncTimerRef.current);
+      liveSyncTimerRef.current = null;
+      syncPendingRef.current = false;
+    }
+    setDoodleSlot(slot);
+    const target = slot === 'shared' ? sharedDoodle : myDoodle;
+    const key = `${slot}:${target?.updatedAt || 'empty'}`;
+    void loadDoodleIntoEditor(
+      target,
+      key,
+      target
+        ? slot === 'shared'
+          ? 'Загружена общая каракуля 🎨'
+          : 'Загружена твоя каракуля ✨'
+        : undefined
+    );
+  };
+
+  const switchDoodleKind = (nextKind: 'free' | 'pixel') => {
+    if (nextKind === doodleKind) return;
+    if (nextKind === 'free' && padCellsRef.current.some(Boolean)) {
+      const c = canvasRef.current;
+      if (c) {
+        const pxCanvas = renderPad(Math.max(8, Math.floor(c.width / padSizeRef.current)));
+        const ctx = c.getContext('2d')!;
+        ctx.imageSmoothingEnabled = false;
+        ctx.fillStyle = '#1A1128';
+        ctx.fillRect(0, 0, c.width, c.height);
+        ctx.drawImage(pxCanvas, 0, 0, c.width, c.height);
+      }
+    }
+    setDoodleKind(nextKind);
+  };
+
+  const freeToPixelGrid = () => {
+    const c = canvasRef.current;
+    if (!c) return;
+    padPushHistory();
+    const sampled = sampleSourceToPad(c, c.width, c.height, padSize);
+    setPad(sampled);
+    setDoodleKind('pixel');
+    scheduleSharedSync();
+    showToast(`Перенесено в сетку ${padSize}×${padSize} ✨`);
+  };
 
   const getPos = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -1347,7 +1768,6 @@ export function DrawTab({ me }: { me: string }) {
     e.currentTarget.setPointerCapture(e.pointerId);
     drawingRef.current = true;
     const ctx = e.currentTarget.getContext('2d')!;
-    // снимок для кнопки «Отменить»
     freeHistoryRef.current.push(ctx.getImageData(0, 0, e.currentTarget.width, e.currentTarget.height));
     if (freeHistoryRef.current.length > 15) freeHistoryRef.current.shift();
     setFreeCanUndo(true);
@@ -1357,7 +1777,7 @@ export function DrawTab({ me }: { me: string }) {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.strokeStyle = freeEraser ? '#1A1128' : brushColor;
-    ctx.lineWidth = brushSize * (e.currentTarget.width / 280); // размер в «единицах», не зависит от разрешения холста
+    ctx.lineWidth = brushSize * (e.currentTarget.width / 280);
     ctx.lineTo(x + 0.1, y + 0.1);
     ctx.stroke();
   };
@@ -1371,13 +1791,9 @@ export function DrawTab({ me }: { me: string }) {
   };
 
   const onUp = () => {
+    if (!drawingRef.current) return;
     drawingRef.current = false;
-  };
-
-  // ---------- Пиксель-арт «рисуй сам» ----------
-  const setPad = (next: (string | null)[]) => {
-    padCellsRef.current = next;
-    setPadCells(next);
+    scheduleSharedSync();
   };
 
   const padPushHistory = () => {
@@ -1386,7 +1802,6 @@ export function DrawTab({ me }: { me: string }) {
     setPadCanUndo(true);
   };
 
-  // если после касания ничего не изменилось — снимок в истории не нужен
   const padFinishStroke = () => {
     const top = padHistoryRef.current[padHistoryRef.current.length - 1];
     if (top && top.every((v, i) => v === padCellsRef.current[i])) padHistoryRef.current.pop();
@@ -1395,7 +1810,10 @@ export function DrawTab({ me }: { me: string }) {
 
   const padUndo = () => {
     const prev = padHistoryRef.current.pop();
-    if (prev) setPad(prev);
+    if (prev) {
+      setPad(prev);
+      scheduleSharedSync();
+    }
     setPadCanUndo(padHistoryRef.current.length > 0);
   };
 
@@ -1403,6 +1821,7 @@ export function DrawTab({ me }: { me: string }) {
     if (!padCellsRef.current.some(Boolean)) return;
     padPushHistory();
     setPad(Array(padSize * padSize).fill(null));
+    scheduleSharedSync();
   };
 
   const changePadSize = (n: PadSize) => {
@@ -1466,6 +1885,7 @@ export function DrawTab({ me }: { me: string }) {
     if (padTool === 'fill') {
       padFloodFill(cell.row * padSize + cell.col);
       padFinishStroke();
+      scheduleSharedSync();
       return;
     }
     padDrawingRef.current = true;
@@ -1492,12 +1912,13 @@ export function DrawTab({ me }: { me: string }) {
   };
 
   const onPadUp = () => {
-    if (padDrawingRef.current) padFinishStroke();
+    if (!padDrawingRef.current) return;
+    padFinishStroke();
     padDrawingRef.current = false;
     padLastRef.current = null;
+    scheduleSharedSync();
   };
 
-  // Подгоняем разрешение холста под экран (retina), чтобы клетки были резкими
   useEffect(() => {
     if (mode !== 'doodle') return;
     const canvas = padCanvasRef.current;
@@ -1553,24 +1974,6 @@ export function DrawTab({ me }: { me: string }) {
     }
   }, [mode, padCells, padSize, padPx]);
 
-  // Готовая картинка пиксель-арта: клетка = квадрат scale×scale без сглаживания
-  const renderPad = (scale: number) => {
-    const N = padSize;
-    const c = document.createElement('canvas');
-    c.width = N * scale;
-    c.height = N * scale;
-    const ctx = c.getContext('2d')!;
-    ctx.imageSmoothingEnabled = false;
-    ctx.fillStyle = '#1A1128';
-    ctx.fillRect(0, 0, c.width, c.height);
-    padCellsRef.current.forEach((v, i) => {
-      if (!v) return;
-      ctx.fillStyle = v;
-      ctx.fillRect((i % N) * scale, Math.floor(i / N) * scale, scale, scale);
-    });
-    return c;
-  };
-
   const clearFree = () => {
     const c = canvasRef.current;
     if (!c) return;
@@ -1578,54 +1981,17 @@ export function DrawTab({ me }: { me: string }) {
     if (freeHistoryRef.current.length > 15) freeHistoryRef.current.shift();
     setFreeCanUndo(true);
     clearCanvas();
+    scheduleSharedSync();
   };
 
   const undoFree = () => {
     const c = canvasRef.current;
     const prev = freeHistoryRef.current.pop();
-    if (c && prev) c.getContext('2d')!.putImageData(prev, 0, 0);
+    if (c && prev) {
+      c.getContext('2d')!.putImageData(prev, 0, 0);
+      scheduleSharedSync();
+    }
     setFreeCanUndo(freeHistoryRef.current.length > 0);
-  };
-
-  const sendDoodleToHome = async () => {
-    const kind = doodleKind;
-    let canvas: HTMLCanvasElement;
-    if (kind === 'pixel') {
-      if (!padCellsRef.current.some(Boolean)) return showToast('Сначала нарисуй что-нибудь 🙂');
-      canvas = renderPad(Math.max(8, Math.floor(360 / padSize)));
-    } else {
-      const c = canvasRef.current;
-      if (!c) return;
-      // на главной открытка небольшая — уменьшаем до 400 px
-      canvas = document.createElement('canvas');
-      canvas.width = 400;
-      canvas.height = 400;
-      const sctx = canvas.getContext('2d')!;
-      sctx.imageSmoothingEnabled = true;
-      sctx.imageSmoothingQuality = 'high';
-      sctx.drawImage(c, 0, 0, 400, 400);
-    }
-    const mime = kind === 'pixel' ? 'image/png' : 'image/webp';
-    const blob = await new Promise<Blob | null>((res) => canvas.toBlob((b) => res(b), mime, 0.7));
-    if (!blob) return showToast('Не получилось собрать картинку');
-
-    const updatedAt = new Date().toISOString();
-    const ext = blob.type === 'image/webp' ? 'webp' : 'png';
-    const path = `doodle/latest.${ext}`;
-
-    // Картинка уходит в Storage, а в таблице остаётся только путь — таблица остаётся лёгкой
-    let payload: string;
-    const up = await sb.storage.from('album').upload(path, blob, { contentType: blob.type, upsert: true, cacheControl: '60' });
-    if (!up.error) {
-      payload = JSON.stringify({ path, author: me, updatedAt, kind });
-      void sb.storage.from('album').remove([ext === 'webp' ? 'doodle/latest.png' : 'doodle/latest.webp']);
-    } else {
-      // запасной путь, если загрузка в Storage не разрешена: как раньше, прямо в таблицу
-      payload = JSON.stringify({ img: canvas.toDataURL(mime, 0.7), author: me, updatedAt, kind });
-    }
-    const { error } = await sb.from('settings').upsert({ key: 'doodle_card', value: payload });
-    if (error) showToast('Не отправилось: ' + error.message);
-    else showToast('Каракуля отправлена на главную 💌');
   };
 
   const saveDoodlePng = async () => {
@@ -1637,14 +2003,13 @@ export function DrawTab({ me }: { me: string }) {
   };
 
   return (
-    <div className="grid gap-4">
+    <div className="grid gap-4 pb-28">
       {toast && (
         <div className="rounded-2xl bg-plum px-4 py-2.5 text-center text-xs font-medium text-gold ring-1 ring-gold/30">
           {toast}
         </div>
       )}
 
-      {/* Переключатель режимов */}
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <button
           type="button"
@@ -1721,7 +2086,6 @@ export function DrawTab({ me }: { me: string }) {
               </div>
             </div>
 
-            {/* Панель зума и размера кисти */}
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-ink/50 px-3 py-2 text-xs ring-1 ring-white/10">
               <div className="flex items-center gap-1">
                 <button
@@ -1801,7 +2165,6 @@ export function DrawTab({ me }: { me: string }) {
               </div>
             </div>
 
-            {/* Палитра с номерами */}
             <div className="flex flex-wrap gap-1.5">
               {board.palette.map((hex, idx) => {
                 const active = activeColorIdx === idx;
@@ -1830,7 +2193,6 @@ export function DrawTab({ me }: { me: string }) {
               })}
             </div>
 
-            {/* HD Canvas сетка: разрешение подстраивается под экран (retina) */}
             <canvas
               ref={boardCanvasRef}
               onPointerDown={onBoardPointerDown}
@@ -1875,7 +2237,6 @@ export function DrawTab({ me }: { me: string }) {
             </div>
           </section>
 
-          {/* Выбрать шаблон или фото из вашего альбома */}
           <section className={card + ' grid gap-3'}>
             <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-gold">
               <Sparkles size={14} /> Милые шаблоны
@@ -1905,7 +2266,6 @@ export function DrawTab({ me }: { me: string }) {
                     <ImageIcon size={14} /> Сделать из нашего фото
                   </p>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {/* Кроп-приближение кадра перед конвертацией */}
                     <div className="flex rounded-full bg-ink/65 p-0.5 text-[11px] ring-1 ring-white/15" title="Приближение центра фото">
                       {([
                         [1, 'Весь'],
@@ -1994,7 +2354,7 @@ export function DrawTab({ me }: { me: string }) {
             <div>
               <h2 className="font-hand text-3xl text-gold">Наш музей</h2>
               <p className="text-xs text-lilac/60">
-                Все готовые картины по номерам. Нажми на картину — откроется крупно, оттуда можно сохранить или поделиться.
+                Все готовые картины по номерам. Нажми на картину — можно посмотреть таймлапс, сохранить или поделиться.
               </p>
             </div>
             {museum.length === 0 ? (
@@ -2048,17 +2408,50 @@ export function DrawTab({ me }: { me: string }) {
                     <X size={16} />
                   </button>
                 </div>
-                <div className="mx-auto aspect-square w-full overflow-hidden rounded-2xl bg-ink ring-1 ring-white/15">
-                  {urlCache.get(museumSel.path) && (
-                    <img
-                      src={urlCache.get(museumSel.path)}
-                      alt={museumSel.title}
-                      style={{ imageRendering: 'pixelated' }}
-                      className="h-full w-full object-contain"
-                    />
+
+                <div className="relative mx-auto aspect-square w-full overflow-hidden rounded-2xl bg-ink ring-1 ring-white/15">
+                  {timelapseActive ? (
+                    <>
+                      <canvas
+                        ref={timelapseCanvasRef}
+                        style={{ imageRendering: 'pixelated' }}
+                        className="h-full w-full object-contain"
+                      />
+                      <div className="absolute inset-x-3 bottom-3 flex items-center gap-2 rounded-full bg-black/75 px-3 py-1.5 text-xs text-gold backdrop-blur-sm">
+                        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/15">
+                          <div
+                            className="h-full rounded-full bg-gold transition-all duration-75"
+                            style={{ width: `${timelapsePct}%` }}
+                          />
+                        </div>
+                        <span className="tabular-nums font-semibold">{timelapsePct}%</span>
+                      </div>
+                    </>
+                  ) : (
+                    urlCache.get(museumSel.path) && (
+                      <img
+                        src={urlCache.get(museumSel.path)}
+                        alt={museumSel.title}
+                        style={{ imageRendering: 'pixelated' }}
+                        className="h-full w-full object-contain"
+                      />
+                    )
                   )}
                 </div>
+
                 <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => startTimelapse(museumSel)}
+                    className={`flex items-center gap-1.5 rounded-full px-3.5 py-2 font-semibold transition ${
+                      timelapseActive
+                        ? 'bg-coral text-ink'
+                        : 'bg-gold text-ink'
+                    }`}
+                  >
+                    {timelapseActive ? <Square size={13} className="fill-ink" /> : <Play size={13} className="fill-ink" />}
+                    <span>{timelapseActive ? 'Стоп' : 'Таймлапс'}</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => downloadMuseum(museumSel)}
@@ -2090,36 +2483,103 @@ export function DrawTab({ me }: { me: string }) {
         </>
       ) : (
         <section className={card + ' grid gap-3.5'}>
-          <div>
-            <h2 className="font-hand text-3xl text-coral">Оставь каракулю</h2>
-            <p className="text-xs text-lilac/60">Появится открыткой на главном экране у вас обоих</p>
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h2 className="font-hand text-3xl text-coral">Оставь каракулю</h2>
+              <p className="text-xs text-lilac/60">
+                {doodleSlot === 'shared'
+                  ? 'Общий холст синхронизируется между вами автоматически в реальном времени'
+                  : 'Личный рисунок — появится в твоей карточке на главной после отправки'}
+              </p>
+            </div>
+            {doodleSlot === 'shared' && (
+              <span className="flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-1 text-[11px] font-medium text-emerald-300 ring-1 ring-emerald-400/30">
+                <span className={`h-2 w-2 rounded-full bg-emerald-400 ${liveSyncing ? 'animate-ping' : ''}`} />
+                <span>{liveSyncing ? 'Синхрон…' : 'Live'}</span>
+              </span>
+            )}
           </div>
 
-          {/* Два режима */}
-          <div className="flex w-fit rounded-full bg-ink/65 p-0.5 text-xs ring-1 ring-white/15">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
             <button
               type="button"
-              onClick={() => setDoodleKind('pixel')}
-              className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 font-medium transition ${
-                doodleKind === 'pixel' ? 'bg-lilac text-ink font-semibold' : 'text-lilac/70'
+              onClick={() => switchDoodleSlot('shared')}
+              className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 font-medium ring-1 transition ${
+                doodleSlot === 'shared'
+                  ? 'bg-gold text-ink font-semibold ring-gold'
+                  : 'bg-ink/60 text-lilac/80 ring-white/15'
               }`}
             >
-              <Grid3X3 size={13} />
-              <span>Пиксель-арт</span>
+              <Users size={13} />
+              <span>Общая (вдвоём)</span>
             </button>
             <button
               type="button"
-              onClick={() => setDoodleKind('free')}
-              className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 font-medium transition ${
-                doodleKind === 'free' ? 'bg-lilac text-ink font-semibold' : 'text-lilac/70'
+              onClick={() => switchDoodleSlot('mine')}
+              className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 font-medium ring-1 transition ${
+                doodleSlot === 'mine'
+                  ? 'bg-coral text-ink font-semibold ring-coral'
+                  : 'bg-ink/60 text-lilac/80 ring-white/15'
               }`}
             >
-              <Paintbrush size={13} />
-              <span>Свободно</span>
+              <User size={13} />
+              <span>Моя личная</span>
             </button>
+            {partnerDoodle && (
+              <button
+                type="button"
+                onClick={() =>
+                  void loadDoodleIntoEditor(
+                    partnerDoodle,
+                    `partner:${partnerDoodle.updatedAt || '1'}`,
+                    'Загружен рисунок от партнёра ♥'
+                  )
+                }
+                className="flex items-center gap-1 rounded-full bg-ink/60 px-3 py-1.5 text-coral ring-1 ring-coral/35 transition hover:bg-coral/10"
+              >
+                <RotateCcw size={12} />
+                <span>Открыть её рисунок ♥</span>
+              </button>
+            )}
           </div>
 
-          {/* --- Пиксель-арт: рисуешь сам по клеткам --- */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex w-fit rounded-full bg-ink/65 p-0.5 text-xs ring-1 ring-white/15">
+              <button
+                type="button"
+                onClick={() => switchDoodleKind('pixel')}
+                className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 font-medium transition ${
+                  doodleKind === 'pixel' ? 'bg-lilac text-ink font-semibold' : 'text-lilac/70'
+                }`}
+              >
+                <Grid3X3 size={13} />
+                <span>Пиксель-арт</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => switchDoodleKind('free')}
+                className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 font-medium transition ${
+                  doodleKind === 'free' ? 'bg-lilac text-ink font-semibold' : 'text-lilac/70'
+                }`}
+              >
+                <Paintbrush size={13} />
+                <span>Свободно</span>
+              </button>
+            </div>
+
+            {doodleKind === 'free' && (
+              <button
+                type="button"
+                onClick={freeToPixelGrid}
+                className="flex items-center gap-1.5 rounded-full bg-ink/65 px-3 py-1.5 text-xs font-medium text-gold ring-1 ring-gold/35 transition hover:bg-gold/10"
+                title="Перенести рисунок в пиксельную сетку"
+              >
+                <RefreshCw size={12} />
+                <span>В пиксели</span>
+              </button>
+            )}
+          </div>
+
           <div className={doodleKind === 'pixel' ? 'grid gap-3' : 'hidden'}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1 rounded-full bg-ink/65 p-0.5 text-[11px] ring-1 ring-white/15" title="Размер сетки">
@@ -2215,7 +2675,6 @@ export function DrawTab({ me }: { me: string }) {
             </div>
           </div>
 
-          {/* --- Свободное рисование --- */}
           <div className={doodleKind === 'free' ? 'grid gap-3' : 'hidden'}>
             <div className="flex items-center justify-end gap-1 text-xs">
               <button
@@ -2321,18 +2780,30 @@ export function DrawTab({ me }: { me: string }) {
             </div>
           </div>
 
-          <div className="grid gap-2 sm:grid-cols-[auto_1fr]">
+          <div className="grid gap-2 sm:grid-cols-3">
             <button
               type="button"
               onClick={saveDoodlePng}
-              className="flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm font-medium text-lilac ring-1 ring-white/20 hover:ring-gold"
+              className="flex items-center justify-center gap-2 rounded-full px-4 py-2.5 text-sm font-medium text-lilac ring-1 ring-white/20 hover:ring-gold"
             >
               <Download size={16} />
               <span>Сохранить</span>
             </button>
-            <button type="button" onClick={sendDoodleToHome} className={btn + ' flex items-center justify-center gap-2'}>
-              <Send size={16} />
-              <span>Отправить на главную</span>
+            <button
+              type="button"
+              onClick={() => void uploadDoodle('mine', false)}
+              className="flex items-center justify-center gap-2 rounded-full bg-coral px-4 py-2.5 text-sm font-semibold text-ink shadow-sm transition active:scale-95"
+            >
+              <User size={16} />
+              <span>Отправить как мою</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void uploadDoodle('shared', false)}
+              className={btn + ' flex items-center justify-center gap-2 !bg-gold !text-ink'}
+            >
+              <Users size={16} />
+              <span>В общую</span>
             </button>
           </div>
         </section>
