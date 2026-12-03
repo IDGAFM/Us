@@ -99,87 +99,106 @@ function MiniTimeRow({ h, m, s }: { h: number; m: number; s: number }) {
   );
 }
 
-function NeonHeartPulseOverlay() {
-  const sparks = [
-    { x: -95, y: -70, delay: 0.1, size: 14 },
-    { x: 95, y: -60, delay: 0.22, size: 12 },
-    { x: -80, y: 75, delay: 0.18, size: 12 },
-    { x: 88, y: 80, delay: 0.3, size: 15 },
-    { x: 0, y: -115, delay: 0.15, size: 13 },
-  ];
+const TUNNEL_RAYS = Array.from({ length: 22 }, (_, i) => ({
+  angle: (360 / 22) * i + (i % 2 ? 6 : 0),
+  delay: (i % 5) * 0.07,
+  len: 55 + (i % 4) * 12,
+}));
 
+const TUNNEL_SPARKS = Array.from({ length: 16 }, (_, i) => {
+  const a = (Math.PI * 2 * i) / 16 + (i % 3) * 0.2;
+  const r = 150 + ((i * 53) % 230);
+  return { x: Math.cos(a) * r, y: Math.sin(a) * r, delay: 0.2 + (i % 6) * 0.1, size: 8 + (i % 3) * 3 };
+});
+
+function NeonHeartPulseOverlay({ mine = false }: { mine?: boolean }) {
   return (
-    <div className="pointer-events-none fixed inset-0 z-[80] grid place-items-center overflow-hidden bg-black/35 backdrop-blur-[2px]">
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.25 }}
+      className="pointer-events-none fixed inset-0 z-[80] grid place-items-center overflow-hidden bg-black/70 backdrop-blur-[2px]"
+    >
+      {/* свечение в центре */}
       <motion.div
-        initial={{ scale: 0.4, opacity: 0.2 }}
-        animate={{ scale: [0.9, 1.35, 1.05, 1.4], opacity: [0.45, 0.85, 0.5, 0] }}
-        transition={{ duration: 2.1, ease: 'easeOut' }}
-        className="absolute h-80 w-80 rounded-full blur-3xl"
+        initial={{ scale: 0.4, opacity: 0 }}
+        animate={{ scale: [0.6, 1.4, 1.1], opacity: [0, 0.9, 0.6] }}
+        transition={{ duration: 2.2, ease: 'easeOut' }}
+        className="absolute h-[28rem] w-[28rem] rounded-full blur-3xl"
         style={{
           background:
-            'radial-gradient(circle, rgba(255,95,210,0.65) 0%, rgba(185,55,255,0.32) 52%, transparent 75%)',
+            'radial-gradient(circle, rgba(255,120,230,0.7) 0%, rgba(190,60,255,0.35) 50%, transparent 75%)',
         }}
       />
 
-      {[0, 0.35, 0.7].map((delay, idx) => (
+      {/* лучи от центра */}
+      {TUNNEL_RAYS.map((r, i) => (
+        <div
+          key={i}
+          className="absolute left-1/2 top-1/2 h-px w-[70vmax] origin-left"
+          style={{ transform: `rotate(${r.angle}deg)` }}
+        >
+          <motion.div
+            initial={{ x: '0%', opacity: 0 }}
+            animate={{ x: '120%', opacity: [0, 0.9, 0] }}
+            transition={{ duration: 1.1, delay: r.delay, repeat: 1, ease: 'easeIn' }}
+            className="h-px bg-gradient-to-r from-transparent via-pink-200/80 to-transparent"
+            style={{ width: `${r.len}%` }}
+          />
+        </div>
+      ))}
+
+      {/* туннель вложенных сердец */}
+      {Array.from({ length: 8 }, (_, i) => (
         <motion.div
-          key={idx}
-          initial={{ scale: 0.35, opacity: 0.95 }}
-          animate={{ scale: 2.7, opacity: 0 }}
-          transition={{ duration: 1.85, delay, ease: 'easeOut' }}
+          key={i}
+          initial={{ scale: 0.1, opacity: 0 }}
+          animate={{ scale: [0.1, 1, 5.5], opacity: [0, 1, 0] }}
+          transition={{ duration: 2, delay: i * 0.17, ease: 'easeIn', times: [0, 0.25, 1] }}
           className="absolute grid place-items-center"
         >
           <Heart
-            size={150}
-            className="text-fuchsia-400"
+            size={120}
+            strokeWidth={1.6}
+            className="fill-fuchsia-400/10 text-pink-200"
             style={{
               filter:
-                'drop-shadow(0 0 12px rgba(255,80,210,0.95)) drop-shadow(0 0 28px rgba(190,50,255,0.75))',
+                'drop-shadow(0 0 6px #ff7be6) drop-shadow(0 0 16px #e036ff) drop-shadow(0 0 32px #b01bff)',
             }}
-            strokeWidth={2.2}
           />
         </motion.div>
       ))}
 
+      {/* яркое ядро */}
       <motion.div
-        initial={{ scale: 0.5, opacity: 0 }}
-        animate={{
-          scale: [0.85, 1.24, 0.96, 1.2, 0.9],
-          opacity: [1, 1, 1, 0.9, 0],
-        }}
-        transition={{ duration: 2.15, ease: 'easeInOut' }}
-        className="relative grid place-items-center"
+        initial={{ scale: 0.3, opacity: 0 }}
+        animate={{ scale: [0.5, 1.15, 0.95, 1.1, 0.9], opacity: [0, 1, 1, 0.9, 0] }}
+        transition={{ duration: 2.2, ease: 'easeInOut' }}
+        className="absolute"
       >
         <Heart
-          size={148}
-          className="fill-fuchsia-500/25 text-pink-300"
+          size={96}
+          strokeWidth={2.2}
+          className="fill-pink-300/40 text-white"
           style={{
-            filter:
-              'drop-shadow(0 0 10px #ff66d9) drop-shadow(0 0 24px #e036ff) drop-shadow(0 0 46px #9d17ff)',
+            filter: 'drop-shadow(0 0 10px #ff85e0) drop-shadow(0 0 28px #e036ff)',
           }}
-          strokeWidth={2.4}
-        />
-        <Heart
-          size={92}
-          className="absolute fill-pink-400/30 text-white/90"
-          style={{
-            filter: 'drop-shadow(0 0 14px #ff85e0)',
-          }}
-          strokeWidth={2}
         />
       </motion.div>
 
-      {sparks.map((sp, i) => (
+      {/* искры-сердечки */}
+      {TUNNEL_SPARKS.map((sp, i) => (
         <motion.div
           key={i}
           initial={{ x: 0, y: 0, scale: 0.2, opacity: 0 }}
-          animate={{ x: sp.x, y: sp.y, scale: [0.2, 1.15, 0.6], opacity: [0, 1, 0] }}
-          transition={{ duration: 1.5, delay: sp.delay, ease: 'easeOut' }}
+          animate={{ x: sp.x, y: sp.y, scale: [0.2, 1, 0.7], opacity: [0, 1, 0] }}
+          transition={{ duration: 1.6, delay: sp.delay, ease: 'easeOut' }}
           className="absolute"
         >
           <Heart
             size={sp.size}
-            className="fill-pink-300 text-pink-200"
+            className="fill-pink-200 text-pink-100"
             style={{ filter: 'drop-shadow(0 0 8px #ff66d9)' }}
           />
         </motion.div>
@@ -190,12 +209,12 @@ function NeonHeartPulseOverlay() {
         animate={{ scale: 1, y: 0, opacity: 1 }}
         exit={{ scale: 0.9, y: -10, opacity: 0 }}
         transition={{ type: 'spring', stiffness: 360, damping: 24 }}
-        className="relative mt-52 flex items-center gap-2 rounded-full bg-[#1A1128]/90 px-4 py-2 text-xs font-semibold text-lilac shadow-2xl ring-1 ring-fuchsia-400/60 backdrop-blur-md"
+        className="absolute bottom-[18%] flex items-center gap-2 rounded-full bg-[#1A1128]/90 px-4 py-2 text-xs font-semibold text-lilac shadow-2xl ring-1 ring-fuchsia-400/60 backdrop-blur-md"
       >
         <span className="text-base">💓</span>
-        <span>Вторая половинка тыкнула сердечко!</span>
+        <span>{mine ? 'Тык улетел второй половинке!' : 'Вторая половинка тыкнула сердечко!'}</span>
       </motion.div>
-    </div>
+    </motion.div>
   );
 }
 
@@ -205,9 +224,17 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
   const rm = useReducedMotion();
 
   // Живой «Пульс / Тык»
-  const [incomingPulses, setIncomingPulses] = useState<number[]>([]);
+  const [incomingPulses, setIncomingPulses] = useState<{ id: number; mine: boolean }[]>([]);
   const [sentPulseAnim, setSentPulseAnim] = useState(0);
   const lastTapRef = useRef(0);
+
+  const showPulse = (mine: boolean) => {
+    const id = Date.now() + Math.random();
+    setIncomingPulses((prev) => [...prev.slice(-1), { id, mine }]);
+    setTimeout(() => {
+      setIncomingPulses((prev) => prev.filter((x) => x.id !== id));
+    }, 2600);
+  };
 
   useEffect(() => {
     return roomSocket.onPulse((payload) => {
@@ -215,11 +242,7 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
       try {
         navigator.vibrate?.([80, 50, 120]);
       } catch {}
-      const id = Date.now() + Math.random();
-      setIncomingPulses((prev) => [...prev.slice(-3), id]);
-      setTimeout(() => {
-        setIncomingPulses((prev) => prev.filter((x) => x !== id));
-      }, 2400);
+      showPulse(false);
     });
   }, [me]);
 
@@ -228,6 +251,7 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
       navigator.vibrate?.([35]);
     } catch {}
     setSentPulseAnim((k) => k + 1);
+    showPulse(true);
     roomSocket.sendPulse(me);
   };
 
@@ -496,18 +520,10 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
 
   return (
     <div className="grid gap-5">
-      {/* Неоновый пульс живого тыка от партнёра */}
+      {/* Неоновый туннель сердец при живом тыке */}
       <AnimatePresence>
-        {incomingPulses.map((pulseId) => (
-          <motion.div
-            key={pulseId}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.3 }}
-          >
-            <NeonHeartPulseOverlay />
-          </motion.div>
+        {incomingPulses.map((p) => (
+          <NeonHeartPulseOverlay key={p.id} mine={p.mine} />
         ))}
       </AnimatePresence>
 
