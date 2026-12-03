@@ -99,6 +99,106 @@ function MiniTimeRow({ h, m, s }: { h: number; m: number; s: number }) {
   );
 }
 
+function NeonHeartPulseOverlay() {
+  const sparks = [
+    { x: -95, y: -70, delay: 0.1, size: 14 },
+    { x: 95, y: -60, delay: 0.22, size: 12 },
+    { x: -80, y: 75, delay: 0.18, size: 12 },
+    { x: 88, y: 80, delay: 0.3, size: 15 },
+    { x: 0, y: -115, delay: 0.15, size: 13 },
+  ];
+
+  return (
+    <div className="pointer-events-none fixed inset-0 z-[80] grid place-items-center overflow-hidden bg-black/35 backdrop-blur-[2px]">
+      <motion.div
+        initial={{ scale: 0.4, opacity: 0.2 }}
+        animate={{ scale: [0.9, 1.35, 1.05, 1.4], opacity: [0.45, 0.85, 0.5, 0] }}
+        transition={{ duration: 2.1, ease: 'easeOut' }}
+        className="absolute h-80 w-80 rounded-full blur-3xl"
+        style={{
+          background:
+            'radial-gradient(circle, rgba(255,95,210,0.65) 0%, rgba(185,55,255,0.32) 52%, transparent 75%)',
+        }}
+      />
+
+      {[0, 0.35, 0.7].map((delay, idx) => (
+        <motion.div
+          key={idx}
+          initial={{ scale: 0.35, opacity: 0.95 }}
+          animate={{ scale: 2.7, opacity: 0 }}
+          transition={{ duration: 1.85, delay, ease: 'easeOut' }}
+          className="absolute grid place-items-center"
+        >
+          <Heart
+            size={150}
+            className="text-fuchsia-400"
+            style={{
+              filter:
+                'drop-shadow(0 0 12px rgba(255,80,210,0.95)) drop-shadow(0 0 28px rgba(190,50,255,0.75))',
+            }}
+            strokeWidth={2.2}
+          />
+        </motion.div>
+      ))}
+
+      <motion.div
+        initial={{ scale: 0.5, opacity: 0 }}
+        animate={{
+          scale: [0.85, 1.24, 0.96, 1.2, 0.9],
+          opacity: [1, 1, 1, 0.9, 0],
+        }}
+        transition={{ duration: 2.15, ease: 'easeInOut' }}
+        className="relative grid place-items-center"
+      >
+        <Heart
+          size={148}
+          className="fill-fuchsia-500/25 text-pink-300"
+          style={{
+            filter:
+              'drop-shadow(0 0 10px #ff66d9) drop-shadow(0 0 24px #e036ff) drop-shadow(0 0 46px #9d17ff)',
+          }}
+          strokeWidth={2.4}
+        />
+        <Heart
+          size={92}
+          className="absolute fill-pink-400/30 text-white/90"
+          style={{
+            filter: 'drop-shadow(0 0 14px #ff85e0)',
+          }}
+          strokeWidth={2}
+        />
+      </motion.div>
+
+      {sparks.map((sp, i) => (
+        <motion.div
+          key={i}
+          initial={{ x: 0, y: 0, scale: 0.2, opacity: 0 }}
+          animate={{ x: sp.x, y: sp.y, scale: [0.2, 1.15, 0.6], opacity: [0, 1, 0] }}
+          transition={{ duration: 1.5, delay: sp.delay, ease: 'easeOut' }}
+          className="absolute"
+        >
+          <Heart
+            size={sp.size}
+            className="fill-pink-300 text-pink-200"
+            style={{ filter: 'drop-shadow(0 0 8px #ff66d9)' }}
+          />
+        </motion.div>
+      ))}
+
+      <motion.div
+        initial={{ scale: 0.8, y: 16, opacity: 0 }}
+        animate={{ scale: 1, y: 0, opacity: 1 }}
+        exit={{ scale: 0.9, y: -10, opacity: 0 }}
+        transition={{ type: 'spring', stiffness: 360, damping: 24 }}
+        className="relative mt-52 flex items-center gap-2 rounded-full bg-[#1A1128]/90 px-4 py-2 text-xs font-semibold text-lilac shadow-2xl ring-1 ring-fuchsia-400/60 backdrop-blur-md"
+      >
+        <span className="text-base">💓</span>
+        <span>Вторая половинка тыкнула сердечко!</span>
+      </motion.div>
+    </div>
+  );
+}
+
 export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise: () => void; pl: ReturnType<typeof usePlayer> }) {
   const now = useNow();
   const [rainKey, setRainKey] = useState(0);
@@ -396,7 +496,7 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
 
   return (
     <div className="grid gap-5">
-      {/* Полноэкранная волна живого тыка от партнёра */}
+      {/* Неоновый пульс живого тыка от партнёра */}
       <AnimatePresence>
         {incomingPulses.map((pulseId) => (
           <motion.div
@@ -404,31 +504,9 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.35 }}
-            className="pointer-events-none fixed inset-0 z-[80] grid place-items-center overflow-hidden"
+            transition={{ duration: 0.3 }}
           >
-            <motion.div
-              initial={{ scale: 0.15, opacity: 0.85 }}
-              animate={{ scale: 2.6, opacity: 0 }}
-              transition={{ duration: 1.8, ease: 'easeOut' }}
-              className="absolute h-72 w-72 rounded-full border-4 border-coral/80 bg-radial from-coral/35 via-coral/10 to-transparent shadow-[0_0_80px_rgba(255,122,147,0.7)]"
-            />
-            <motion.div
-              initial={{ scale: 0.15, opacity: 0.7 }}
-              animate={{ scale: 2.2, opacity: 0 }}
-              transition={{ duration: 1.8, delay: 0.22, ease: 'easeOut' }}
-              className="absolute h-64 w-64 rounded-full border-2 border-gold/80"
-            />
-            <motion.div
-              initial={{ scale: 0.7, y: 12, opacity: 0 }}
-              animate={{ scale: 1, y: 0, opacity: 1 }}
-              exit={{ scale: 0.9, y: -10, opacity: 0 }}
-              transition={{ type: 'spring', stiffness: 360, damping: 24 }}
-              className="relative flex items-center gap-2 rounded-full bg-[#1A1128]/90 px-4 py-2 text-xs font-semibold text-lilac shadow-2xl ring-1 ring-coral/60 backdrop-blur-md"
-            >
-              <span className="text-base">💓</span>
-              <span>Вторая половинка тыкнула сердечко!</span>
-            </motion.div>
+            <NeonHeartPulseOverlay />
           </motion.div>
         ))}
       </AnimatePresence>
@@ -460,7 +538,7 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
                 animate={{ scale: 2.4, opacity: 0 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.85, ease: 'easeOut' }}
-                className="pointer-events-none absolute left-1/2 top-8 -z-10 h-24 w-24 -translate-x-1/2 rounded-full border-2 border-coral bg-coral/25"
+                className="pointer-events-none absolute left-1/2 top-8 -z-10 h-24 w-24 -translate-x-1/2 rounded-full border-2 border-fuchsia-400 bg-fuchsia-500/25 shadow-[0_0_24px_rgba(232,121,249,0.65)]"
               />
             )}
           </AnimatePresence>
@@ -557,7 +635,7 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
       {/* Live вайб-статус партнёра */}
       {partnerVibe && (
         <section className="flex items-center justify-between gap-3 rounded-3xl bg-plum/70 px-4 py-3 ring-1 ring-coral/35 backdrop-blur">
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex min-w-0 items-center gap-2.5">
             <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-emerald-400" />
             <div className="min-w-0">
               <p className="text-[11px] text-lilac/60">Сейчас у второй половинки ♥</p>
@@ -708,7 +786,7 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
             </span>
             {sharedDoodle?.author && (
               <span className="text-[11px] text-lilac/55">
-                {sharedDoodle.author === me ? 'обновил ты' : 'обновила она ♥'}
+                {sharedDoodle.author === me ? 'обновил(а) ты' : 'обновил(а) партнёр ♥'}
               </span>
             )}
           </div>
@@ -731,7 +809,7 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
                 style={{ imageRendering: sharedDoodle?.kind === 'pixel' ? 'pixelated' : 'auto' }}
                 className="h-28 w-28 shrink-0 rounded-2xl bg-[#1A1128] object-cover shadow-lg ring-1 ring-white/15 transition group-hover:scale-[1.03] sm:h-32 sm:w-32"
               />
-              <div className="min-w-0 flex-1 grid gap-1">
+              <div className="grid min-w-0 flex-1 gap-1">
                 <p className="font-hand text-2xl leading-6 text-gold sm:text-3xl">Рисуем вдвоём</p>
                 <p className="text-xs leading-relaxed text-lilac/65">
                   Открой «Холст» → «Каракуля на главную», чтобы дорисовать общую картинку поверх
