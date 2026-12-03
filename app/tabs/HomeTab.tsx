@@ -641,14 +641,14 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
         <div className="grid grid-cols-2 gap-3">
           <div className="grid gap-1.5 rounded-2xl bg-ink/55 p-2.5 ring-1 ring-coral/25">
             <span className="truncate text-center text-[11px] font-semibold text-coral">
-              От неё ♥
+              От партнёра ♥
             </span>
             {partnerDoodleUrl ? (
               <button
                 type="button"
                 onClick={() =>
                   setZoomDoodle({
-                    title: 'Рисунок от неё ♥',
+                    title: 'Рисунок от партнёра ♥',
                     url: partnerDoodleUrl,
                     pixel: partnerDoodle?.kind === 'pixel',
                   })
@@ -657,7 +657,7 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
               >
                 <img
                   src={partnerDoodleUrl}
-                  alt="Каракуля от неё"
+                  alt="Каракуля от партнёра"
                   style={{ imageRendering: partnerDoodle?.kind === 'pixel' ? 'pixelated' : 'auto' }}
                   className="h-full w-full object-cover transition group-hover:scale-105"
                 />
