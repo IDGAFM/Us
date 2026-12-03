@@ -5,9 +5,10 @@ import { type Photo, type PhotoReactions } from '../../shared/types';
 import { PhotoCardFrame } from './PhotoCardFrame';
 import { FRAME_STYLES, clamp, getPhotoStyle, rnd, type Drag, type FrameStyle, type LP, type Lay, type SurfaceEntry } from './helpers';
 
-export function PageSurface({ entries, editing, sel, busy, defaultStyle, reactionsMap = {}, onSel, onOpen, onLay, onCommit, onUpload }: {
+export function PageSurface({ entries, editing, sel, busy, defaultStyle, reactionsMap = {}, me, onSel, onOpen, onLay, onCommit, onUpload }: {
   entries: SurfaceEntry[]; editing: boolean; sel: string | null; busy: string; defaultStyle: FrameStyle;
   reactionsMap?: Record<string, PhotoReactions>;
+  me?: string;
   onSel: (id: string | null) => void; onOpen: (p: Photo) => void;
   onLay: (id: string, l: Lay) => void; onCommit: (id: string) => void;
   onUpload: (f: FileList | null) => void;
@@ -71,9 +72,10 @@ export function PageSurface({ entries, editing, sel, busy, defaultStyle, reactio
         const p = item as LP;
         const l = p.lay, on = editing && sel === p.id;
         const frameStyle = getPhotoStyle(l);
-        const rList = Object.values(reactionsMap[p.id] || {});
-        const notedList = rList.filter((r) => !!r.note);
-        const emojiOnlyList = rList.filter((r) => !r.note);
+        const rEntries = Object.entries(reactionsMap[p.id] || {});
+        const notedList = rEntries.filter(([, r]) => !!r.note);
+        const emojiOnlyList = rEntries.filter(([, r]) => !r.note).map(([, r]) => r);
+        const isPolaroid = frameStyle === 'polaroid';
 
         return (
           <div
@@ -107,18 +109,27 @@ export function PageSurface({ entries, editing, sel, busy, defaultStyle, reactio
               )}
             </PhotoCardFrame>
 
-            {/* Комментарии обоих прямо снаружи на карточке */}
+            {/* Личные подписи поверх нижней части фото (не перекрывают общую подпись снизу рамки) */}
             {!editing && notedList.length > 0 && (
-              <div className="pointer-events-none absolute -bottom-2 left-1 right-1 z-20 flex flex-col items-start gap-0.5">
-                {notedList.map((r, i) => (
-                  <span
-                    key={i}
-                    className="inline-flex max-w-full items-center gap-1 rounded-full bg-[#1A1128]/92 px-2 py-0.5 text-[10px] leading-tight text-lilac shadow-md ring-1 ring-white/20 backdrop-blur-sm sm:text-[11px]"
-                  >
-                    <span className="shrink-0">{r.emoji}</span>
-                    <span className="truncate">{r.note}</span>
-                  </span>
-                ))}
+              <div
+                className={`pointer-events-none absolute left-2 right-2 z-20 flex flex-col items-start gap-1 ${
+                  isPolaroid ? 'bottom-8 sm:bottom-10' : 'bottom-2'
+                }`}
+              >
+                {notedList.map(([uid, r]) => {
+                  const isMine = me ? uid === me : false;
+                  return (
+                    <span
+                      key={uid}
+                      className={`inline-flex max-w-full items-start gap-1 rounded-xl bg-[#1A1128]/90 px-2 py-0.5 text-[10px] leading-tight text-white shadow-md ring-1 backdrop-blur-sm sm:text-[11px] ${
+                        isMine ? 'ring-gold/55' : 'ring-coral/55'
+                      }`}
+                    >
+                      <span className="shrink-0">{r.emoji}</span>
+                      <span className="line-clamp-2 break-words">{r.note}</span>
+                    </span>
+                  );
+                })}
               </div>
             )}
 

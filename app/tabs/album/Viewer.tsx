@@ -113,6 +113,8 @@ export function Viewer({
     }
   };
 
+  const liveMyNote = noteDraft.trim();
+
   return (
     <div key={p.id} className="fixed inset-0 z-[70] grid place-items-center bg-black/80 p-4 backdrop-blur-sm" onClick={handleClose}>
       <div className="grid max-h-full w-full max-w-3xl gap-3 overflow-auto rounded-3xl bg-plum p-4 ring-1 ring-white/10" onClick={(e) => e.stopPropagation()}>
@@ -134,14 +136,33 @@ export function Viewer({
           </button>
         </div>
 
-        <Media p={p} cls="mx-auto max-h-[52vh] w-auto max-w-full rounded-xl object-contain" />
+        {/* Фото с живым предпросмотром личных подписей с сердечком */}
+        <div className="relative mx-auto flex max-w-full justify-center">
+          <Media p={p} cls="mx-auto max-h-[52vh] w-auto max-w-full rounded-xl object-contain" />
+          {(liveMyNote || partnerReact?.note) && (
+            <div className="pointer-events-none absolute inset-x-3 bottom-3 flex flex-col items-center gap-1">
+              {partnerReact?.note && (
+                <span className="inline-flex max-w-[90%] items-center gap-1.5 rounded-full bg-[#1A1128]/90 px-3 py-1 text-xs text-white shadow-lg ring-1 ring-coral/50 backdrop-blur-sm">
+                  <span>{partnerReact.emoji}</span>
+                  <span className="truncate">{partnerReact.note}</span>
+                </span>
+              )}
+              {liveMyNote && (
+                <span className="inline-flex max-w-[90%] items-center gap-1.5 rounded-full bg-[#1A1128]/90 px-3 py-1 text-xs text-white shadow-lg ring-1 ring-gold/55 backdrop-blur-sm">
+                  <span>{myReact?.emoji || '❤️'}</span>
+                  <span className="truncate">{liveMyNote}</span>
+                </span>
+              )}
+            </div>
+          )}
+        </div>
 
         {/* Общий блок комментариев и реакций обоих */}
         <div className="grid gap-2 rounded-2xl bg-ink/45 p-3 ring-1 ring-white/10">
           <div className="flex items-center justify-between gap-2 text-xs font-medium text-lilac/70">
             <span className="flex items-center gap-1.5">
               <MessageCircle size={13} className="text-coral" />
-              <span>Ваши комментарии и реакции</span>
+              <span>Личные надписи на фото и реакции</span>
             </span>
             {savedFlag && <span className="text-[11px] font-semibold text-emerald-400">Сохранено ✓</span>}
           </div>
@@ -152,16 +173,16 @@ export function Viewer({
               <div className="min-w-0 flex-1">
                 <p className="text-[11px] font-medium text-coral">Партнёр ♥</p>
                 <p className="mt-0.5 whitespace-pre-wrap break-words text-sm text-lilac">
-                  {partnerReact?.note || (partnerReact ? 'Поставил(а) реакцию' : 'Пока без комментария')}
+                  {partnerReact?.note || (partnerReact ? 'Поставил(а) реакцию' : 'Пока без надписи')}
                 </p>
               </div>
             </div>
 
             <div className="flex items-start gap-2.5 rounded-2xl bg-ink/65 px-3.5 py-2.5 ring-1 ring-gold/30">
-              <span className="text-2xl leading-none">{myReact?.emoji || '✨'}</span>
+              <span className="text-2xl leading-none">{myReact?.emoji || '❤️'}</span>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-2">
-                  <p className="text-[11px] font-medium text-gold">Твой комментарий</p>
+                  <p className="text-[11px] font-medium text-gold">Твоя надпись на фото</p>
                   {onReact && myReact && (
                     <button
                       type="button"
@@ -176,7 +197,7 @@ export function Viewer({
                   )}
                 </div>
                 <p className="mt-0.5 whitespace-pre-wrap break-words text-sm text-lilac">
-                  {myReact?.note || (myReact ? 'Поставил(а) реакцию' : 'Напиши ниже — появится у вас обоих')}
+                  {liveMyNote || (myReact ? 'Поставил(а) реакцию' : 'Напиши ниже — появится прямо на фото')}
                 </p>
               </div>
             </div>
@@ -221,7 +242,7 @@ export function Viewer({
                       (e.currentTarget as HTMLInputElement).blur();
                     }
                   }}
-                  placeholder="Твой комментарий к фото (сохранится автоматически)…"
+                  placeholder="Твоя личная надпись на фото (сохранится с сердечком)…"
                   className={inp + ' !py-2 text-xs'}
                 />
                 <button
