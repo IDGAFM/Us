@@ -86,21 +86,19 @@ export default function App() {
     ['draw', Paintbrush, 'Холст'],
   ] as const;
 
-  const bottomReserveClass = tab !== 'music' ? 'pb-44' : 'pb-28';
-
   return (
     <>
       <main
-        className={`mx-auto min-w-0 overflow-x-clip px-3 sm:px-6 ${
+        className={`mx-auto w-full min-w-0 overflow-x-clip px-3 sm:px-6 ${
           tab === 'album' ? 'max-w-[1440px]' : 'max-w-2xl'
         }`}
         style={{
-          paddingTop: 'max(1.25rem, calc(env(safe-area-inset-top) + 0.5rem))',
-          paddingBottom: `calc(${tab !== 'music' ? '11rem' : '7rem'} + env(safe-area-inset-bottom))`,
+          paddingTop: 'max(1rem, calc(env(safe-area-inset-top) + 0.35rem))',
+          paddingBottom: `calc(${tab !== 'music' ? '11.5rem' : '7.5rem'} + env(safe-area-inset-bottom))`,
         }}
       >
-        <header className="mb-6 flex items-center justify-between">
-          <h1 className="font-hand text-6xl leading-none text-lilac">Мы</h1>
+        <header className="mb-3 flex items-center justify-between sm:mb-6">
+          <h1 className="font-hand text-5xl leading-none text-lilac sm:text-6xl">Мы</h1>
           <button
             type="button"
             onClick={() => sb.auth.signOut()}
@@ -137,7 +135,7 @@ export default function App() {
               type="button"
               onClick={() => setTab(id)}
               aria-label={name}
-              className="relative shrink-0 rounded-full px-3.5 py-2.5 text-sm"
+              className="relative shrink-0 rounded-full px-2.5 py-2 text-xs sm:px-3.5 sm:py-2.5 sm:text-sm"
             >
               {tab === id && (
                 <motion.span

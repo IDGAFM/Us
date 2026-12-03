@@ -7,6 +7,7 @@ body {
   background-color: #150E22;
   color: #EADCFF;
   overflow-x: clip;
+  touch-action: manipulation;
 }
 
 body {
