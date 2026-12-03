@@ -7,6 +7,7 @@ import {
   Pencil,
   Radio,
   RefreshCw,
+  Sparkles,
   Square,
   Trash2,
   Upload,
@@ -18,26 +19,27 @@ import { sb } from '../../lib/supabase';
 import { VoicePill } from '../components/VoicePill';
 import { roomSocket, useLive } from '../shared/hooks';
 import { formatSec, startCircleRecorder, startVoiceRecorder, type RecordedMedia } from '../shared/recorder';
-import {
-  FILTERS,
-  LENSES,
-  MASKS,
-  drawStyledFrame,
-  extractFaceGeometry,
-  getFaceLandmarker,
-  renderSourceToWebpBlob,
-  smoothFace,
-  type EffectParticle,
-  type FaceGeometry,
-  type FilterId,
-  type LensId,
-  type MaskId,
-} from '../shared/tiktokMasks';
 import { type Mood, type VibeEntry, type VibeMap } from '../shared/types';
 import { btn, card, inp } from '../shared/ui';
 import { urlCache } from '../shared/utils';
+import {
+  FILTERS,
+  MASKS,
+  extractFaceGeometry,
+  drawStyledFrame,
+  getFaceLandmarker,
+  renderSourceToWebpBlob,
+  resetReactions,
+  scaleFace,
+  smoothFace,
+  updateReactions,
+  type FaceGeometry,
+  type FilterId,
+  type MaskId,
+} from '../shared/camfx';
 
 type LiveVibeMap = Record<string, VibeEntry>;
+
 type VibeGroup = 'all' | 'love' | 'cozy' | 'mood' | 'together';
 
 export const EMOJI = ['❤️', '🥰', '😘', '🥺', '🤗', '😴', '😢', '🔥', '💭'];
@@ -199,32 +201,27 @@ export function MoodTab({ me }: { me: string }) {
   const voiceRecRef = useRef<Awaited<ReturnType<typeof startVoiceRecorder>> | null>(null);
 
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
-  const [filterId, setFilterId] = useState<FilterId>('tiktok_beauty');
-  const [lensId, setLensId] = useState<LensId>('none');
-  const [maskId, setMaskId] = useState<MaskId>('face_kisses');
+  const [filterId, setFilterId] = useState<FilterId>('soft_glow');
+  const [maskId, setMaskId] = useState<MaskId>('none');
   const [photoCaptionDraft, setPhotoCaptionDraft] = useState('');
   const [camError, setCamError] = useState<string | null>(null);
   const [faceTracked, setFaceTracked] = useState(false);
+  const [reactions, setReactions] = useState(true);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const liveCanvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const fallbackFileRef = useRef<HTMLInputElement>(null);
   const latestFaceRef = useRef<FaceGeometry | null>(null);
-  const particlesRef = useRef<EffectParticle[]>([]);
   const filterRef = useRef<FilterId>(filterId);
-  const lensRef = useRef<LensId>(lensId);
   const maskRef = useRef<MaskId>(maskId);
   const facingRef = useRef<'user' | 'environment'>(facingMode);
+  const reactionsRef = useRef(true);
 
   filterRef.current = filterId;
-  lensRef.current = lensId;
   maskRef.current = maskId;
   facingRef.current = facingMode;
-
-  useEffect(() => {
-    particlesRef.current = [];
-  }, [maskId]);
+  reactionsRef.current = reactions;
 
   useEffect(() => {
     setBatteryDraft(myVibe.battery);
@@ -251,8 +248,8 @@ export function MoodTab({ me }: { me: string }) {
     if (!camOpen) {
       stopCamera();
       latestFaceRef.current = null;
-      particlesRef.current = [];
       setFaceTracked(false);
+      resetReactions();
       return;
     }
 
@@ -284,7 +281,7 @@ export function MoodTab({ me }: { me: string }) {
         const mirror = facingRef.current === 'user';
 
         const now = performance.now();
-        if (landmarker && now - lastDetectTs > 28) {
+        if (landmarker && now - lastDetectTs > 32) {
           lastDetectTs = now;
           try {
             const res = landmarker.detectForVideo(vid, now);
@@ -307,6 +304,12 @@ export function MoodTab({ me }: { me: string }) {
           } catch {}
         }
 
+        if (reactionsRef.current) {
+          updateReactions(lastTrackedState ? latestFaceRef.current : null, w, h, now);
+        } else {
+          resetReactions();
+        }
+
         const ctx = canvas.getContext('2d');
         if (ctx) {
           drawStyledFrame(
@@ -317,11 +320,9 @@ export function MoodTab({ me }: { me: string }) {
             w,
             h,
             filterRef.current,
-            lensRef.current,
             maskRef.current,
             mirror,
-            latestFaceRef.current,
-            particlesRef.current
+            latestFaceRef.current
           );
         }
       }
@@ -580,16 +581,16 @@ export function MoodTab({ me }: { me: string }) {
   const captureFromCamera = async () => {
     const vid = videoRef.current;
     if (!vid || !vid.videoWidth || !vid.videoHeight || vibeUploading) return;
+    const scaledFace = latestFaceRef.current ? scaleFace(latestFaceRef.current, 2) : null;
 
     const blob = await renderSourceToWebpBlob(
       vid,
       vid.videoWidth,
       vid.videoHeight,
       filterId,
-      lensId,
       maskId,
       facingMode === 'user',
-      latestFaceRef.current
+      scaledFace
     );
     await uploadVibeBlob(blob);
   };
@@ -610,7 +611,6 @@ export function MoodTab({ me }: { me: string }) {
       img.naturalWidth || 640,
       img.naturalHeight || 640,
       filterId,
-      lensId,
       maskId,
       false,
       null
@@ -713,11 +713,6 @@ export function MoodTab({ me }: { me: string }) {
   const visibleModes = useMemo(
     () => (vibeGroup === 'all' ? VIBE_ITEMS : VIBE_ITEMS.filter((item) => item.group === vibeGroup)),
     [vibeGroup]
-  );
-
-  const activeMaskHint = useMemo(
-    () => MASKS.find((m) => m.id === maskId)?.hint,
-    [maskId]
   );
 
   return (
@@ -903,6 +898,7 @@ export function MoodTab({ me }: { me: string }) {
                     />
                   )}
 
+                  {/* Крестик внутри правого верхнего угла */}
                   <button
                     type="button"
                     onClick={(e) => {
@@ -1024,7 +1020,7 @@ export function MoodTab({ me }: { me: string }) {
           </div>
         </div>
 
-        {/* Живая камера: ТТ AR-маски, WebGL-бьюти и видео-кружочки */}
+        {/* Живая камера: режим фото или видео-кружочка */}
         {camOpen && (
           <div className="grid gap-3 rounded-2xl bg-ink/80 p-3.5 ring-1 ring-coral/40">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1062,7 +1058,7 @@ export function MoodTab({ me }: { me: string }) {
                         : 'bg-white/5 text-lilac/55'
                     }`}
                   >
-                    {faceTracked ? 'ТТ AR ✓' : 'Ищу лицо…'}
+                    {faceTracked ? 'AR ✓' : 'Ищу…'}
                   </span>
                 )}
                 <button
@@ -1108,25 +1104,17 @@ export function MoodTab({ me }: { me: string }) {
                     : 'rounded-2xl ring-1 ring-white/15'
                 }`}
               >
-                <video ref={videoRef} playsInline muted className="hidden" />
+                <video ref={videoRef} playsInline muted className="pointer-events-none absolute h-px w-px opacity-0" />
                 <canvas
                   ref={liveCanvasRef}
-                  width={640}
-                  height={640}
+                  width={320}
+                  height={320}
                   className="h-full w-full object-cover"
                 />
-                {circleRecording ? (
+                {circleRecording && (
                   <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 rounded-full bg-black/70 px-3 py-1 text-xs font-bold tabular-nums text-red-400 backdrop-blur-sm">
                     ● {formatSec(circleElapsed)} / 0:08
                   </div>
-                ) : (
-                  activeMaskHint && (
-                    <div className="pointer-events-none absolute inset-x-3 top-3 flex justify-center">
-                      <span className="rounded-full bg-black/65 px-3 py-1 text-center text-[11px] font-medium text-gold backdrop-blur-sm ring-1 ring-gold/30">
-                        {activeMaskHint}
-                      </span>
-                    </div>
-                  )
                 )}
                 {photoCaptionDraft.trim() && camMode === 'photo' && (
                   <div className="pointer-events-none absolute inset-x-3 bottom-3 rounded-2xl bg-black/65 px-3 py-1.5 text-center text-xs font-medium text-white backdrop-blur-sm ring-1 ring-white/15">
@@ -1144,33 +1132,9 @@ export function MoodTab({ me }: { me: string }) {
               className={inp + ' !py-2 text-xs'}
             />
 
-            {/* Популярные маски из TikTok */}
             <div className="grid gap-1">
               <span className="text-[10px] font-medium uppercase tracking-wider text-lilac/45">
-                Маски TikTok
-              </span>
-              <div className="flex flex-wrap gap-1.5">
-                {MASKS.map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => setMaskId(m.id)}
-                    className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
-                      maskId === m.id
-                        ? 'bg-coral font-semibold text-ink'
-                        : 'bg-white/5 text-lilac/75 ring-1 ring-white/10 hover:text-lilac'
-                    }`}
-                  >
-                    {m.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Бьюти и цветокор */}
-            <div className="grid gap-1">
-              <span className="text-[10px] font-medium uppercase tracking-wider text-lilac/45">
-                Бьюти и фильтры
+                Фильтры
               </span>
               <div className="flex flex-wrap gap-1.5">
                 {FILTERS.map((f) => (
@@ -1190,27 +1154,43 @@ export function MoodTab({ me }: { me: string }) {
               </div>
             </div>
 
-            {/* Линзы / эффекты камеры */}
             <div className="grid gap-1">
               <span className="text-[10px] font-medium uppercase tracking-wider text-lilac/45">
-                Линзы
+                AR-маски
               </span>
               <div className="flex flex-wrap gap-1.5">
-                {LENSES.map((l) => (
+                {MASKS.map((m) => (
                   <button
-                    key={l.id}
+                    key={m.id}
                     type="button"
-                    onClick={() => setLensId(l.id)}
+                    onClick={() => setMaskId(m.id)}
                     className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
-                      lensId === l.id
-                        ? 'bg-white/20 font-semibold text-gold ring-1 ring-gold/50'
+                      maskId === m.id
+                        ? 'bg-coral font-semibold text-ink'
                         : 'bg-white/5 text-lilac/75 ring-1 ring-white/10 hover:text-lilac'
                     }`}
                   >
-                    {l.label}
+                    {m.label}
                   </button>
                 ))}
               </div>
+            </div>
+
+            <div className="grid gap-1">
+              <button
+                type="button"
+                onClick={() => setReactions((v) => !v)}
+                className={`w-fit rounded-full px-3 py-1.5 text-[11px] font-medium transition ${
+                  reactions
+                    ? 'bg-coral font-semibold text-ink'
+                    : 'bg-white/5 text-lilac/75 ring-1 ring-white/10'
+                }`}
+              >
+                💫 Реакции на мимику: {reactions ? 'вкл' : 'выкл'}
+              </button>
+              <p className="text-[10px] text-lilac/45">
+                Улыбнись → сердечки · открой рот → конфетти · брови вверх → звёзды · губки бантиком → 💋
+              </p>
             </div>
 
             {!camError && (
