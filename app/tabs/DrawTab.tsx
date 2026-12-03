@@ -2003,7 +2003,7 @@ export function DrawTab({ me }: { me: string }) {
   };
 
   return (
-    <div className="grid min-w-0 gap-4 pb-36">
+    <div className="grid min-w-0 gap-4">
       {toast && (
         <div className="rounded-2xl bg-plum px-4 py-2.5 text-center text-xs font-medium text-gold ring-1 ring-gold/30">
           {toast}
@@ -2045,7 +2045,7 @@ export function DrawTab({ me }: { me: string }) {
 
       {mode === 'pixels' ? (
         <>
-          <section className={card + ' grid min-w-0 gap-3'}>
+          <section className={card + ' grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2.5 sm:gap-3'}>
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <h2 className="truncate font-hand text-3xl text-gold">
@@ -2193,8 +2193,8 @@ export function DrawTab({ me }: { me: string }) {
               })}
             </div>
 
-            <div className="w-full min-w-0">
-              <canvas
+            <div className="flex w-full min-w-0 justify-center">
+                <canvas
                 ref={boardCanvasRef}
                 onPointerDown={onBoardPointerDown}
                 onPointerMove={onBoardPointerMove}
@@ -2202,10 +2202,10 @@ export function DrawTab({ me }: { me: string }) {
                 onPointerCancel={onBoardPointerUp}
                 onPointerLeave={onBoardPointerLeave}
                 style={{ touchAction: 'none', imageRendering: 'pixelated' }}
-                className={`mx-auto block aspect-square w-full max-w-[min(100%,52dvh)] rounded-2xl bg-[#140D20] ring-1 ring-white/15 select-none sm:max-w-[480px] ${
-                  tool === 'pan' && zoom > 1 ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'
+                className={`mx-auto block aspect-square w-full max-w-[min(100%,40dvh)] rounded-2xl bg-[#140D20] ring-1 ring-white/15 select-none sm:max-w-[460px] ${
+                    tool === 'pan' && zoom > 1 ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'
                 }`}
-              />
+                />
             </div>
 
             <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
