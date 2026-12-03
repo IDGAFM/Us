@@ -4,10 +4,24 @@ export type Song = { id: string; url: string; title: string | null; note: string
 export type Playlist = { id: string; name: string; tracks: string[]; cover?: string };
 export type Tab = 'home' | 'album' | 'mood' | 'music' | 'draw';
 
-export type PhotoReaction = { emoji: string; note?: string };
+export type PhotoReaction = {
+  emoji: string;
+  note?: string;
+  voicePath?: string;
+  voiceDur?: number;
+};
 export type PhotoReactions = Record<string, PhotoReaction>;
 
-export type VibeEntry = { battery: number; mode: string; updatedAt: string };
+export type VibeEntry = {
+  battery: number;
+  mode: string;
+  updatedAt: string;
+  photoPath?: string;
+  videoPath?: string;
+  caption?: string;
+  voicePath?: string;
+  voiceDur?: number;
+};
 export type VibeMap = Record<string, VibeEntry>;
 
 export type SongRating = { hearts: number; tag?: string };

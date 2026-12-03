@@ -74,7 +74,7 @@ export function PageSurface({ entries, editing, sel, busy, defaultStyle, reactio
         const frameStyle = getPhotoStyle(l);
         const rEntries = Object.entries(reactionsMap[p.id] || {});
         const notedList = rEntries.filter(([, r]) => !!r.note);
-        const emojiOnlyList = rEntries.filter(([, r]) => !r.note).map(([, r]) => r);
+        const badgeList = rEntries.filter(([, r]) => !r.note || !!r.voicePath).map(([, r]) => r);
         const isPolaroid = frameStyle === 'polaroid';
 
         return (
@@ -109,7 +109,6 @@ export function PageSurface({ entries, editing, sel, busy, defaultStyle, reactio
               )}
             </PhotoCardFrame>
 
-            {/* Личные подписи поверх нижней части фото (не перекрывают общую подпись снизу рамки) */}
             {!editing && notedList.length > 0 && (
               <div
                 className={`pointer-events-none absolute left-2 right-2 z-20 flex flex-col items-start gap-1 ${
@@ -133,11 +132,13 @@ export function PageSurface({ entries, editing, sel, busy, defaultStyle, reactio
               </div>
             )}
 
-            {/* Реакции без текста */}
-            {!editing && emojiOnlyList.length > 0 && (
+            {!editing && badgeList.length > 0 && (
               <span className="pointer-events-none absolute -top-1.5 -right-1 z-20 flex items-center gap-0.5 rounded-full bg-[#1A1128]/90 px-1.5 py-0.5 text-xs shadow-md ring-1 ring-white/20">
-                {emojiOnlyList.map((r, i) => (
-                  <span key={i}>{r.emoji}</span>
+                {badgeList.map((r, i) => (
+                  <span key={i} className="inline-flex items-center">
+                    {!r.note && r.emoji}
+                    {r.voicePath && '🎙️'}
+                  </span>
                 ))}
               </span>
             )}

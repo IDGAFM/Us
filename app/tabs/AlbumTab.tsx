@@ -25,6 +25,8 @@ function parseReactions(raw?: string): PhotoReactions {
         res[uid] = {
           emoji: (val as any).emoji,
           note: typeof (val as any).note === 'string' ? (val as any).note : undefined,
+          voicePath: typeof (val as any).voicePath === 'string' ? (val as any).voicePath : undefined,
+          voiceDur: typeof (val as any).voiceDur === 'number' ? (val as any).voiceDur : undefined,
         };
       }
     }
@@ -236,10 +238,14 @@ export function AlbumTab({ me }: { me: string }) {
 
   const remove = async (p: Photo) => {
     if (!confirm('Удалить из альбома?')) return;
-    await sb.storage.from('album').remove([p.path]);
+    const voicePaths = Object.values(reactionsMap[p.id] || {})
+      .map((r) => r.voicePath)
+      .filter((x): x is string => Boolean(x));
+    await sb.storage.from('album').remove([p.path, ...voicePaths]).catch(() => {});
     await sb.from('photos').delete().eq('id', p.id);
     await sb.from('settings').delete().in('key', ['lay:' + p.id, 'react:' + p.id]);
     urlCache.delete(p.path);
+    voicePaths.forEach((vp) => urlCache.delete(vp));
     setOpen(null); setSel(null);
     await reload();
     await reloadCfg();
@@ -258,6 +264,7 @@ export function AlbumTab({ me }: { me: string }) {
   const jump = (n: number) => { setG(laid[n].pg + 2); setBook(true); };
 
   const setReaction = async (p: Photo, val: PhotoReaction | null) => {
+    const prevMine = reactionsMap[p.id]?.[me];
     const next = { ...(reactionsMap[p.id] || {}) };
     if (val) next[me] = val;
     else delete next[me];
@@ -273,12 +280,13 @@ export function AlbumTab({ me }: { me: string }) {
     roomSocket.broadcastSync('settings');
 
     if (val) {
-      notifyPartner(
-        me,
-        val.note
-          ? `${val.emoji} <b>Комментарий к фото:</b> «${esc(val.note)}»`
-          : `${val.emoji} <b>Реакция на фото в альбоме</b>`
-      );
+      if (val.voicePath && val.voicePath !== prevMine?.voicePath) {
+        notifyPartner(me, `🎙️ <b>Голосовая подпись к фото в альбоме</b> (${val.voiceDur || 1} сек)`);
+      } else if (val.note && val.note !== prevMine?.note) {
+        notifyPartner(me, `${val.emoji} <b>Комментарий к фото:</b> «${esc(val.note)}»`);
+      } else if (!val.voicePath && !val.note) {
+        notifyPartner(me, `${val.emoji} <b>Реакция на фото в альбоме</b>`);
+      }
     }
   };
 
@@ -293,6 +301,7 @@ export function AlbumTab({ me }: { me: string }) {
         busy={busy}
         defaultStyle={defaultStyle}
         reactionsMap={reactionsMap}
+        me={me}
         onSel={setSel}
         onOpen={(p) => setOpen(p.id)}
         onLay={(id, l) => setLay(id, l)}
@@ -378,6 +387,7 @@ export function AlbumTab({ me }: { me: string }) {
                         {rList.map((r, i) => (
                           <span key={i} className="inline-flex items-center gap-1 rounded-full bg-black/15 px-2 py-0.5 text-xs">
                             <span>{r.emoji}</span>
+                            {r.voicePath && <span>🎙️</span>}
                             {r.note && <span className="max-w-[110px] truncate text-[11px] opacity-85">{r.note}</span>}
                           </span>
                         ))}

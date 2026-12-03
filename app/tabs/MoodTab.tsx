@@ -3,28 +3,25 @@ import {
   BatteryCharging,
   Camera,
   Check,
+  Mic,
   Pencil,
   Radio,
   RefreshCw,
   Sparkles,
+  Square,
   Trash2,
   Upload,
+  Video,
   X,
 } from 'lucide-react';
 import { esc, notifyPartner } from '../../lib/notify';
 import { sb } from '../../lib/supabase';
+import { VoicePill } from '../components/VoicePill';
 import { roomSocket, useLive } from '../shared/hooks';
-import { type Mood, type VibeMap } from '../shared/types';
+import { formatSec, startCircleRecorder, startVoiceRecorder, type RecordedMedia } from '../shared/recorder';
+import { type Mood, type VibeEntry, type VibeMap } from '../shared/types';
 import { btn, card, inp } from '../shared/ui';
 import { urlCache } from '../shared/utils';
-
-type VibeEntry = {
-  battery: number;
-  mode: string;
-  updatedAt: string;
-  photoPath?: string;
-  caption?: string;
-};
 
 type LiveVibeMap = Record<string, VibeEntry>;
 
@@ -168,29 +165,22 @@ const VIBE_GROUPS: { id: VibeGroup; label: string }[] = [
 ];
 
 const VIBE_ITEMS: { label: string; group: Exclude<VibeGroup, 'all'> }[] = [
-  // Нежность
   { label: '🫂 Хочу обнимашек', group: 'love' },
   { label: '🥺 Хочу тебя рядом', group: 'love' },
   { label: '⏳ Почему время так тянется', group: 'love' },
   { label: '💭 Думаю о тебе', group: 'love' },
   { label: '💋 Срочно нужен поцелуй', group: 'love' },
   { label: '💔 Безумно скучаю', group: 'love' },
-
-  // Уют
   { label: '🛌 Хочу уснуть вместе', group: 'cozy' },
   { label: '🫂 Просто полежать рядом', group: 'cozy' },
   { label: '😴 Вырубаюсь', group: 'cozy' },
   { label: '🍵 Пью чай и чиллю', group: 'cozy' },
   { label: '🥟 Завернулся в плед', group: 'cozy' },
-
-  // Состояние
   { label: '🪫 Устал(а)', group: 'mood' },
   { label: '🔇 Батарейка на нуле', group: 'mood' },
   { label: '🍜 Хочу вкусняшку', group: 'mood' },
   { label: '💻 В делах, но на связи', group: 'mood' },
   { label: '✨ На отличном вайбе', group: 'mood' },
-
-  // Вместе
   { label: '🎮 Готов играть', group: 'together' },
   { label: '🎬 Залипнуть в кино', group: 'together' },
   { label: '💬 Хочу поболтать', group: 'together' },
@@ -818,7 +808,15 @@ export function MoodTab({ me }: { me: string }) {
   const partnerVibe: VibeEntry | null = partnerVibeEntry ? partnerVibeEntry[1] : null;
 
   useEffect(() => {
-    const paths = [myVibe.photoPath, partnerVibe?.photoPath].filter((p): p is string => Boolean(p));
+    const paths = [
+      myVibe.photoPath,
+      myVibe.videoPath,
+      myVibe.voicePath,
+      partnerVibe?.photoPath,
+      partnerVibe?.videoPath,
+      partnerVibe?.voicePath,
+    ].filter((p): p is string => Boolean(p));
+
     if (!paths.length) return;
     let alive = true;
     (async () => {
@@ -839,8 +837,12 @@ export function MoodTab({ me }: { me: string }) {
     };
   }, [
     myVibe.photoPath,
+    myVibe.videoPath,
+    myVibe.voicePath,
     myVibe.updatedAt,
     partnerVibe?.photoPath,
+    partnerVibe?.videoPath,
+    partnerVibe?.voicePath,
     partnerVibe?.updatedAt,
     me,
     vibeMap,
@@ -852,6 +854,7 @@ export function MoodTab({ me }: { me: string }) {
   const [vibeGroup, setVibeGroup] = useState<VibeGroup>('all');
   const [previewData, setPreviewData] = useState<{
     url: string;
+    kind: 'image' | 'video';
     caption?: string;
     who: string;
   } | null>(null);
@@ -859,7 +862,18 @@ export function MoodTab({ me }: { me: string }) {
   const [editingCaption, setEditingCaption] = useState(false);
   const [inlineCaptionDraft, setInlineCaptionDraft] = useState(myVibe.caption || '');
 
+  // Камера: режим фото или видео-кружок
   const [camOpen, setCamOpen] = useState(false);
+  const [camMode, setCamMode] = useState<'photo' | 'circle'>('photo');
+  const [circleRecording, setCircleRecording] = useState(false);
+  const [circleElapsed, setCircleElapsed] = useState(0);
+  const circleRecRef = useRef<Awaited<ReturnType<typeof startCircleRecorder>> | null>(null);
+
+  // Голосовое в вайб-чек
+  const [voiceRecording, setVoiceRecording] = useState(false);
+  const [voiceElapsed, setVoiceElapsed] = useState(0);
+  const voiceRecRef = useRef<Awaited<ReturnType<typeof startVoiceRecorder>> | null>(null);
+
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
   const [filterId, setFilterId] = useState<FilterId>('soft_glow');
   const [maskId, setMaskId] = useState<MaskId>('none');
@@ -891,6 +905,10 @@ export function MoodTab({ me }: { me: string }) {
   }, [myVibe.caption, editingCaption]);
 
   const stopCamera = () => {
+    circleRecRef.current?.cancel();
+    circleRecRef.current = null;
+    setCircleRecording(false);
+    setCircleElapsed(0);
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
@@ -1009,13 +1027,21 @@ export function MoodTab({ me }: { me: string }) {
     };
   }, [camOpen, facingMode]);
 
-  useEffect(() => () => stopCamera(), []);
+  useEffect(() => {
+    return () => {
+      stopCamera();
+      voiceRecRef.current?.cancel();
+    };
+  }, []);
 
   const saveVibe = async (patch: Partial<VibeEntry>, notify = false) => {
     const nextBattery = patch.battery ?? myVibe.battery;
     const nextMode = patch.mode ?? myVibe.mode;
-    const nextPhoto = patch.photoPath !== undefined ? patch.photoPath : myVibe.photoPath;
-    const nextCaption = patch.caption !== undefined ? patch.caption : myVibe.caption;
+    const nextPhoto = 'photoPath' in patch ? patch.photoPath : myVibe.photoPath;
+    const nextVideo = 'videoPath' in patch ? patch.videoPath : myVibe.videoPath;
+    const nextCaption = 'caption' in patch ? patch.caption : myVibe.caption;
+    const nextVoice = 'voicePath' in patch ? patch.voicePath : myVibe.voicePath;
+    const nextVoiceDur = 'voiceDur' in patch ? patch.voiceDur : myVibe.voiceDur;
 
     const next: LiveVibeMap = {
       ...vibeMap,
@@ -1023,7 +1049,10 @@ export function MoodTab({ me }: { me: string }) {
         battery: nextBattery,
         mode: nextMode,
         photoPath: nextPhoto,
+        videoPath: nextVideo,
         caption: nextCaption,
+        voicePath: nextVoice,
+        voiceDur: nextVoiceDur,
         updatedAt: new Date().toISOString(),
       },
     };
@@ -1051,10 +1080,15 @@ export function MoodTab({ me }: { me: string }) {
         cacheControl: '30',
       });
       if (up.error) throw up.error;
+      if (myVibe.videoPath) {
+        await sb.storage.from('album').remove([myVibe.videoPath]).catch(() => {});
+        urlCache.delete(myVibe.videoPath);
+      }
       urlCache.delete(path);
       const cleanCap = photoCaptionDraft.trim();
       await saveVibe({
         photoPath: path,
+        videoPath: undefined,
         battery: batteryDraft,
         caption: cleanCap || undefined,
       });
@@ -1071,10 +1105,147 @@ export function MoodTab({ me }: { me: string }) {
     setVibeUploading(false);
   };
 
+  const uploadCircleMedia = async (rec: RecordedMedia) => {
+    setVibeUploading(true);
+    try {
+      const safeUid = (me || 'user').replace(/[^a-zA-Z0-9_-]/g, '_');
+      const path = `vibe/circle_${safeUid}.${rec.ext}`;
+      const up = await sb.storage.from('album').upload(path, rec.blob, {
+        contentType: rec.mimeType,
+        upsert: true,
+        cacheControl: '30',
+      });
+      if (up.error) throw up.error;
+      if (myVibe.photoPath) {
+        await sb.storage.from('album').remove([myVibe.photoPath]).catch(() => {});
+        urlCache.delete(myVibe.photoPath);
+      }
+      urlCache.delete(path);
+      const cleanCap = photoCaptionDraft.trim();
+      await saveVibe({
+        videoPath: path,
+        photoPath: undefined,
+        battery: batteryDraft,
+        caption: cleanCap || undefined,
+      });
+      notifyPartner(
+        me,
+        cleanCap
+          ? `🎥 <b>Прилетел видео-кружочек</b> в вайб-чеке (${rec.duration} сек):\n«${esc(cleanCap)}»`
+          : `🎥 <b>Прилетел видео-кружочек</b> в вайб-чеке (${rec.duration} сек)!`
+      );
+      setCamOpen(false);
+    } catch (err: any) {
+      alert('Не удалось отправить кружочек: ' + (err?.message || 'ошибка'));
+    }
+    setVibeUploading(false);
+  };
+
+  const toggleCircleRecord = async () => {
+    if (vibeUploading) return;
+    if (circleRecording) {
+      const ctrl = circleRecRef.current;
+      circleRecRef.current = null;
+      setCircleRecording(false);
+      setCircleElapsed(0);
+      const res = await ctrl?.stop();
+      if (res) await uploadCircleMedia(res);
+      return;
+    }
+
+    const canvas = liveCanvasRef.current;
+    if (!canvas) return;
+    try {
+      setCircleElapsed(0);
+      const ctrl = await startCircleRecorder(
+        canvas,
+        8,
+        (sec) => setCircleElapsed(sec),
+        (autoRes) => {
+          circleRecRef.current = null;
+          setCircleRecording(false);
+          setCircleElapsed(0);
+          if (autoRes) void uploadCircleMedia(autoRes);
+        }
+      );
+      circleRecRef.current = ctrl;
+      setCircleRecording(true);
+    } catch (err: any) {
+      alert(err?.message || 'Не удалось начать запись кружочка');
+    }
+  };
+
+  const uploadVibeVoice = async (rec: RecordedMedia) => {
+    setVibeUploading(true);
+    try {
+      const safeUid = (me || 'user').replace(/[^a-zA-Z0-9_-]/g, '_');
+      const path = `vibe/voice_${safeUid}.${rec.ext}`;
+      const up = await sb.storage.from('album').upload(path, rec.blob, {
+        contentType: rec.mimeType,
+        upsert: true,
+        cacheControl: '30',
+      });
+      if (up.error) throw up.error;
+      urlCache.delete(path);
+      await saveVibe({
+        voicePath: path,
+        voiceDur: rec.duration,
+        battery: batteryDraft,
+      });
+      notifyPartner(me, `🎙️ <b>Новое голосовое в вайб-чеке</b> (${rec.duration} сек)`);
+    } catch (err: any) {
+      alert('Не удалось отправить голосовое: ' + (err?.message || 'ошибка'));
+    }
+    setVibeUploading(false);
+  };
+
+  const toggleVibeVoice = async () => {
+    if (vibeUploading) return;
+    if (voiceRecording) {
+      const ctrl = voiceRecRef.current;
+      voiceRecRef.current = null;
+      setVoiceRecording(false);
+      setVoiceElapsed(0);
+      const res = await ctrl?.stop();
+      if (res) await uploadVibeVoice(res);
+      return;
+    }
+
+    try {
+      setVoiceElapsed(0);
+      const ctrl = await startVoiceRecorder(
+        12,
+        (sec) => setVoiceElapsed(sec),
+        (autoRes) => {
+          voiceRecRef.current = null;
+          setVoiceRecording(false);
+          setVoiceElapsed(0);
+          if (autoRes) void uploadVibeVoice(autoRes);
+        }
+      );
+      voiceRecRef.current = ctrl;
+      setVoiceRecording(true);
+    } catch (err: any) {
+      alert(err?.message || 'Не удалось получить доступ к микрофону');
+    }
+  };
+
+  const removeVibeVoice = async () => {
+    if (!myVibe.voicePath || vibeUploading) return;
+    setVibeUploading(true);
+    try {
+      await sb.storage.from('album').remove([myVibe.voicePath]).catch(() => {});
+      urlCache.delete(myVibe.voicePath);
+      await saveVibe({ voicePath: undefined, voiceDur: undefined });
+    } finally {
+      setVibeUploading(false);
+    }
+  };
+
   const captureFromCamera = async () => {
     const vid = videoRef.current;
     if (!vid || !vid.videoWidth || !vid.videoHeight || vibeUploading) return;
-    const scaleRatio = 640 / 480;
+    const scaleRatio = 640 / 320;
     const scaledFace = latestFaceRef.current
       ? {
           leftEye: {
@@ -1143,12 +1314,13 @@ export function MoodTab({ me }: { me: string }) {
     await uploadVibeBlob(blob);
   };
 
-  const removeLivePhoto = async () => {
-    if (!myVibe.photoPath || vibeUploading) return;
+  const removeLiveMedia = async () => {
+    if ((!myVibe.photoPath && !myVibe.videoPath) || vibeUploading) return;
     setVibeUploading(true);
-    await sb.storage.from('album').remove([myVibe.photoPath]);
-    urlCache.delete(myVibe.photoPath);
-    await saveVibe({ photoPath: undefined, caption: undefined });
+    const toRemove = [myVibe.photoPath, myVibe.videoPath].filter((x): x is string => Boolean(x));
+    await sb.storage.from('album').remove(toRemove).catch(() => {});
+    toRemove.forEach((p) => urlCache.delete(p));
+    await saveVibe({ photoPath: undefined, videoPath: undefined, caption: undefined });
     setEditingCaption(false);
     setVibeUploading(false);
   };
@@ -1159,7 +1331,7 @@ export function MoodTab({ me }: { me: string }) {
     if (clean === (myVibe.caption || '')) return;
     await saveVibe({ caption: clean || undefined });
     if (clean) {
-      notifyPartner(me, `✍️ <b>Подпись к фото в вайб-чеке:</b>\n«${esc(clean)}»`);
+      notifyPartner(me, `✍️ <b>Подпись в вайб-чеке:</b>\n«${esc(clean)}»`);
     }
   };
 
@@ -1225,7 +1397,13 @@ export function MoodTab({ me }: { me: string }) {
   const latestPartner = moods.find((m) => m.author !== me);
 
   const partnerPhotoUrl = partnerVibe?.photoPath ? urlCache.get(partnerVibe.photoPath) : undefined;
+  const partnerVideoUrl = partnerVibe?.videoPath ? urlCache.get(partnerVibe.videoPath) : undefined;
+  const partnerVoiceUrl = partnerVibe?.voicePath ? urlCache.get(partnerVibe.voicePath) : undefined;
+
   const myPhotoUrl = myVibe.photoPath ? urlCache.get(myVibe.photoPath) : undefined;
+  const myVideoUrl = myVibe.videoPath ? urlCache.get(myVibe.videoPath) : undefined;
+  const myVoiceUrl = myVibe.voicePath ? urlCache.get(myVibe.voicePath) : undefined;
+  const hasMyVisual = Boolean(myVideoUrl || myPhotoUrl);
 
   const visibleModes = useMemo(
     () => (vibeGroup === 'all' ? VIBE_ITEMS : VIBE_ITEMS.filter((item) => item.group === vibeGroup)),
@@ -1257,69 +1435,112 @@ export function MoodTab({ me }: { me: string }) {
 
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           {/* Карточка партнёра */}
-          <div className="flex flex-col justify-between overflow-hidden rounded-2xl bg-ink/60 p-3.5 ring-1 ring-coral/30">
+          <div className="flex flex-col justify-between gap-2.5 overflow-hidden rounded-2xl bg-ink/60 p-3.5 ring-1 ring-coral/30">
             <div className="flex items-center justify-between gap-2 text-[11px] text-lilac/60">
               <span className="font-semibold text-coral">Партнёр ♥</span>
               <span className="truncate">{partnerVibe?.updatedAt ? agoLabel(partnerVibe.updatedAt) : 'ещё не отметил'}</span>
             </div>
             {partnerVibe ? (
-              <div className="mt-2.5 flex items-center gap-3">
-                {partnerPhotoUrl && (
-                  <div
-                    onClick={() =>
-                      setPreviewData({
-                        url: partnerPhotoUrl,
-                        caption: partnerVibe.caption,
-                        who: 'Партнёр ♥',
-                      })
-                    }
-                    className="relative h-20 w-20 shrink-0 cursor-zoom-in overflow-hidden rounded-2xl ring-1 ring-coral/40"
-                  >
-                    <img
-                      src={partnerPhotoUrl}
-                      alt="Живое фото партнёра"
-                      className="h-full w-full object-cover"
-                    />
-                    {partnerVibe.caption && (
-                      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/65 to-transparent px-1.5 pb-1 pt-2.5 text-center text-[10px] font-medium leading-tight text-white line-clamp-2">
-                        {partnerVibe.caption}
-                      </div>
-                    )}
-                  </div>
-                )}
-                <div className="grid min-w-0 flex-1 gap-2">
-                  <p className="line-clamp-2 text-sm font-semibold leading-snug text-lilac">
-                    {partnerVibe.mode}
-                  </p>
-                  {partnerVibe.caption && (
-                    <p className="truncate text-xs text-lilac/75">
-                      «{partnerVibe.caption}»
-                    </p>
-                  )}
-                  <div className="flex min-w-0 items-center gap-2">
-                    <div className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-white/10">
-                      <div
-                        className="h-full rounded-full bg-gradient-to-r from-coral to-gold transition-all"
-                        style={{ width: `${partnerVibe.battery}%` }}
+              <>
+                <div className="flex items-center gap-3">
+                  {partnerVideoUrl ? (
+                    <div
+                      onClick={() =>
+                        setPreviewData({
+                          url: partnerVideoUrl,
+                          kind: 'video',
+                          caption: partnerVibe.caption,
+                          who: 'Партнёр ♥',
+                        })
+                      }
+                      className="relative h-20 w-20 shrink-0 cursor-zoom-in overflow-hidden rounded-full ring-2 ring-coral/60 shadow-md"
+                    >
+                      <video
+                        src={partnerVideoUrl}
+                        autoPlay
+                        loop
+                        muted
+                        playsInline
+                        className="h-full w-full object-cover"
                       />
                     </div>
-                    <span className="w-8 shrink-0 text-right text-xs font-semibold tabular-nums text-gold">
-                      {partnerVibe.battery}%
-                    </span>
+                  ) : partnerPhotoUrl ? (
+                    <div
+                      onClick={() =>
+                        setPreviewData({
+                          url: partnerPhotoUrl,
+                          kind: 'image',
+                          caption: partnerVibe.caption,
+                          who: 'Партнёр ♥',
+                        })
+                      }
+                      className="relative h-20 w-20 shrink-0 cursor-zoom-in overflow-hidden rounded-2xl ring-1 ring-coral/40"
+                    >
+                      <img
+                        src={partnerPhotoUrl}
+                        alt="Живое фото партнёра"
+                        className="h-full w-full object-cover"
+                      />
+                      {partnerVibe.caption && (
+                        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/65 to-transparent px-1.5 pb-1 pt-2.5 text-center text-[10px] font-medium leading-tight text-white line-clamp-2">
+                          {partnerVibe.caption}
+                        </div>
+                      )}
+                    </div>
+                  ) : null}
+
+                  <div className="grid min-w-0 flex-1 gap-2">
+                    <p className="line-clamp-2 text-sm font-semibold leading-snug text-lilac">
+                      {partnerVibe.mode}
+                    </p>
+                    {partnerVibe.caption && (
+                      <p className="truncate text-xs text-lilac/75">
+                        «{partnerVibe.caption}»
+                      </p>
+                    )}
+                    <div className="flex min-w-0 items-center gap-2">
+                      <div className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-white/10">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-coral to-gold transition-all"
+                          style={{ width: `${partnerVibe.battery}%` }}
+                        />
+                      </div>
+                      <span className="w-8 shrink-0 text-right text-xs font-semibold tabular-nums text-gold">
+                        {partnerVibe.battery}%
+                      </span>
+                    </div>
                   </div>
                 </div>
-              </div>
+
+                {partnerVibe.voicePath && (
+                  <VoicePill url={partnerVoiceUrl} duration={partnerVibe.voiceDur} accent="coral" />
+                )}
+              </>
             ) : (
               <p className="my-auto py-4 text-xs text-lilac/45">Ждём статус от второй половинки…</p>
             )}
           </div>
 
           {/* Моя карточка */}
-          <div className="flex flex-col justify-between overflow-hidden rounded-2xl bg-ink/60 p-3.5 ring-1 ring-white/10">
+          <div className="flex flex-col justify-between gap-2.5 overflow-hidden rounded-2xl bg-ink/60 p-3.5 ring-1 ring-white/10">
             <div className="flex items-center justify-between gap-2 text-[11px] text-lilac/60">
               <span className="shrink-0 font-semibold text-lilac">Твой вайб</span>
               <div className="flex min-w-0 items-center gap-1.5">
-                <span className="truncate">{myVibe.updatedAt ? agoLabel(myVibe.updatedAt) : 'сейчас'}</span>
+                <button
+                  type="button"
+                  disabled={vibeUploading}
+                  onClick={toggleVibeVoice}
+                  title="Записать голосовое до 12 сек"
+                  className={`flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ring-1 transition disabled:opacity-45 ${
+                    voiceRecording
+                      ? 'animate-pulse bg-red-500 text-white ring-red-400'
+                      : 'bg-gold/15 text-gold ring-gold/40 hover:bg-gold/25'
+                  }`}
+                >
+                  {voiceRecording ? <Square size={10} className="fill-white" /> : <Mic size={11} />}
+                  <span>{voiceRecording ? formatSec(voiceElapsed) : 'ГС'}</span>
+                </button>
+
                 <button
                   type="button"
                   disabled={vibeUploading}
@@ -1327,59 +1548,86 @@ export function MoodTab({ me }: { me: string }) {
                   className="flex shrink-0 items-center gap-1 rounded-full bg-coral/20 px-2.5 py-0.5 text-[11px] font-semibold text-coral ring-1 ring-coral/40 transition hover:bg-coral/30 disabled:opacity-45"
                 >
                   <Camera size={12} />
-                  <span>{camOpen ? 'Закрыть' : myPhotoUrl ? 'Сфоткаться' : 'Камера'}</span>
+                  <span>{camOpen ? 'Закрыть' : hasMyVisual ? 'Переснять' : 'Камера'}</span>
                 </button>
               </div>
             </div>
 
-            <div className="mt-2.5 flex items-center gap-3">
-              {myPhotoUrl && (
-                <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-2xl ring-1 ring-white/20">
-                  <img
-                    src={myPhotoUrl}
-                    alt="Твоё живое фото"
-                    onClick={() =>
-                      setPreviewData({
-                        url: myPhotoUrl,
-                        caption: myVibe.caption,
-                        who: 'Твой снимок',
-                      })
-                    }
-                    className="h-full w-full cursor-zoom-in object-cover"
-                  />
+            <div className="flex items-center gap-3">
+              {hasMyVisual && (
+                <div
+                  className={`relative h-20 w-20 shrink-0 overflow-hidden ${
+                    myVideoUrl ? 'rounded-full ring-2 ring-gold/60' : 'rounded-2xl ring-1 ring-white/20'
+                  }`}
+                >
+                  {myVideoUrl ? (
+                    <video
+                      src={myVideoUrl}
+                      autoPlay
+                      loop
+                      muted
+                      playsInline
+                      onClick={() =>
+                        setPreviewData({
+                          url: myVideoUrl,
+                          kind: 'video',
+                          caption: myVibe.caption,
+                          who: 'Твой кружочек',
+                        })
+                      }
+                      className="h-full w-full cursor-zoom-in object-cover"
+                    />
+                  ) : (
+                    <img
+                      src={myPhotoUrl}
+                      alt="Твоё живое фото"
+                      onClick={() =>
+                        setPreviewData({
+                          url: myPhotoUrl!,
+                          kind: 'image',
+                          caption: myVibe.caption,
+                          who: 'Твой снимок',
+                        })
+                      }
+                      className="h-full w-full cursor-zoom-in object-cover"
+                    />
+                  )}
 
-                  {/* Крестик аккуратно внутри правого верхнего угла фото */}
+                  {/* Крестик внутри правого верхнего угла */}
                   <button
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      removeLivePhoto();
+                      removeLiveMedia();
                     }}
-                    title="Убрать фото"
-                    className="absolute right-1 top-1 z-10 grid h-5 w-5 place-items-center rounded-full bg-black/65 text-white/85 backdrop-blur-xs transition hover:bg-coral hover:text-ink"
+                    title="Убрать фото/кружок"
+                    className={`absolute z-10 grid h-5 w-5 place-items-center rounded-full bg-black/65 text-white/85 backdrop-blur-xs transition hover:bg-coral hover:text-ink ${
+                      myVideoUrl ? 'right-1.5 top-1.5' : 'right-1 top-1'
+                    }`}
                   >
                     <X size={11} />
                   </button>
 
-                  {/* Подпись прямо поверх нижней части фото (клик редактирует) */}
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setEditingCaption((v) => !v);
-                    }}
-                    title="Изменить подпись на фото"
-                    className="absolute inset-x-0 bottom-0 z-10 flex items-center justify-center gap-1 bg-gradient-to-t from-black/90 via-black/65 to-transparent px-1.5 pb-1 pt-2.5 text-center text-[10px] font-medium leading-tight text-white/95 transition hover:text-gold"
-                  >
-                    {myVibe.caption ? (
-                      <span className="line-clamp-2 break-words">{myVibe.caption}</span>
-                    ) : (
-                      <>
-                        <Pencil size={9} className="shrink-0 text-gold" />
-                        <span>подпись</span>
-                      </>
-                    )}
-                  </button>
+                  {!myVideoUrl && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setEditingCaption((v) => !v);
+                      }}
+                      title="Изменить подпись"
+                      className="absolute inset-x-0 bottom-0 z-10 flex items-center justify-center gap-1 bg-gradient-to-t from-black/90 via-black/65 to-transparent px-1.5 pb-1 pt-2.5 text-center text-[10px] font-medium leading-tight text-white/95 transition hover:text-gold"
+                    >
+                      {myVibe.caption ? (
+                        <span className="line-clamp-2 break-words">{myVibe.caption}</span>
+                      ) : (
+                        <>
+                          <Pencil size={9} className="shrink-0 text-gold" />
+                          <span>подпись</span>
+                        </>
+                      )}
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -1388,7 +1636,7 @@ export function MoodTab({ me }: { me: string }) {
                   {myVibe.mode}
                 </p>
 
-                {myPhotoUrl && editingCaption && (
+                {hasMyVisual && editingCaption && (
                   <div className="flex min-w-0 items-center gap-1.5">
                     <input
                       value={inlineCaptionDraft}
@@ -1403,7 +1651,7 @@ export function MoodTab({ me }: { me: string }) {
                           setEditingCaption(false);
                         }
                       }}
-                      placeholder="Подпись на фото…"
+                      placeholder="Подпись…"
                       className={inp + ' min-w-0 flex-1 !px-2.5 !py-1 text-xs'}
                     />
                     <button
@@ -1416,14 +1664,16 @@ export function MoodTab({ me }: { me: string }) {
                   </div>
                 )}
 
-                {myPhotoUrl && !editingCaption && myVibe.caption && (
+                {hasMyVisual && !editingCaption && (
                   <button
                     type="button"
                     onClick={() => setEditingCaption(true)}
                     className="flex min-w-0 items-center gap-1 text-left text-xs text-lilac/70 transition hover:text-lilac"
                   >
                     <Pencil size={10} className="shrink-0 text-gold" />
-                    <span className="truncate">«{myVibe.caption}»</span>
+                    <span className="truncate">
+                      {myVibe.caption ? `«${myVibe.caption}»` : 'добавить подпись'}
+                    </span>
                   </button>
                 )}
 
@@ -1446,17 +1696,55 @@ export function MoodTab({ me }: { me: string }) {
                 </div>
               </div>
             </div>
+
+            {myVibe.voicePath && (
+              <div className="flex items-center gap-1.5">
+                <div className="min-w-0 flex-1">
+                  <VoicePill url={myVoiceUrl} duration={myVibe.voiceDur} accent="gold" />
+                </div>
+                <button
+                  type="button"
+                  onClick={removeVibeVoice}
+                  title="Удалить голосовое"
+                  className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-white/5 text-lilac/55 hover:text-coral"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Живая камера с фильтрами, AR-масками и подписью поверх кадра */}
+        {/* Живая камера: режим фото или видео-кружочка */}
         {camOpen && (
           <div className="grid gap-3 rounded-2xl bg-ink/80 p-3.5 ring-1 ring-coral/40">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="flex items-center gap-1.5 text-xs font-semibold text-gold">
-                  <Sparkles size={14} /> Живое фото
-                </span>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1 rounded-full bg-white/5 p-1 ring-1 ring-white/10">
+                <button
+                  type="button"
+                  disabled={circleRecording}
+                  onClick={() => setCamMode('photo')}
+                  className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold transition ${
+                    camMode === 'photo' ? 'bg-coral text-ink' : 'text-lilac/70 hover:text-lilac'
+                  }`}
+                >
+                  <Camera size={12} />
+                  <span>Фото</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={circleRecording}
+                  onClick={() => setCamMode('circle')}
+                  className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold transition ${
+                    camMode === 'circle' ? 'bg-gold text-ink' : 'text-lilac/70 hover:text-lilac'
+                  }`}
+                >
+                  <Video size={12} />
+                  <span>Кружок 8с</span>
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1.5">
                 {maskId !== 'none' && (
                   <span
                     className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
@@ -1465,27 +1753,28 @@ export function MoodTab({ me }: { me: string }) {
                         : 'bg-white/5 text-lilac/55'
                     }`}
                   >
-                    {faceTracked ? 'AR-трекинг ✓' : 'Ищу лицо…'}
+                    {faceTracked ? 'AR ✓' : 'Ищу…'}
                   </span>
                 )}
-              </div>
-              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
+                  disabled={circleRecording}
                   onClick={() => setFacingMode((m) => (m === 'user' ? 'environment' : 'user'))}
                   className="flex items-center gap-1 rounded-full bg-white/5 px-2.5 py-1 text-[11px] text-lilac/80 ring-1 ring-white/15 hover:text-lilac"
                 >
                   <RefreshCw size={11} />
                   <span>{facingMode === 'user' ? 'Фронт' : 'Тыл'}</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => fallbackFileRef.current?.click()}
-                  className="flex items-center gap-1 rounded-full bg-white/5 px-2.5 py-1 text-[11px] text-lilac/80 ring-1 ring-white/15 hover:text-lilac"
-                >
-                  <Upload size={11} />
-                  <span>Файл</span>
-                </button>
+                {camMode === 'photo' && (
+                  <button
+                    type="button"
+                    onClick={() => fallbackFileRef.current?.click()}
+                    className="flex items-center gap-1 rounded-full bg-white/5 px-2.5 py-1 text-[11px] text-lilac/80 ring-1 ring-white/15 hover:text-lilac"
+                  >
+                    <Upload size={11} />
+                    <span>Файл</span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -1501,15 +1790,28 @@ export function MoodTab({ me }: { me: string }) {
                 </button>
               </div>
             ) : (
-              <div className="relative mx-auto aspect-square w-full max-w-[280px] overflow-hidden rounded-2xl bg-black ring-1 ring-white/15">
+              <div
+                className={`relative mx-auto aspect-square w-full max-w-[270px] overflow-hidden bg-black transition-all ${
+                  camMode === 'circle'
+                    ? circleRecording
+                      ? 'rounded-full ring-4 ring-red-500/80 shadow-[0_0_30px_rgba(239,68,68,0.45)]'
+                      : 'rounded-full ring-2 ring-gold/60'
+                    : 'rounded-2xl ring-1 ring-white/15'
+                }`}
+              >
                 <video ref={videoRef} playsInline muted className="hidden" />
                 <canvas
                   ref={liveCanvasRef}
-                  width={480}
-                  height={480}
+                  width={320}
+                  height={320}
                   className="h-full w-full object-cover"
                 />
-                {photoCaptionDraft.trim() && (
+                {circleRecording && (
+                  <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 rounded-full bg-black/70 px-3 py-1 text-xs font-bold tabular-nums text-red-400 backdrop-blur-sm">
+                    ● {formatSec(circleElapsed)} / 0:08
+                  </div>
+                )}
+                {photoCaptionDraft.trim() && camMode === 'photo' && (
                   <div className="pointer-events-none absolute inset-x-3 bottom-3 rounded-2xl bg-black/65 px-3 py-1.5 text-center text-xs font-medium text-white backdrop-blur-sm ring-1 ring-white/15">
                     {photoCaptionDraft.trim()}
                   </div>
@@ -1521,7 +1823,7 @@ export function MoodTab({ me }: { me: string }) {
               value={photoCaptionDraft}
               maxLength={60}
               onChange={(e) => setPhotoCaptionDraft(e.target.value)}
-              placeholder="Твоя подпись поверх фото (например: сонный после пар)…"
+              placeholder="Подпись (например: сонный после пар)…"
               className={inp + ' !py-2 text-xs'}
             />
 
@@ -1570,15 +1872,40 @@ export function MoodTab({ me }: { me: string }) {
             </div>
 
             {!camError && (
-              <button
-                type="button"
-                disabled={vibeUploading}
-                onClick={captureFromCamera}
-                className={btn + ' flex items-center justify-center gap-2 py-2 text-sm'}
-              >
-                <Camera size={16} />
-                <span>{vibeUploading ? 'Отправляю…' : 'Сфоткать и отправить'}</span>
-              </button>
+              camMode === 'photo' ? (
+                <button
+                  type="button"
+                  disabled={vibeUploading}
+                  onClick={captureFromCamera}
+                  className={btn + ' flex items-center justify-center gap-2 py-2 text-sm'}
+                >
+                  <Camera size={16} />
+                  <span>{vibeUploading ? 'Отправляю…' : 'Сфоткать и отправить'}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={vibeUploading}
+                  onClick={toggleCircleRecord}
+                  className={`flex items-center justify-center gap-2 rounded-full py-2.5 text-sm font-semibold transition active:scale-95 disabled:opacity-45 ${
+                    circleRecording
+                      ? 'bg-red-500 text-white shadow-lg shadow-red-500/30'
+                      : 'bg-gold text-ink shadow-md shadow-gold/20'
+                  }`}
+                >
+                  {circleRecording ? (
+                    <>
+                      <Square size={15} className="fill-white" />
+                      <span>Остановить и отправить ({formatSec(circleElapsed)})</span>
+                    </>
+                  ) : (
+                    <>
+                      <Video size={16} />
+                      <span>{vibeUploading ? 'Загружаю кружочек…' : 'Записать кружочек (до 8 сек)'}</span>
+                    </>
+                  )}
+                </button>
+              )
             )}
           </div>
         )}
@@ -1778,17 +2105,31 @@ export function MoodTab({ me }: { me: string }) {
         );
       })}
 
+      {/* Просмотр фото или видео-кружочка со звуком */}
       {previewData && (
         <div
           className="fixed inset-0 z-50 grid place-items-center bg-black/85 p-4 backdrop-blur-sm"
           onClick={() => setPreviewData(null)}
         >
           <div className="grid max-w-[90vw] justify-items-center gap-3" onClick={(e) => e.stopPropagation()}>
-            <img
-              src={previewData.url}
-              alt=""
-              className="max-h-[75vh] max-w-[90vw] rounded-3xl object-contain ring-1 ring-white/20"
-            />
+            {previewData.kind === 'video' ? (
+              <div className="h-72 w-72 overflow-hidden rounded-full ring-2 ring-coral/70 shadow-2xl sm:h-80 sm:w-80">
+                <video
+                  src={previewData.url}
+                  autoPlay
+                  loop
+                  controls
+                  playsInline
+                  className="h-full w-full object-cover"
+                />
+              </div>
+            ) : (
+              <img
+                src={previewData.url}
+                alt=""
+                className="max-h-[75vh] max-w-[90vw] rounded-3xl object-contain ring-1 ring-white/20"
+              />
+            )}
             {previewData.caption && (
               <div className="rounded-2xl bg-plum/95 px-4 py-2 text-center text-sm text-lilac ring-1 ring-coral/40">
                 <span className="mr-1.5 text-xs text-coral">{previewData.who}:</span>

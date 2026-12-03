@@ -103,6 +103,44 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
   const now = useNow();
   const [rainKey, setRainKey] = useState(0);
   const rm = useReducedMotion();
+
+  // Живой «Пульс / Тык»
+  const [incomingPulses, setIncomingPulses] = useState<number[]>([]);
+  const [sentPulseAnim, setSentPulseAnim] = useState(0);
+  const lastTapRef = useRef(0);
+
+  useEffect(() => {
+    return roomSocket.onPulse((payload) => {
+      if (payload.from === me) return;
+      try {
+        navigator.vibrate?.([80, 50, 120]);
+      } catch {}
+      const id = Date.now() + Math.random();
+      setIncomingPulses((prev) => [...prev.slice(-3), id]);
+      setTimeout(() => {
+        setIncomingPulses((prev) => prev.filter((x) => x !== id));
+      }, 2400);
+    });
+  }, [me]);
+
+  const triggerLivePulse = () => {
+    try {
+      navigator.vibrate?.([35]);
+    } catch {}
+    setSentPulseAnim((k) => k + 1);
+    roomSocket.sendPulse(me);
+  };
+
+  const handleHeroTap = () => {
+    const tNow = Date.now();
+    if (tNow - lastTapRef.current < 340) {
+      lastTapRef.current = 0;
+      triggerLivePulse();
+    } else {
+      lastTapRef.current = tNow;
+    }
+  };
+
   const [cfg, reload] = useLive('settings', async () => {
     const { data } = await sb.from('settings').select('*');
     return Object.fromEntries((data || []).map((r: any) => [r.key, r.value])) as Record<string, string>;
@@ -121,7 +159,6 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
     return true;
   };
 
-  // Realtime вайб партнёра
   const partnerVibe = useMemo(() => {
     try {
       const o = JSON.parse(cfg.vibe_check || '{}') as VibeMap;
@@ -132,7 +169,6 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
     }
   }, [cfg.vibe_check, me]);
 
-  // «Сейчас играет» (твоё или партнёра)
   const nowPlayingInfo = useMemo(() => {
     try {
       const o = JSON.parse(cfg.now_playing || '');
@@ -145,7 +181,6 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
     }
   }, [cfg.now_playing, me, pl.tracks]);
 
-  // Каракули: слева — от партнёра, справа — моя, снизу — общая
   const myDoodle = useMemo(() => parseDoodle(cfg[`doodle_user:${me}`]), [cfg, me]);
 
   const partnerDoodle = useMemo(() => {
@@ -166,7 +201,6 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
 
   const [zoomDoodle, setZoomDoodle] = useState<{ title: string; url: string; pixel: boolean } | null>(null);
 
-  // Оценки треков
   const ratings = useMemo<SongRatingsMap>(() => {
     try {
       const o = JSON.parse(cfg.song_ratings || '{}');
@@ -202,7 +236,6 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
     }
   };
 
-  // Песня дня
   const songOfDay = useMemo<SongOfDay | null>(() => {
     try {
       const o = JSON.parse(cfg.song_of_day || '');
@@ -224,7 +257,6 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
     roomSocket.broadcastSync('settings');
   };
 
-  // Хотелки и планы + рулетка
   const wishlist = useMemo<WishItem[]>(() => {
     try {
       const arr = JSON.parse(cfg.wishlist || '[]');
@@ -364,10 +396,49 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
 
   return (
     <div className="grid gap-5">
-      {/* Два отсчёта рядом: слева «мы вместе», справа «до встречи» */}
+      {/* Полноэкранная волна живого тыка от партнёра */}
+      <AnimatePresence>
+        {incomingPulses.map((pulseId) => (
+          <motion.div
+            key={pulseId}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.35 }}
+            className="pointer-events-none fixed inset-0 z-[80] grid place-items-center overflow-hidden"
+          >
+            <motion.div
+              initial={{ scale: 0.15, opacity: 0.85 }}
+              animate={{ scale: 2.6, opacity: 0 }}
+              transition={{ duration: 1.8, ease: 'easeOut' }}
+              className="absolute h-72 w-72 rounded-full border-4 border-coral/80 bg-radial from-coral/35 via-coral/10 to-transparent shadow-[0_0_80px_rgba(255,122,147,0.7)]"
+            />
+            <motion.div
+              initial={{ scale: 0.15, opacity: 0.7 }}
+              animate={{ scale: 2.2, opacity: 0 }}
+              transition={{ duration: 1.8, delay: 0.22, ease: 'easeOut' }}
+              className="absolute h-64 w-64 rounded-full border-2 border-gold/80"
+            />
+            <motion.div
+              initial={{ scale: 0.7, y: 12, opacity: 0 }}
+              animate={{ scale: 1, y: 0, opacity: 1 }}
+              exit={{ scale: 0.9, y: -10, opacity: 0 }}
+              transition={{ type: 'spring', stiffness: 360, damping: 24 }}
+              className="relative flex items-center gap-2 rounded-full bg-[#1A1128]/90 px-4 py-2 text-xs font-semibold text-lilac shadow-2xl ring-1 ring-coral/60 backdrop-blur-md"
+            >
+              <span className="text-base">💓</span>
+              <span>Вторая половинка тыкнула сердечко!</span>
+            </motion.div>
+          </motion.div>
+        ))}
+      </AnimatePresence>
+
+      {/* Два отсчёта рядом: слева «мы вместе» (двойной тап = живой тык), справа «до встречи» */}
       <div className="grid grid-cols-2 gap-3">
         <section
-          className="relative isolate flex flex-col justify-between overflow-hidden rounded-[1.75rem] p-3.5 text-center ring-1 ring-white/10 sm:rounded-[2rem] sm:p-6"
+          onPointerUp={handleHeroTap}
+          title="Двойной тап — отправить живой пульс ♥"
+          className="relative isolate flex cursor-pointer touch-manipulation select-none flex-col justify-between overflow-hidden rounded-[1.75rem] p-3.5 text-center ring-1 ring-white/10 transition active:scale-[0.985] sm:rounded-[2rem] sm:p-6"
           style={{ background: 'radial-gradient(120% 100% at 50% 0%, #5E2B62 0%, #2B1E40 68%)' }}
         >
           <video
@@ -379,19 +450,44 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
             onError={(e) => (e.currentTarget.style.display = 'none')}
             className="absolute inset-0 -z-10 h-full w-full object-cover opacity-30"
           />
+
+          {/* Локальная волна при отправке живого тыка */}
+          <AnimatePresence>
+            {sentPulseAnim > 0 && (
+              <motion.span
+                key={sentPulseAnim}
+                initial={{ scale: 0.2, opacity: 0.8 }}
+                animate={{ scale: 2.4, opacity: 0 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.85, ease: 'easeOut' }}
+                className="pointer-events-none absolute left-1/2 top-8 -z-10 h-24 w-24 -translate-x-1/2 rounded-full border-2 border-coral bg-coral/25"
+              />
+            )}
+          </AnimatePresence>
+
           <div>
             <motion.div
+              key={sentPulseAnim}
               className="mx-auto w-fit"
-              animate={rm ? undefined : { scale: [1, 1.18, 1] }}
-              transition={{ repeat: Infinity, duration: 1.6 }}
+              animate={
+                rm
+                  ? undefined
+                  : sentPulseAnim > 0
+                    ? { scale: [1, 1.55, 0.95, 1.25, 1] }
+                    : { scale: [1, 1.18, 1] }
+              }
+              transition={sentPulseAnim > 0 ? { duration: 0.55 } : { repeat: Infinity, duration: 1.6 }}
             >
               <Heart className="fill-coral text-coral" size={24} />
             </motion.div>
             <p className="mt-1.5 font-hand text-2xl leading-none text-lilac/85 sm:text-3xl">мы вместе</p>
+            <p className="mt-1 text-[10px] text-coral/75">
+              {sentPulseAnim > 0 ? '💓 пульс улетел!' : 'двойной тап — тык ♥'}
+            </p>
           </div>
 
           {t ? (
-            <div className="mt-2">
+            <div className="mt-1.5">
               <p className="tabular-nums text-5xl font-extrabold leading-none text-gold sm:text-6xl">{total}</p>
               <p className="mt-1 text-xs text-lilac/70">{plural(total, ['день', 'дня', 'дней'])}</p>
               <p className="mt-1.5 truncate text-[11px] text-lilac/80 sm:text-xs">
@@ -474,7 +570,7 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
         </section>
       )}
 
-      {/* Сейчас играет (у тебя или у партнёра) */}
+      {/* Сейчас играет */}
       {nowPlayingInfo && (
         <section className="flex items-center justify-between gap-3 rounded-3xl bg-plum/75 px-4 py-3 ring-1 ring-gold/40 backdrop-blur">
           <div className="flex min-w-0 items-center gap-3">
@@ -535,7 +631,7 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
         </section>
       )}
 
-      {/* Блок каракуль: слева от неё, справа от меня, снизу общая */}
+      {/* Блок каракуль */}
       <section className={card + ' grid gap-3.5'}>
         <div className="flex items-center justify-between">
           <p className="font-hand text-3xl text-coral">🎨 Наши каракули</p>
@@ -543,7 +639,6 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
         </div>
 
         <div className="grid grid-cols-2 gap-3">
-          {/* Слева — от второй половинки */}
           <div className="grid gap-1.5 rounded-2xl bg-ink/55 p-2.5 ring-1 ring-coral/25">
             <span className="truncate text-center text-[11px] font-semibold text-coral">
               От неё ♥
@@ -574,7 +669,6 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
             )}
           </div>
 
-          {/* Справа — от меня */}
           <div className="grid gap-1.5 rounded-2xl bg-ink/55 p-2.5 ring-1 ring-gold/25">
             <span className="truncate text-center text-[11px] font-semibold text-gold">
               От меня
@@ -606,7 +700,6 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
           </div>
         </div>
 
-        {/* Снизу — общая совместная каракуля */}
         <div className="grid gap-2 rounded-2xl bg-gradient-to-r from-coral/10 via-ink/70 to-gold/10 p-3 ring-1 ring-white/15">
           <div className="flex items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-xs font-semibold text-lilac">
@@ -653,7 +746,6 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
         </div>
       </section>
 
-      {/* Полноэкранный просмотр каракули */}
       {zoomDoodle && (
         <div
           className="fixed inset-0 z-50 grid place-items-center bg-black/80 p-4 backdrop-blur-sm"

@@ -7,10 +7,13 @@ const WATCHED_TABLES = ['settings', 'photos', 'moods', 'songs'] as const;
 type WatchedTable = (typeof WATCHED_TABLES)[number];
 
 type TableListener = () => void;
+export type PulsePayload = { from: string; at: number };
+type PulseListener = (payload: PulsePayload) => void;
 
 class CoupleRoomSocket {
   private channel: RealtimeChannel | null = null;
   private listeners = new Map<WatchedTable, Set<TableListener>>();
+  private pulseListeners = new Set<PulseListener>();
   private refCount = 0;
   private visibilityBound = false;
   private reconnecting = false;
@@ -38,6 +41,32 @@ class CoupleRoomSocket {
         this.teardown();
       }
     };
+  }
+
+  onPulse(cb: PulseListener): () => void {
+    this.pulseListeners.add(cb);
+    this.refCount++;
+    this.ensureConnected();
+    this.bindLifecycle();
+
+    return () => {
+      this.pulseListeners.delete(cb);
+      this.refCount = Math.max(0, this.refCount - 1);
+      if (this.refCount === 0) {
+        this.teardown();
+      }
+    };
+  }
+
+  sendPulse(from: string) {
+    if (!this.channel) this.ensureConnected();
+    this.channel
+      ?.send({
+        type: 'broadcast',
+        event: 'live_pulse',
+        payload: { from, at: Date.now() },
+      })
+      .catch(() => {});
   }
 
   private notifyTable(table: string) {
@@ -77,6 +106,16 @@ class CoupleRoomSocket {
       const targetTable = payload?.payload?.table as string | undefined;
       if (targetTable) this.notifyTable(targetTable);
       else this.notifyAll();
+    });
+
+    ch.on('broadcast', { event: 'live_pulse' }, (payload) => {
+      const data = payload?.payload as PulsePayload | undefined;
+      if (!data?.from) return;
+      this.pulseListeners.forEach((fn) => {
+        try {
+          fn({ from: data.from, at: data.at || Date.now() });
+        } catch {}
+      });
     });
 
     ch.subscribe((status) => {
