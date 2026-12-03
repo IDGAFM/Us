@@ -1,0 +1,18 @@
+{
+  "name": "Мы",
+  "short_name": "Мы",
+  "description": "Наше пространство",
+  "start_url": "/Us/",
+  "scope": "/Us/",
+  "display": "standalone",
+  "background_color": "#1A1128",
+  "theme_color": "#1A1128",
+  "icons": [
+    {
+      "src": "/Us/icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
