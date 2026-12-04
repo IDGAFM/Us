@@ -56,7 +56,7 @@ const BRUSHES: [number, string][] = [
   [5, '11×11'],
 ];
 
-const PAD_SIZES = [8, 10, 12, 16, 18] as const;
+const PAD_SIZES = [8, 10, 12, 16, 18, 24, 32, 48, 64] as const;
 type PadSize = (typeof PAD_SIZES)[number];
 
 const PIXEL_PALETTE = [
@@ -1465,7 +1465,7 @@ export function DrawTab({ me }: { me: string }) {
   const liveSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastLoadedDoodleKeyRef = useRef<string>('');
   const [brushColor, setBrushColor] = useState(BRUSH_COLORS[0]);
-  const [brushSize, setBrushSize] = useState(6);
+  const [brushSize, setBrushSize] = useState(4);
   const [freeEraser, setFreeEraser] = useState(false);
   const [freeCanUndo, setFreeCanUndo] = useState(false);
   const freeHistoryRef = useRef<ImageData[]>([]);
@@ -1536,12 +1536,12 @@ export function DrawTab({ me }: { me: string }) {
         const c = canvasRef.current;
         if (!c) return;
         canvas = document.createElement('canvas');
-        canvas.width = 400;
-        canvas.height = 400;
+        canvas.width = 600;
+        canvas.height = 600;
         const sctx = canvas.getContext('2d')!;
         sctx.imageSmoothingEnabled = true;
         sctx.imageSmoothingQuality = 'high';
-        sctx.drawImage(c, 0, 0, 400, 400);
+        sctx.drawImage(c, 0, 0, 600, 600);
       }
 
       if (silent) setLiveSyncing(true);
@@ -1772,12 +1772,13 @@ export function DrawTab({ me }: { me: string }) {
     if (freeHistoryRef.current.length > 15) freeHistoryRef.current.shift();
     setFreeCanUndo(true);
     const { x, y } = getPos(e);
+    const rect = e.currentTarget.getBoundingClientRect();
     ctx.beginPath();
     ctx.moveTo(x, y);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.strokeStyle = freeEraser ? '#1A1128' : brushColor;
-    ctx.lineWidth = brushSize * (e.currentTarget.width / 280);
+    ctx.lineWidth = brushSize * (e.currentTarget.width / (rect.width || e.currentTarget.width));
     ctx.lineTo(x + 0.1, y + 0.1);
     ctx.stroke();
   };
@@ -2591,7 +2592,7 @@ export function DrawTab({ me }: { me: string }) {
 
           <div className={doodleKind === 'pixel' ? 'grid min-w-0 gap-3' : 'hidden'}>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1 rounded-full bg-ink/65 p-0.5 text-[11px] ring-1 ring-white/15" title="Размер сетки">
+              <div className="flex flex-wrap items-center gap-1 rounded-2xl bg-ink/65 p-0.5 text-[11px] ring-1 ring-white/15" title="Размер сетки">
                 {PAD_SIZES.map((n) => (
                   <button
                     key={n}
@@ -2653,7 +2654,7 @@ export function DrawTab({ me }: { me: string }) {
                 onPointerUp={onPadUp}
                 onPointerCancel={onPadUp}
                 style={{ touchAction: 'none', imageRendering: 'pixelated' }}
-                className="mx-auto block aspect-square w-full max-w-[min(100%,48dvh)] cursor-crosshair select-none rounded-2xl bg-[#1A1128] ring-2 ring-white/15 sm:max-w-[400px]"
+                className="mx-auto block aspect-square w-full max-w-[min(100%,60dvh)] cursor-crosshair select-none rounded-2xl bg-[#1A1128] ring-2 ring-white/15 sm:max-w-[600px]"
               />
             </div>
 
@@ -2730,14 +2731,14 @@ export function DrawTab({ me }: { me: string }) {
             <div className="w-full min-w-0">
               <canvas
                 ref={canvasRef}
-                width={560}
-                height={560}
+                width={800}
+                height={800}
                 onPointerDown={onDown}
                 onPointerMove={onMove}
                 onPointerUp={onUp}
                 onPointerCancel={onUp}
                 style={{ touchAction: 'none' }}
-                className="mx-auto block aspect-square w-full max-w-[min(100%,48dvh)] cursor-crosshair rounded-3xl bg-[#1A1128] ring-2 ring-white/15 sm:max-w-[400px]"
+                className="mx-auto block aspect-square w-full max-w-[min(100%,60dvh)] cursor-crosshair rounded-3xl bg-[#1A1128] ring-2 ring-white/15 sm:max-w-[600px]"
               />
             </div>
 
