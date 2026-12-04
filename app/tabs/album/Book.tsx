@@ -11,10 +11,10 @@ export const coverBg = 'linear-gradient(135deg, #7A2748, #4A1530)';
 
 export type BookProps = {
   photos: Photo[]; count: number; N: number; g: number; setG: (n: number) => void; mobile: boolean; editing: boolean;
-  surface: (pg: number) => ReactNode; sign: [string, string]; onSign: (i: 0 | 1, v: string) => void;
+  surface: (pg: number) => ReactNode; sign: [string, string]; onSign: (i: 0 | 1, v: string) => void; onSecret?: () => void;
 };
 
-export function Book({ photos, count, N, g, setG, mobile, editing, surface, sign, onSign }: BookProps) {
+export function Book({ photos, count, N, g, setG, mobile, editing, surface, sign, onSign, onSecret }: BookProps) {
   const L = N / 2 + 2;
   const last = N + 2;
   const cur = Math.min(Math.ceil(g / 2), L - 1);
@@ -65,7 +65,7 @@ export function Book({ photos, count, N, g, setG, mobile, editing, surface, sign
           }}>
           <AnimatePresence mode="wait" initial={false}>
             <motion.div key={g} className="absolute inset-0" initial={{ opacity: 0, x: 28 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -28 }} transition={{ duration: 0.22 }}>
-              {g === 0 ? <CoverFront photos={photos} onOpen={() => go(1)} /> : g === last ? null : g === 1 ? <SignPage count={count} sign={sign} onSign={onSign} /> : surface(g - 2)}
+              {g === 0 ? <CoverFront photos={photos} onOpen={() => go(1)} /> : g === last ? null : g === 1 ? <SignPage count={count} sign={sign} onSign={onSign} onSecret={onSecret} /> : surface(g - 2)}
             </motion.div>
           </AnimatePresence>
         </div>
@@ -86,7 +86,7 @@ export function Book({ photos, count, N, g, setG, mobile, editing, surface, sign
             const isFrontVisible = !turned && i === cur;
             const isBackVisible = turned && i === cur - 1;
             const front = i === 0 ? <CoverFront photos={photos} onOpen={() => go(1)} /> : i === L - 1 ? <div className="h-full w-full" /> : surface(2 * k);
-            const back = i === 0 ? <SignPage count={count} sign={sign} onSign={onSign} /> : i === L - 1 ? null : surface(2 * k + 1);
+            const back = i === 0 ? <SignPage count={count} sign={sign} onSign={onSign} onSecret={onSecret} /> : i === L - 1 ? null : surface(2 * k + 1);
             return (
               <div
                 key={i}

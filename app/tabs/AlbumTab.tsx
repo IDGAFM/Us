@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState } from 'react';
-import { BookOpen, Check, LayoutGrid, Loader2, Move, Plus, RotateCcw } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { BookOpen, Check, LayoutGrid, Loader2, Lock, Move, Plus, RotateCcw } from 'lucide-react';
 import { esc, notifyPartner } from '../../lib/notify';
 import { sb } from '../../lib/supabase';
 import { Media } from '../components/Media';
@@ -10,6 +10,7 @@ import { prepare, urlCache } from '../shared/utils';
 import { Book } from './album/Book';
 import { PageSurface } from './album/PageSurface';
 import { Viewer } from './album/Viewer';
+import { deriveKey, makeCheck, newSalt, openFile, sealFile, verify } from './album/Vault';
 import { FRAME_STYLES, PAGE_AR, buildAlbumItems, clamp, defaultSlot, getPhotoStyle, rnd, type AddSlot, type FrameStyle, type LP, type Lay, type PerPage, type SurfaceEntry, useMobile } from './album/helpers';
 
 export const chip = 'flex items-center gap-1.5 rounded-full px-3.5 py-2 text-sm ring-1 ring-white/15 active:scale-95 disabled:opacity-35';
@@ -37,7 +38,7 @@ function parseReactions(raw?: string): PhotoReactions {
 }
 
 export function AlbumTab({ me }: { me: string }) {
-  const [photos, reload] = useLive<Photo[]>('photos', async () => {
+  const [allPhotos, reload] = useLive<Photo[]>('photos', async () => {
     const { data } = await sb.from('photos').select('*').order('created_at', { ascending: true });
     const rows = (data || []) as Photo[];
     const need = rows.filter((r) => !urlCache.has(r.path)).map((r) => r.path);
@@ -64,6 +65,151 @@ export function AlbumTab({ me }: { me: string }) {
   const [over, setOver] = useState<Record<string, Lay>>({});
   const overRef = useRef<Record<string, Lay>>({});
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  // ───── скрытый (зашифрованный) режим ─────
+  const [vault, setVault] = useState<'off' | 'on'>('off');
+  const [askPin, setAskPin] = useState(false);
+  const [pin, setPin] = useState('');
+  const [pinErr, setPinErr] = useState('');
+  const [key, setKey] = useState<CryptoKey | null>(null);
+  const [vurls, setVurls] = useState<Record<string, string>>({});
+  const vurlsRef = useRef<Record<string, string>>({});
+  const waiter = useRef<((k: CryptoKey | null) => void) | null>(null);
+
+  const photos = useMemo(
+    () => vault === 'on'
+      ? allPhotos.filter((p) => cfg['hid:' + p.id] === '1').map((p) => ({ ...p, url: vurls[p.id] }))
+      : allPhotos.filter((p) => cfg['hid:' + p.id] !== '1'),
+    [allPhotos, cfg, vault, vurls],
+  );
+  const notify = (t: string) => { if (vault !== 'on') notifyPartner(me, t); };
+
+  const wipe = () => {
+    Object.values(vurlsRef.current).forEach((u) => URL.revokeObjectURL(u));
+    vurlsRef.current = {};
+    setVurls({});
+  };
+
+  // выход из скрытого режима: чистим ключ и расшифрованные blob-ссылки
+  const lock = () => {
+    wipe();
+    setKey(null); setVault('off'); setEditing(false); setSel(null); setOpen(null); setG(0);
+  };
+
+  useEffect(() => {
+    const onHide = () => { if (document.hidden) lock(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') lock(); };
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('keydown', onKey);
+      Object.values(vurlsRef.current).forEach((u) => URL.revokeObjectURL(u));
+    };
+  }, []);
+
+  // расшифровка скрытых фото в память (blob: URL), на сервер ничего не уходит
+  useEffect(() => {
+    if (vault !== 'on' || !key) return;
+    let dead = false;
+    (async () => {
+      for (const p of allPhotos) {
+        if (cfg['hid:' + p.id] !== '1' || vurlsRef.current[p.id]) continue;
+        try {
+          const src = urlCache.get(p.path);
+          if (!src) continue;
+          const blob = await openFile(key, await (await fetch(src)).arrayBuffer());
+          if (dead) return;
+          vurlsRef.current[p.id] = URL.createObjectURL(blob);
+          setVurls({ ...vurlsRef.current });
+        } catch {}
+      }
+    })();
+    return () => { dead = true; };
+  }, [vault, key, allPhotos, cfg]);
+
+  const closePin = () => {
+    setAskPin(false); setPin(''); setPinErr('');
+    waiter.current?.(null); waiter.current = null;
+  };
+
+  const submitPin = async () => {
+    if (pin.length < 8) { setPinErr('Минимум 8 символов'); return; }
+    setPinErr('');
+    const salt = cfg.vault_salt || newSalt();
+    const k = await deriveKey(pin, salt);
+    if (!cfg.vault_check) {
+      const { error } = await sb.from('settings').upsert([
+        { key: 'vault_salt', value: salt },
+        { key: 'vault_check', value: await makeCheck(k) },
+      ]);
+      if (error) { setPinErr(error.message); return; }
+      await reloadCfg();
+      roomSocket.broadcastSync('settings');
+    } else if (!(await verify(k, cfg.vault_check))) {
+      setPinErr('Не тот пароль'); setPin('');
+      return;
+    }
+    setKey(k); setAskPin(false); setPin('');
+    if (waiter.current) { waiter.current(k); waiter.current = null; }
+    else { setVault('on'); setG(0); }
+  };
+
+  const askKey = () => key
+    ? Promise.resolve(key)
+    : new Promise<CryptoKey | null>((res) => { waiter.current = res; setAskPin(true); });
+
+  // обычное → скрытое: качаем, шифруем, заливаем под новым путём, старый файл удаляем
+  // скрытое → обычное: наоборот
+  const toggleHide = async (p: Photo) => {
+    const k = await askKey();
+    if (!k) return;
+    const toVault = vault !== 'on';
+    setBusy(toVault ? 'Шифрую…' : 'Расшифровываю…');
+    try {
+      const oldPath = p.path;
+      let body: Blob, newPath: string, ct: string;
+      if (toVault) {
+        const src = urlCache.get(oldPath) || p.url;
+        if (!src) throw new Error('нет ссылки на файл');
+        const plain = await (await fetch(src)).blob();
+        body = await sealFile(k, plain, plain.type || ((p as any).kind === 'video' ? 'video/mp4' : 'image/jpeg'));
+        newPath = `vault/${me}/${crypto.randomUUID()}.bin`;
+        ct = 'application/octet-stream';
+      } else {
+        const u = vurlsRef.current[p.id];
+        if (!u) throw new Error('ещё не расшифровано');
+        body = await (await fetch(u)).blob();
+        const ext = body.type.startsWith('video/') ? (body.type.split('/')[1] || 'mp4') : 'jpg';
+        newPath = `${me}/${crypto.randomUUID()}.${ext}`;
+        ct = body.type || 'image/jpeg';
+      }
+      const up = await sb.storage.from('album').upload(newPath, body, { contentType: ct });
+      if (up.error) throw up.error;
+      if (toVault) await sb.from('settings').upsert({ key: 'hid:' + p.id, value: '1' });
+      const { error } = await sb.from('photos').update({ path: newPath }).eq('id', p.id);
+      if (error) throw error;
+      if (!toVault) {
+        await sb.from('settings').delete().eq('key', 'hid:' + p.id);
+        if (vurlsRef.current[p.id]) {
+          URL.revokeObjectURL(vurlsRef.current[p.id]);
+          delete vurlsRef.current[p.id];
+          setVurls({ ...vurlsRef.current });
+        }
+      }
+      await sb.storage.from('album').remove([oldPath]);
+      urlCache.delete(oldPath);
+    } catch (e: any) {
+      alert('Не вышло: ' + (e?.message || e));
+    }
+    setBusy(''); setSel(null);
+    if (vault !== 'on') setKey(null);
+    await reload();
+    await reloadCfg();
+    roomSocket.broadcastSync('photos');
+    roomSocket.broadcastSync('settings');
+  };
+  // ───── конец скрытого режима ─────
 
   const per: PerPage = cfg.album_per === '6' ? 6 : cfg.album_per === '4' ? 4 : perLocal;
   const choosePer = async (n: PerPage) => {
@@ -197,9 +343,13 @@ export function AlbumTab({ me }: { me: string }) {
       const x = rnd(slot.x + (slot.w - w) / 2);
       const y = rnd(slot.y + (slot.h - h) / 2);
 
+      const hide = vault === 'on' && !!key;
       const ext = vid ? (f.name.split('.').pop() || 'mp4').toLowerCase() : 'jpg';
-      const path = `${me}/${crypto.randomUUID()}.${ext}`;
-      const up = await sb.storage.from('album').upload(path, blob, { contentType: vid ? f.type || 'video/mp4' : 'image/jpeg' });
+      const path = hide ? `vault/${me}/${crypto.randomUUID()}.bin` : `${me}/${crypto.randomUUID()}.${ext}`;
+      const body = hide ? await sealFile(key!, blob, vid ? f.type || 'video/mp4' : 'image/jpeg') : blob;
+      const up = await sb.storage.from('album').upload(path, body, {
+        contentType: hide ? 'application/octet-stream' : vid ? f.type || 'video/mp4' : 'image/jpeg',
+      });
       if (up.error) { alert('Не загрузилось: ' + up.error.message); continue; }
       const id = crypto.randomUUID();
       const lay: Lay = {
@@ -215,6 +365,7 @@ export function AlbumTab({ me }: { me: string }) {
       };
       nextIdx++;
       await sb.from('settings').upsert({ key: 'lay:' + id, value: JSON.stringify(lay) });
+      if (hide) await sb.from('settings').upsert({ key: 'hid:' + id, value: '1' });
       await sb.from('photos').insert({ id, path, kind: vid ? 'video' : 'image' });
     }
     setBusy('');
@@ -225,8 +376,7 @@ export function AlbumTab({ me }: { me: string }) {
 
     const addedCount = nextIdx - startIdx;
     if (addedCount > 0) {
-      notifyPartner(
-        me,
+      notify(
         addedCount === 1
           ? '📸 <b>В альбоме новое фото/видео!</b>'
           : `📸 <b>В альбом добавлено медиа: ${addedCount} шт.</b>`
@@ -243,9 +393,14 @@ export function AlbumTab({ me }: { me: string }) {
       .filter((x): x is string => Boolean(x));
     await sb.storage.from('album').remove([p.path, ...voicePaths]).catch(() => {});
     await sb.from('photos').delete().eq('id', p.id);
-    await sb.from('settings').delete().in('key', ['lay:' + p.id, 'react:' + p.id]);
+    await sb.from('settings').delete().in('key', ['lay:' + p.id, 'react:' + p.id, 'hid:' + p.id]);
     urlCache.delete(p.path);
     voicePaths.forEach((vp) => urlCache.delete(vp));
+    if (vurlsRef.current[p.id]) {
+      URL.revokeObjectURL(vurlsRef.current[p.id]);
+      delete vurlsRef.current[p.id];
+      setVurls({ ...vurlsRef.current });
+    }
     setOpen(null); setSel(null);
     await reload();
     await reloadCfg();
@@ -253,17 +408,19 @@ export function AlbumTab({ me }: { me: string }) {
     roomSocket.broadcastSync('settings');
   };
   const caption = async (p: Photo, v: string) => {
+    if (vault === 'on') return; // подписи лежат открытым текстом, в скрытом режиме отключены
     const cleanCap = v.trim();
     await sb.from('photos').update({ caption: cleanCap || null }).eq('id', p.id);
     await reload();
     roomSocket.broadcastSync('photos');
     if (cleanCap) {
-      notifyPartner(me, `✍️ <b>Подпись к фото:</b> «${esc(cleanCap)}»`);
+      notify(`✍️ <b>Подпись к фото:</b> «${esc(cleanCap)}»`);
     }
   };
   const jump = (n: number) => { setG(laid[n].pg + 2); setBook(true); };
 
   const setReaction = async (p: Photo, val: PhotoReaction | null) => {
+    if (vault === 'on') return; // реакции тоже открытым текстом
     const prevMine = reactionsMap[p.id]?.[me];
     const next = { ...(reactionsMap[p.id] || {}) };
     if (val) next[me] = val;
@@ -281,11 +438,11 @@ export function AlbumTab({ me }: { me: string }) {
 
     if (val) {
       if (val.voicePath && val.voicePath !== prevMine?.voicePath) {
-        notifyPartner(me, `🎙️ <b>Голосовая подпись к фото в альбоме</b> (${val.voiceDur || 1} сек)`);
+        notify(`🎙️ <b>Голосовая подпись к фото в альбоме</b> (${val.voiceDur || 1} сек)`);
       } else if (val.note && val.note !== prevMine?.note) {
-        notifyPartner(me, `${val.emoji} <b>Комментарий к фото:</b> «${esc(val.note)}»`);
+        notify(`${val.emoji} <b>Комментарий к фото:</b> «${esc(val.note)}»`);
       } else if (!val.voicePath && !val.note) {
-        notifyPartner(me, `${val.emoji} <b>Реакция на фото в альбоме</b>`);
+        notify(`${val.emoji} <b>Реакция на фото в альбоме</b>`);
       }
     }
   };
@@ -315,6 +472,13 @@ export function AlbumTab({ me }: { me: string }) {
 
   return (
     <div className="grid gap-5">
+      {vault === 'on' && (
+        <div className="flex items-center justify-between rounded-2xl bg-plum/80 px-4 py-2 ring-1 ring-gold/40">
+          <span className="flex items-center gap-2 text-sm text-gold"><Lock size={14} />Скрытый альбом</span>
+          <button onClick={lock} className="rounded-full bg-gold px-4 py-1.5 text-sm font-semibold text-ink active:scale-95">Выйти</button>
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center gap-2 text-sm">
         {([[true, BookOpen, 'Книга'], [false, LayoutGrid, 'Стол']] as const).map(([v, Ic, name]) => (
           <button key={name} onClick={() => { setBook(v); if (!v) stopEdit(); }} className={`flex items-center gap-2 rounded-full px-4 py-2 ring-1 ring-white/15 ${book === v ? 'bg-lilac text-ink' : ''}`}><Ic size={16} />{name}</button>
@@ -356,7 +520,7 @@ export function AlbumTab({ me }: { me: string }) {
       {busy && <p className="-mt-3 text-center text-xs text-lilac/60">{busy}</p>}
 
       {book
-        ? <Book photos={photos} count={photos.length} N={N} g={g} setG={setG} mobile={mobile} editing={editing} surface={surface} sign={[cfg.sign1 || '', cfg.sign2 || '']} onSign={saveSign} />
+        ? <Book photos={photos} count={photos.length} N={N} g={g} setG={setG} mobile={mobile} editing={editing} surface={surface} sign={[cfg.sign1 || '', cfg.sign2 || '']} onSign={saveSign} onSecret={() => (vault === 'off' ? setAskPin(true) : lock())} />
         : photos.length === 0
           ? <p className="py-10 text-center font-hand text-3xl text-lilac/60">Здесь пока пусто. Добавьте первое фото ✨</p>
           : <div className="columns-2 gap-4 sm:columns-3">
@@ -426,12 +590,15 @@ export function AlbumTab({ me }: { me: string }) {
             <label className="grid gap-1">Ширина<input type="range" min={12} max={100} step={0.5} value={selP.lay.w} onChange={(e) => patch(selP, { w: +e.target.value })} className="w-full accent-[#FF7A93]" /></label>
             <label className="grid gap-1">Высота<input type="range" min={10} max={100} step={0.5} value={selP.lay.h} onChange={(e) => patch(selP, { h: +e.target.value })} className="w-full accent-[#FF7A93]" /></label>
             <label className="grid gap-1">Поворот<input type="range" min={-180} max={180} step={1} value={selP.lay.r} onChange={(e) => patch(selP, { r: +e.target.value })} className="w-full accent-[#FFD58A]" /></label>
-            <input key={selP.id} defaultValue={selP.caption || ''} placeholder="подпись…" onBlur={(e) => e.target.value !== (selP.caption || '') && caption(selP, e.target.value)} className={inp + ' text-center font-hand text-xl'} />
+            {vault !== 'on' && (
+              <input key={selP.id} defaultValue={selP.caption || ''} placeholder="подпись…" onBlur={(e) => e.target.value !== (selP.caption || '') && caption(selP, e.target.value)} className={inp + ' text-center font-hand text-xl'} />
+            )}
             <div className="flex flex-wrap gap-2">
               <button className={chip} onClick={() => toFront(selP)}>⬆ Наверх</button>
               <button className={chip} disabled={selP.pg === 0} onClick={() => moveToPage(selP, -1)}>← Страница</button>
               <button className={chip} disabled={selP.pg >= N - 1 || selP.idx === laid.length - 1} onClick={() => moveToPage(selP, 1)}>Страница →</button>
               <button className={chip} onClick={() => resetPageGrid(selP.pg)}><RotateCcw size={14} />Сетка</button>
+              <button className={chip} disabled={!!busy} onClick={() => toggleHide(selP)}>{vault === 'on' ? '🔓 В обычный' : '🔒 В скрытое'}</button>
               <button className={chip + ' ml-auto text-coral'} onClick={() => remove(selP)}>🗑 Удалить</button>
             </div>
           </>}
@@ -449,6 +616,25 @@ export function AlbumTab({ me }: { me: string }) {
           onDel={remove}
           onCap={caption}
         />
+      )}
+
+      {askPin && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/70" onClick={closePin}>
+          <div className={card + ' grid w-72 gap-3 text-center'} onClick={(e) => e.stopPropagation()}>
+            <p className="text-sm text-lilac/80">{cfg.vault_check ? 'Введи пароль' : 'Придумай пароль (от 8 символов)'}</p>
+            <input
+              autoFocus
+              type="password"
+              maxLength={64}
+              value={pin}
+              onChange={(e) => setPin(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && submitPin()}
+              className={inp + ' text-center'}
+            />
+            {pinErr && <p className="text-xs text-coral">{pinErr}</p>}
+            <button className={chip + ' justify-center bg-coral text-ink'} onClick={submitPin}>Ок</button>
+          </div>
+        </div>
       )}
     </div>
   );
