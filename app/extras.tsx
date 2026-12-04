@@ -94,11 +94,21 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState({ cur: 0, dur: 0 });
+  // Очередь воспроизведения (список id). null — играем по общему списку.
+  const [queueIds, setQueueIds] = useState<string[] | null>(null);
 
   const tracks = useMemo<UnifiedTrack[]>(
     () => [...BUILT_IN, ...extraTracks.map(classifyTrack)],
     [extraTracks]
   );
+
+  // Список, по которому ходят next/prev/автопереход: очередь (если есть) или все треки
+  const list = useMemo<UnifiedTrack[]>(() => {
+    if (!queueIds) return tracks;
+    const byId = new Map(tracks.map((t) => [t.id, t]));
+    const q = queueIds.map((id) => byId.get(id)).filter((t): t is UnifiedTrack => !!t);
+    return q.length ? q : tracks;
+  }, [queueIds, tracks]);
 
   const idx = useMemo(
     () => (activeId ? tracks.findIndex((t) => t.id === activeId) : -1),
@@ -137,11 +147,7 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
     return () => window.removeEventListener('message', onMsg);
   });
 
-  const loadByIndex = (i: number) => {
-    if (!tracks.length) return;
-    const n = ((i % tracks.length) + tracks.length) % tracks.length;
-    const target = tracks[n];
-
+  const loadTrack = (target: UnifiedTrack) => {
     if (target.kind === 'external') {
       if (target.src) window.open(target.src, '_blank', 'noopener,noreferrer');
       return;
@@ -161,13 +167,20 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
     }
   };
 
-  const step = (dir: 1 | -1) => {
+  const loadByIndex = (i: number) => {
     if (!tracks.length) return;
-    const start = idx >= 0 ? idx : 0;
-    for (let k = 1; k <= tracks.length; k++) {
-      const cand = (((start + dir * k) % tracks.length) + tracks.length) % tracks.length;
-      if (tracks[cand].kind !== 'external') {
-        loadByIndex(cand);
+    const n = ((i % tracks.length) + tracks.length) % tracks.length;
+    loadTrack(tracks[n]);
+  };
+
+  const step = (dir: 1 | -1) => {
+    if (!list.length) return;
+    const cur = activeId ? list.findIndex((t) => t.id === activeId) : -1;
+    const start = cur >= 0 ? cur : dir === 1 ? -1 : 0;
+    for (let k = 1; k <= list.length; k++) {
+      const cand = (((start + dir * k) % list.length) + list.length) % list.length;
+      if (list[cand].kind !== 'external') {
+        loadTrack(list[cand]);
         return;
       }
     }
@@ -206,7 +219,7 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
 
   const toggle = () => {
     if (!track) {
-      loadByIndex(0);
+      if (list[0]) loadTrack(list[0]);
       return;
     }
     if (track.kind === 'audio') {
@@ -227,11 +240,13 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
     }
   };
 
-  const playById = (id: string) => {
-    const found = tracks.findIndex((t) => t.id === id);
-    if (found < 0) return;
-    if (found === idx && tracks[found].kind !== 'external') toggle();
-    else loadByIndex(found);
+  // playById(id) — играть по общему списку; playById(id, queue) — играть внутри очереди (плейлиста)
+  const playById = (id: string, queue?: string[]) => {
+    const found = tracks.find((t) => t.id === id);
+    if (!found) return;
+    setQueueIds(queue && queue.length ? queue : null);
+    if (found.id === activeId && found.kind !== 'external') toggle();
+    else loadTrack(found);
   };
 
   const clear = () => {
@@ -239,6 +254,7 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
     setActiveId(null);
     setPlaying(false);
     setTime({ cur: 0, dur: 0 });
+    setQueueIds(null);
   };
 
   const audio = (
@@ -294,7 +310,12 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
     time,
     toggle,
     track,
-    play: (i: number) => (i === idx ? toggle() : loadByIndex(i)),
+    // Клик по плитке в общем списке — выходим из режима очереди
+    play: (i: number) => {
+      setQueueIds(null);
+      if (i === idx) toggle();
+      else loadByIndex(i);
+    },
     playById,
     next: () => step(1),
     prev: () => step(-1),
