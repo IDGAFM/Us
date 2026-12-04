@@ -17,6 +17,12 @@ type NowPlayingPayload = {
   updatedAt: string;
 };
 
+// Читаем свежее значение из БД прямо перед записью, чтобы не затереть данные партнёра
+const readSetting = async (key: string): Promise<string | undefined> => {
+  const { data } = await sb.from('settings').select('value').eq('key', key).maybeSingle();
+  return data?.value as string | undefined;
+};
+
 export function MusicTab({ me, pl, songs, reloadSongs }: {
   me: string;
   pl: ReturnType<typeof usePlayer>;
@@ -82,14 +88,24 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
   }, [pl.tracks, ratings, me]);
 
   const rateTrack = async (trackId: string, patch: { hearts?: number; tag?: string }) => {
-    const curTrack = ratings[trackId] || {};
-    const curMine = curTrack[me] || { hearts: 5 };
+    let fresh: SongRatingsMap = ratings;
+    try {
+      const raw = await readSetting('song_ratings');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') fresh = parsed;
+      }
+    } catch {
+      /* используем локальное значение */
+    }
+    const curTrack = fresh[trackId] || {};
+    const curMine = curTrack[me] || { hearts: 0 };
     const nextMine = {
       hearts: patch.hearts ?? curMine.hearts,
       tag: patch.tag !== undefined ? (curMine.tag === patch.tag ? undefined : patch.tag) : curMine.tag,
     };
     const next: SongRatingsMap = {
-      ...ratings,
+      ...fresh,
       [trackId]: { ...curTrack, [me]: nextMine },
     };
     const { error } = await sb.from('settings').upsert({ key: 'song_ratings', value: JSON.stringify(next) });
@@ -212,7 +228,12 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
     }
   }, [cfg.playlists]);
 
+  const trackIds = useMemo(() => new Set(pl.tracks.map((t) => t.id)), [pl.tracks]);
+  const validCount = (p: Playlist) => p.tracks.filter((id) => trackIds.has(id)).length;
+
   useEffect(() => {
+    let cancelled = false;
+
     const paths = playlists
       .map((p) => p.cover)
       .filter((c): c is string => !!c && c.startsWith('storage:'))
@@ -233,18 +254,26 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
 
     if (!need.length) {
       syncMap();
-      return;
+      return undefined;
     }
 
     sb.storage
       .from('album')
       .createSignedUrls(need, 86400)
       .then(({ data }) => {
+        if (cancelled) return;
         (data || []).forEach((x) => {
           if (x.path && x.signedUrl) urlCache.set(x.path, x.signedUrl);
         });
         syncMap();
+      })
+      .catch(() => {
+        if (!cancelled) syncMap();
       });
+
+    return () => {
+      cancelled = true;
+    };
   }, [playlists, plCover]);
 
   const resolveCover = (raw?: string) => {
@@ -266,14 +295,26 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
     });
   };
 
-  const savePlaylists = async (next: Playlist[]) => {
-    const { error } = await sb.from('settings').upsert({ key: 'playlists', value: JSON.stringify(next) });
+  // Принимает функцию-апдейтер: применяет её к свежему значению из БД
+  const savePlaylists = async (update: (cur: Playlist[]) => Playlist[]): Promise<boolean> => {
+    let cur = playlists;
+    try {
+      const raw = await readSetting('playlists');
+      if (raw) {
+        const a = JSON.parse(raw);
+        if (Array.isArray(a)) cur = a;
+      }
+    } catch {
+      /* используем локальное значение */
+    }
+    const { error } = await sb.from('settings').upsert({ key: 'playlists', value: JSON.stringify(update(cur)) });
     if (error) {
       showToast('Не сохранилось: ' + error.message);
-      return;
+      return false;
     }
     await reloadCfg();
     roomSocket.broadcastSync('settings');
+    return true;
   };
 
   const add = async () => {
@@ -318,11 +359,17 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
     }
     const cleanName = f.name.replace(/\.[^.]+$/, '');
     const trackLabel = title.trim() || cleanName;
-    await sb.from('songs').insert({
+    const ins = await sb.from('songs').insert({
       url: `storage:${path}`,
       title: trackLabel,
       note: note.trim() || null,
     });
+    if (ins.error) {
+      await sb.storage.from('album').remove([path]);
+      showToast('Не добавилось: ' + ins.error.message);
+      setUpBusy(false);
+      return;
+    }
     notifyPartner(me, `🎧 <b>Загружен новый аудиофайл:</b> ${esc(trackLabel)}`);
     setUrl('');
     setTitle('');
@@ -344,7 +391,9 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
       if (up.error) {
         showToast('Не загрузилась обложка: ' + up.error.message);
       } else {
-        if (plCover.startsWith('storage:')) {
+        // Удаляем прошлую обложку только если она не привязана к сохранённому плейлисту
+        const savedElsewhere = playlists.some((x) => x.cover === plCover);
+        if (plCover.startsWith('storage:') && !savedElsewhere) {
           sb.storage.from('album').remove([plCover.slice(8)]).catch(() => {});
         }
         const { data: signed } = await sb.storage.from('album').createSignedUrl(path, 86400);
@@ -363,12 +412,26 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
     const s = songs.find((x) => x.id === dbId);
     if (!s) return;
     if (pl.track?.id === trackId) pl.clear();
-    if (s.url.startsWith('storage:')) {
-      await sb.storage.from('album').remove([s.url.slice(8)]);
+
+    const { error } = await sb.from('songs').delete().eq('id', dbId);
+    if (error) {
+      showToast('Не удалилось: ' + error.message);
+      return;
     }
-    await sb.from('songs').delete().eq('id', dbId);
+    if (s.url.startsWith('storage:')) {
+      sb.storage.from('album').remove([s.url.slice(8)]).catch(() => {});
+    }
+
+    if (playlists.some((p) => p.tracks.includes(trackId))) {
+      await savePlaylists((cur) => cur.map((p) => ({ ...p, tracks: p.tracks.filter((x) => x !== trackId) })));
+    }
+    if (songOfDay?.trackId === trackId) await sb.from('settings').delete().eq('key', 'song_of_day');
+    if (nowPlaying?.trackId === trackId) await sb.from('settings').delete().eq('key', 'now_playing');
+
     reloadSongs();
+    reloadCfg();
     roomSocket.broadcastSync('songs');
+    roomSocket.broadcastSync('settings');
   };
 
   const startNewPlaylist = () => {
@@ -396,31 +459,39 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
   const commitPlaylist = async () => {
     if (!editingPl) return;
     const name = plName.trim() || 'Наш плейлист';
+    const tracks = plTracks.filter((id) => trackIds.has(id));
     const nextItem: Playlist = {
       id: editingPl.id,
       name,
-      tracks: plTracks,
+      tracks,
       cover: plCover.trim() || undefined,
     };
-    const exists = playlists.some((x) => x.id === editingPl.id);
-    const next = exists ? playlists.map((x) => (x.id === editingPl.id ? nextItem : x)) : [nextItem, ...playlists];
-    await savePlaylists(next);
-    notifyPartner(me, `🎶 <b>Плейлист «${esc(name)}»</b> обновлён (${plTracks.length} треков)`);
+    const ok = await savePlaylists((cur) =>
+      cur.some((x) => x.id === nextItem.id) ? cur.map((x) => (x.id === nextItem.id ? nextItem : x)) : [nextItem, ...cur]
+    );
+    if (!ok) return;
+
+    const oldCover = playlists.find((x) => x.id === editingPl.id)?.cover;
+    if (oldCover?.startsWith('storage:') && oldCover !== nextItem.cover) {
+      sb.storage.from('album').remove([oldCover.slice(8)]).catch(() => {});
+    }
+    notifyPartner(me, `🎶 <b>Плейлист «${esc(name)}»</b> обновлён (${tracks.length} треков)`);
     setOpenPlId(nextItem.id);
     setEditingPl(null);
   };
 
   const deletePlaylist = async (p: Playlist) => {
+    const ok = await savePlaylists((cur) => cur.filter((x) => x.id !== p.id));
+    if (!ok) return;
     if (p.cover?.startsWith('storage:')) {
       sb.storage.from('album').remove([p.cover.slice(8)]).catch(() => {});
     }
-    await savePlaylists(playlists.filter((x) => x.id !== p.id));
     if (openPlId === p.id) setOpenPlId(null);
     setConfirmDelPl(null);
   };
 
   const playPlaylist = (p: Playlist) => {
-    const firstValid = p.tracks.find((uid) => pl.tracks.some((t) => t.id === uid));
+    const firstValid = p.tracks.find((uid) => trackIds.has(uid));
     if (!firstValid) {
       showToast('В плейлисте пока нет доступных треков');
       return;
@@ -547,7 +618,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
             <div className="grid gap-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-medium text-lilac/75">
-                  Треки в плейлисте: <strong className="text-gold">{plTracks.length}</strong>
+                  Треки в плейлисте: <strong className="text-gold">{plTracks.filter((id) => trackIds.has(id)).length}</strong>
                 </span>
                 {pl.tracks.length > 6 && (
                   <input
@@ -630,9 +701,9 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
                 <div className="min-w-0">
                   <h3 className="truncate font-hand text-4xl text-gold">{openedPlaylist.name}</h3>
                   <p className="text-xs text-lilac/60">
-                    {openedPlaylist.tracks.length} {plural(openedPlaylist.tracks.length, ['трек', 'трека', 'треков'])}
+                    {validCount(openedPlaylist)} {plural(validCount(openedPlaylist), ['трек', 'трека', 'треков'])}
                   </p>
-                  {openedPlaylist.tracks.length > 0 && (
+                  {validCount(openedPlaylist) > 0 && (
                     <motion.button
                       type="button"
                       whileTap={{ scale: 0.94 }}
@@ -696,7 +767,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
               </div>
             </div>
 
-            {openedPlaylist.tracks.length === 0 ? (
+            {validCount(openedPlaylist) === 0 ? (
               <p className="py-4 text-center text-sm text-lilac/60">
                 Плейлист пуст — нажми на карандаш, чтобы выбрать треки.
               </p>
@@ -781,6 +852,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
             .filter(Boolean)
             .slice(0, 4) as string[];
           const isSelected = openPlId === p.id;
+          const count = validCount(p);
           return (
             <motion.div
               key={p.id}
@@ -822,7 +894,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
                   </div>
                 )}
 
-                {p.tracks.length > 0 && (
+                {count > 0 && (
                   <button
                     type="button"
                     aria-label={`Включить ${p.name}`}
@@ -831,7 +903,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
                       setOpenPlId(p.id);
                       playPlaylist(p);
                     }}
-                    className="absolute bottom-2.5 right-2.5 grid h-10 w-10 translate-y-1 place-items-center rounded-full bg-coral text-ink opacity-0 shadow-lg transition duration-200 hover:scale-105 group-hover:translate-y-0 group-hover:opacity-100"
+                    className="absolute bottom-2.5 right-2.5 grid h-10 w-10 place-items-center rounded-full bg-coral text-ink shadow-lg transition duration-200 hover:scale-105 sm:translate-y-1 sm:opacity-0 sm:group-hover:translate-y-0 sm:group-hover:opacity-100"
                   >
                     <Play size={16} className="fill-ink" />
                   </button>
@@ -840,7 +912,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
 
               <p className="mt-2.5 truncate font-hand text-xl text-lilac">{p.name}</p>
               <p className="text-xs text-lilac/55">
-                {p.tracks.length} {plural(p.tracks.length, ['трек', 'трека', 'треков'])}
+                {count} {plural(count, ['трек', 'трека', 'треков'])}
               </p>
             </motion.div>
           );
