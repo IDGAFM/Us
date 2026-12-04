@@ -496,7 +496,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
       showToast('В плейлисте пока нет доступных треков');
       return;
     }
-    pl.playById(firstValid, p.tracks.filter((uid) => trackIds.has(uid)));
+    pl.playById(firstValid, p.tracks.filter((uid) => trackIds.has(uid)), p.name);
   };
 
   const openedPlaylist = playlists.find((x) => x.id === openPlId);
@@ -787,7 +787,13 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
                       animate={{ opacity: 1, x: 0 }}
                       transition={{ duration: 0.2, delay: Math.min(idx * 0.03, 0.24), ease: 'easeOut' }}
                       whileTap={{ scale: 0.99 }}
-                      onClick={() => pl.playById(uid, openedPlaylist.tracks.filter((x) => trackIds.has(x)))}
+                      onClick={() =>
+                        pl.playById(
+                          uid,
+                          openedPlaylist.tracks.filter((x) => trackIds.has(x)),
+                          openedPlaylist.name
+                        )
+                      }
                       className={`group flex items-center gap-3 rounded-2xl p-2.5 text-left transition ${
                         isCurrent ? 'bg-coral/20 ring-1 ring-coral/60' : 'bg-ink/45 hover:bg-ink/75'
                       }`}
@@ -1119,7 +1125,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
                     <button
                       key={track.id}
                       type="button"
-                      onClick={() => pl.playById(track.id, topTracks.map((x) => x.track.id))}
+                      onClick={() => pl.playById(track.id, topTracks.map((x) => x.track.id), 'Наш топ')}
                       className={`flex items-center gap-3 rounded-2xl p-3 text-left transition ${
                         isCurrent ? 'bg-coral/20 ring-1 ring-coral' : 'bg-ink/50 hover:bg-ink/80'
                       }`}

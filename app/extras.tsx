@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { Disc3, ExternalLink, Heart, Pause, Play, SkipBack, SkipForward, Trash2, X } from 'lucide-react';
+import { Disc3, ExternalLink, Heart, ListMusic, Pause, Play, SkipBack, SkipForward, Trash2, X } from 'lucide-react';
 import playlist from '../lib/playlist.json';
 import { SURPRISE } from '../lib/surprise';
 
@@ -94,8 +94,9 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState({ cur: 0, dur: 0 });
-  // Очередь воспроизведения (список id). null — играем по общему списку.
-  const [queueIds, setQueueIds] = useState<string[] | null>(null);
+  // Очередь воспроизведения (id треков + название плейлиста). null — играем по общему списку.
+  const [queue, setQueue] = useState<{ ids: string[]; name: string } | null>(null);
+  const queueIds = queue?.ids ?? null;
 
   const tracks = useMemo<UnifiedTrack[]>(
     () => [...BUILT_IN, ...extraTracks.map(classifyTrack)],
@@ -240,11 +241,12 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
     }
   };
 
-  // playById(id) — играть по общему списку; playById(id, queue) — играть внутри очереди (плейлиста)
-  const playById = (id: string, queue?: string[]) => {
+  // playById(id) — играть по общему списку;
+  // playById(id, queue, name) — играть внутри очереди (плейлиста) с отображаемым названием
+  const playById = (id: string, queueArg?: string[], name = '') => {
     const found = tracks.find((t) => t.id === id);
     if (!found) return;
-    setQueueIds(queue && queue.length ? queue : null);
+    setQueue(queueArg && queueArg.length ? { ids: queueArg, name } : null);
     if (found.id === activeId && found.kind !== 'external') toggle();
     else loadTrack(found);
   };
@@ -254,7 +256,7 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
     setActiveId(null);
     setPlaying(false);
     setTime({ cur: 0, dur: 0 });
-    setQueueIds(null);
+    setQueue(null);
   };
 
   const audio = (
@@ -312,11 +314,14 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
     track,
     // Клик по плитке в общем списке — выходим из режима очереди
     play: (i: number) => {
-      setQueueIds(null);
+      setQueue(null);
       if (i === idx) toggle();
       else loadByIndex(i);
     },
     playById,
+    // Активная очередь (плейлист): название и список треков, по которым ходят next/prev
+    queue: queue ? { name: queue.name, tracks: list } : null,
+    exitQueue: () => setQueue(null),
     next: () => step(1),
     prev: () => step(-1),
     seek: (v: number) => {
@@ -342,10 +347,27 @@ export function PlayerCard({
   const t = pl.track;
   const img = coverSrc(t?.cover);
   const isAudio = !t || t.kind === 'audio';
+  // Пока играет плейлист — показываем только его треки
+  const shown = pl.queue ? pl.queue.tracks : pl.tracks;
 
   return (
     <div className="grid gap-5">
       <div className="rounded-[2rem] bg-plum/70 p-6 text-center ring-1 ring-white/10">
+        {pl.queue && (
+          <div className="mb-4 inline-flex max-w-full items-center gap-2 rounded-full bg-gold/15 px-3 py-1 text-xs text-gold ring-1 ring-gold/40">
+            <ListMusic size={13} className="shrink-0" />
+            <span className="truncate">Из плейлиста: {pl.queue.name || 'очередь'}</span>
+            <button
+              type="button"
+              onClick={pl.exitQueue}
+              aria-label="Выйти из плейлиста"
+              className="shrink-0 p-0.5 hover:text-lilac"
+            >
+              <X size={13} />
+            </button>
+          </div>
+        )}
+
         <div
           className="mx-auto grid h-52 w-52 animate-[spin_14s_linear_infinite] place-items-center rounded-full shadow-2xl ring-8 ring-ink/80"
           style={{
@@ -407,13 +429,20 @@ export function PlayerCard({
       </div>
 
       <div className="grid grid-cols-3 gap-3 sm:grid-cols-4">
-        {pl.tracks.map((tr, i) => {
+        {shown.map((tr) => {
           const thumb = coverSrc(tr.cover);
-          const active = pl.idx === i;
+          const active = pl.track?.id === tr.id;
           const hInfo = heartsMap?.[tr.id];
           return (
             <div key={tr.id} className="group relative">
-              <button onClick={() => pl.play(i)} className="w-full text-left">
+              <button
+                onClick={() =>
+                  pl.queue
+                    ? pl.playById(tr.id, pl.queue.tracks.map((x) => x.id), pl.queue.name)
+                    : pl.playById(tr.id)
+                }
+                className="w-full text-left"
+              >
                 <div
                   className={`relative aspect-square w-full overflow-hidden rounded-2xl bg-gradient-to-br from-[#5E2B62] via-[#3A2252] to-[#1D122C] ${
                     active ? 'ring-2 ring-coral' : 'ring-1 ring-white/10'
