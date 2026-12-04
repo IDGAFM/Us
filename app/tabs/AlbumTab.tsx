@@ -10,7 +10,7 @@ import { prepare, urlCache } from '../shared/utils';
 import { Book } from './album/Book';
 import { PageSurface } from './album/PageSurface';
 import { Viewer } from './album/Viewer';
-import { deriveKey, makeCheck, newSalt, openFile, sealFile, verify } from './album/Vault';
+import { deriveKey, makeCheck, newSalt, openFile, sealFile, verify } from './album/vault';
 import { FRAME_STYLES, PAGE_AR, buildAlbumItems, clamp, defaultSlot, getPhotoStyle, rnd, type AddSlot, type FrameStyle, type LP, type Lay, type PerPage, type SurfaceEntry, useMobile } from './album/helpers';
 
 export const chip = 'flex items-center gap-1.5 rounded-full px-3.5 py-2 text-sm ring-1 ring-white/15 active:scale-95 disabled:opacity-35';

@@ -1,7 +1,16 @@
 const enc = new TextEncoder();
 const dec = new TextDecoder();
-const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u));
-const unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const b64 = (u: Uint8Array) => {
+  let s = '';
+  for (let i = 0; i < u.length; i++) s += String.fromCharCode(u[i]);
+  return btoa(s);
+};
+const unb64 = (s: string) => {
+  const r = atob(s);
+  const u = new Uint8Array(r.length);
+  for (let i = 0; i < r.length; i++) u[i] = r.charCodeAt(i);
+  return u;
+};
 
 export const newSalt = () => b64(crypto.getRandomValues(new Uint8Array(16)));
 
@@ -52,3 +61,4 @@ export async function verify(key: CryptoKey, check: string): Promise<boolean> {
     return false;
   }
 }
+
