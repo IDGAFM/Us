@@ -531,6 +531,7 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
         >
           <video
             src={asset('vid.mp4')}
+            preload="auto"
             autoPlay
             loop
             muted

@@ -1,10 +1,10 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { Disc3, ExternalLink, Heart, ListMusic, Pause, Play, SkipBack, SkipForward, Trash2, X } from 'lucide-react';
+import { Disc3, ExternalLink, Heart, ListMusic, Loader2, Pause, Play, SkipBack, SkipForward, Trash2, X } from 'lucide-react';
 import playlist from '../lib/playlist.json';
 import { SURPRISE } from '../lib/surprise';
-import { isStoredRef, resolveUrls, storedKey } from '../lib/mediaStorage';
+import { isStoredRef, resolveUrls, signUrl, storedKey } from '../lib/mediaStorage';
 import { urlCache } from './shared/utils';
 
 export const asset = (p: string) => `${process.env.NEXT_PUBLIC_BASE_PATH || ''}/assets/${p}`;
@@ -18,6 +18,8 @@ export type ExtraTrack = {
   note?: string | null;
   badge?: string;
   removable?: boolean;
+  /** исходная ссылка из БД (`b2:...` / `storage:...`) — нужна, чтобы заново подписать протухший URL */
+  raw?: string;
 };
 
 export type UnifiedTrack = {
@@ -28,6 +30,7 @@ export type UnifiedTrack = {
   note?: string | null;
   badge?: string;
   removable?: boolean;
+  raw?: string;
   kind: 'audio' | 'youtube' | 'spotify' | 'external';
   embedId?: string;
 };
@@ -103,6 +106,8 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
 
   const [activeId, setActiveId] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
+  const [buffering, setBuffering] = useState(false);
+  const retried = useRef<string | null>(null);
   const [time, setTime] = useState({ cur: 0, dur: 0 });
   // Очередь воспроизведения (id треков + название плейлиста). null — играем по общему списку.
   const [queue, setQueue] = useState<{ ids: string[]; name: string } | null>(null);
@@ -196,9 +201,13 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
       if (ytTimer.current) clearTimeout(ytTimer.current);
       const a = ref.current;
       if (!a) return;
+      retried.current = null;
+      setBuffering(true);
       a.src = target.src;
+      a.load();
       a.play().catch(() => {});
     } else {
+      setBuffering(false);
       stopAudio();
       setPlaying(true);
       if (target.kind === 'youtube') {
@@ -330,6 +339,7 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
     stopAudio();
     setActiveId(null);
     setPlaying(false);
+    setBuffering(false);
     setTime({ cur: 0, dur: 0 });
     setQueue(null);
   };
@@ -338,11 +348,31 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
     <>
       <audio
         ref={ref}
-        preload="none"
+        preload="auto"
         // события <audio> считаем только когда активен именно аудио-трек
+        onWaiting={() => kindRef.current === 'audio' && setBuffering(true)}
+        onCanPlay={() => setBuffering(false)}
+        onPlaying={() => setBuffering(false)}
         onPlay={() => kindRef.current === 'audio' && setPlaying(true)}
         onPause={() => kindRef.current === 'audio' && setPlaying(false)}
         onEnded={() => kindRef.current === 'audio' && stepRef.current(1)}
+        onError={async () => {
+          const t = trackRef.current;
+          if (kindRef.current !== 'audio' || !t) return;
+          // подписанная ссылка могла протухнуть — подписываем заново, один раз
+          if (t.raw && isStoredRef(t.raw) && retried.current !== t.id) {
+            retried.current = t.id;
+            const url = await signUrl(storedKey(t.raw)).catch(() => undefined);
+            if (url && ref.current && trackRef.current?.id === t.id) {
+              ref.current.src = url;
+              ref.current.load();
+              ref.current.play().catch(() => {});
+              return;
+            }
+          }
+          setBuffering(false);
+          setPlaying(false);
+        }}
         onTimeUpdate={(e) => {
           if (kindRef.current !== 'audio') return;
           setTime({ cur: e.currentTarget.currentTime, dur: e.currentTarget.duration || 0 });
@@ -398,6 +428,7 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
     tracks,
     idx,
     playing,
+    buffering,
     time,
     toggle,
     track,
@@ -509,7 +540,13 @@ export function PlayerCard({
             aria-label="Играть"
             className="grid h-16 w-16 place-items-center rounded-full bg-coral text-ink active:scale-95"
           >
-            {pl.playing ? <Pause size={28} /> : <Play size={28} className="ml-1" />}
+            {pl.buffering ? (
+              <Loader2 size={28} className="animate-spin" />
+            ) : pl.playing ? (
+              <Pause size={28} />
+            ) : (
+              <Play size={28} className="ml-1" />
+            )}
           </button>
           <button onClick={pl.next} aria-label="Следующая" className="p-2">
             <SkipForward />
@@ -619,7 +656,7 @@ export function MiniPlayer({ pl }: { pl: Player }) {
         <SkipBack size={18} />
       </button>
       <button onClick={pl.toggle} aria-label="Играть">
-        {pl.playing ? <Pause size={22} /> : <Play size={22} />}
+        {pl.buffering ? <Loader2 size={22} className="animate-spin" /> : pl.playing ? <Pause size={22} /> : <Play size={22} />}
       </button>
       <button onClick={pl.next} aria-label="Следующая">
         <SkipForward size={18} />
@@ -698,6 +735,7 @@ export function Surprise({ pl, onClose }: { pl: Player; onClose: () => void }) {
     <motion.div className="fixed inset-0 z-[60] overflow-hidden bg-ink" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
       <video
         src={asset('vid.mp4')}
+        preload="auto"
         autoPlay
         loop
         muted

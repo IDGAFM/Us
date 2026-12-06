@@ -40,6 +40,7 @@ export default function App() {
         id: `db:${song.id}`,
         title: song.title || song.url,
         src: song.resolvedUrl || song.url,
+        raw: song.url,
         note: song.note,
         badge: sourceBadge(song.url),
         removable: true,
