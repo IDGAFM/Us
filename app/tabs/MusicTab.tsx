@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Check, Disc3, Headphones, Heart, ListMusic, Loader2, Music, Pencil, Play, Plus, Sparkles, Trash2, Trophy, Upload, X } from 'lucide-react';
 import { esc, notifyPartner } from '../../lib/notify';
 import { sb } from '../../lib/supabase';
+import { fetchSettingsLight } from '../shared/settings';
 import { coverSrc, PlayerCard, type TrackHeartInfo, usePlayer } from '../extras';
 import { roomSocket, useLive } from '../shared/hooks';
 import { type Playlist, type Song, type SongRatingsMap } from '../shared/types';
@@ -37,10 +38,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
   songs: Song[];
   reloadSongs: () => void;
 }) {
-  const [cfg, reloadCfg] = useLive('settings', async () => {
-    const { data } = await sb.from('settings').select('*');
-    return Object.fromEntries((data || []).map((r: any) => [r.key, r.value])) as Record<string, string>;
-  }, {} as Record<string, string>);
+  const [cfg, reloadCfg] = useLive('settings', fetchSettingsLight, {} as Record<string, string>);
 
   const [sub, setSub] = useState<'all' | 'playlists' | 'top'>('all');
   const [adding, setAdding] = useState(false);

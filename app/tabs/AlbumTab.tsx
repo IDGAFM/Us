@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, BookOpen, Check, LayoutGrid, Loader2, Lock, Move, Plus, RotateCcw } from 'lucide-react';
 import { esc, notifyPartner } from '../../lib/notify';
 import { sb } from '../../lib/supabase';
+import { fetchSettingsLight } from '../shared/settings';
 import { Media } from '../components/Media';
 import { roomSocket, useLive } from '../shared/hooks';
 import { type Photo, type PhotoReaction, type PhotoReactions } from '../shared/types';
@@ -50,10 +51,7 @@ export function AlbumTab({ me }: { me: string }) {
     rows.forEach((r) => { r.url = urlCache.get(r.path); });
     return rows;
   }, []);
-  const [cfg, reloadCfg] = useLive('settings', async () => {
-    const { data } = await sb.from('settings').select('*');
-    return Object.fromEntries((data || []).map((r: any) => [r.key, r.value])) as Record<string, string>;
-  }, {} as Record<string, string>);
+  const [cfg, reloadCfg] = useLive('settings', fetchSettingsLight, {} as Record<string, string>);
   const mobile = useMobile();
   const [book, setBook] = useState(true);
   const [g, setG] = useState(0);

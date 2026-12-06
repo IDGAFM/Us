@@ -3,6 +3,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Check, Dices, Disc3, Headphones, Heart, Pause, Play, Plus, RotateCcw, Sparkles, Trash2, Users, X } from 'lucide-react';
 import { esc, notifyPartner } from '../../lib/notify';
 import { sb } from '../../lib/supabase';
+import { fetchSettingsLight } from '../shared/settings';
 import { asset, coverSrc, HeartsRain, usePlayer } from '../extras';
 import { DateField } from '../components/DateField';
 import { roomSocket, useLive, useNow } from '../shared/hooks';
@@ -265,10 +266,7 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
     }
   };
 
-  const [cfg, reload] = useLive('settings', async () => {
-    const { data } = await sb.from('settings').select('*');
-    return Object.fromEntries((data || []).map((r: any) => [r.key, r.value])) as Record<string, string>;
-  }, {} as Record<string, string>);
+  const [cfg, reload] = useLive('settings', fetchSettingsLight, {} as Record<string, string>);
 
   const save = async (key: string, value: string) => {
     if (!value) return false;

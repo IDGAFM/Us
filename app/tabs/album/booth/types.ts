@@ -1,8 +1,6 @@
 // Общие типы и константы фотобудки.
 // Лента хранится в таблице settings одной строкой: key = "booth:<id>", value = JSON (см. Strip).
 
-import { asset } from '../../../extras';
-
 export const W = 720; // логическая ширина ленты
 export const H = 1800; // логическая высота (одинаковая у всех стилей, чтобы стикеры не «ехали»)
 export const SHOTS = 4;
@@ -57,8 +55,8 @@ export const STICKER_PACK: { id: string; label: string }[] = [
 
 export const EMOJIS = ['♥', '💗', '💌', '✨', '⭐', '🎀', '🌸', '🎧', '🫶', '☁️', '🧸', '🔥', '🍓', '🌙'];
 
-// asset() — тот же помощник, что и для vid.mp4 на главной: сам добавляет base-путь (GitHub Pages)
-export const stickerUrl = (id: string) => asset(`stickers/${id}.png`);
+// Стикеры лежат в public/stickers (не в public/assets), поэтому asset() тут не подходит
+export const stickerUrl = (id: string) => `${process.env.NEXT_PUBLIC_BASE_PATH || ''}/stickers/${id}.png`;
 
 export const uid = () => crypto.randomUUID();
 export const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

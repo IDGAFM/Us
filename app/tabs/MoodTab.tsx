@@ -807,6 +807,10 @@ export function MoodTab({ me }: { me: string }) {
   const partnerVibeEntry = Object.entries(vibeMap).find(([uid]) => uid !== me);
   const partnerVibe: VibeEntry | null = partnerVibeEntry ? partnerVibeEntry[1] : null;
 
+  // Версия для сброса кэша картинок: берём только строки, а не новые объекты/массивы
+  const vibeVer = myVibe.updatedAt || partnerVibe?.updatedAt || '1';
+  const signedKeyRef = useRef('');
+
   useEffect(() => {
     const paths = [
       myVibe.photoPath,
@@ -818,14 +822,16 @@ export function MoodTab({ me }: { me: string }) {
     ].filter((p): p is string => Boolean(p));
 
     if (!paths.length) return;
+    // Уже подписали ровно эти файлы этой версии: повторно не надо (иначе новая ссылка = новая загрузка файла)
+    const key = paths.join('|') + '@' + vibeVer;
+    if (signedKeyRef.current === key) return;
+    signedKeyRef.current = key;
     let alive = true;
     (async () => {
       const { data } = await sb.storage.from('album').createSignedUrls(paths, 3600);
       (data || []).forEach((x) => {
         if (x.path && x.signedUrl) {
-          const ver = encodeURIComponent(
-            vibeMap[me]?.updatedAt || vibeMap[partnerVibeEntry?.[0] || '']?.updatedAt || '1'
-          );
+          const ver = encodeURIComponent(vibeVer);
           const sep = x.signedUrl.includes('?') ? '&' : '?';
           urlCache.set(x.path, `${x.signedUrl}${sep}v=${ver}`);
         }
@@ -844,9 +850,7 @@ export function MoodTab({ me }: { me: string }) {
     partnerVibe?.videoPath,
     partnerVibe?.voicePath,
     partnerVibe?.updatedAt,
-    me,
-    vibeMap,
-    partnerVibeEntry,
+    vibeVer,
   ]);
 
   const [batteryDraft, setBatteryDraft] = useState(myVibe.battery);

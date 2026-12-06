@@ -20,6 +20,7 @@ class CoupleRoomSocket {
   private refCount = 0;
   private visibilityBound = false;
   private reconnecting = false;
+  private hiddenAt = 0;
 
   subscribeTable(table: string, cb: TableListener): () => void {
     let set = this.listeners.get(table);
@@ -166,11 +167,16 @@ class CoupleRoomSocket {
   }
 
   private handleVisibility = () => {
-    if (document.visibilityState === 'visible' && this.refCount > 0) {
+    if (document.visibilityState === 'hidden') {
+      this.hiddenAt = Date.now();
+      return;
+    }
+    if (this.refCount > 0) {
       const state = this.channel?.state;
       if (!this.channel || state === 'closed' || state === 'errored') {
         void this.reconnect('all');
-      } else {
+      } else if (Date.now() - this.hiddenAt > 30_000) {
+        // коротко свернули и вернулись, канал жив: ничего не пропущено, лишний раз базу не дёргаем
         this.notifyAll();
       }
     }
@@ -230,11 +236,16 @@ export function useLive<T>(table: string, fetcher: () => Promise<T>, init: T) {
   useEffect(() => {
     aliveRef.current = true;
     void reload();
+    // Одно изменение приходит дважды (postgres_changes + broadcast), а при рисовании событий много:
+    // склеиваем всё, что пришло в пределах 400 мс, в один запрос.
+    let t: ReturnType<typeof setTimeout> | undefined;
     const unsub = roomSocket.subscribeTable(table, () => {
-      void reload();
+      clearTimeout(t);
+      t = setTimeout(() => void reload(), 400);
     });
     return () => {
       aliveRef.current = false;
+      clearTimeout(t);
       unsub();
     };
   }, [table, reload]);
