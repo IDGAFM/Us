@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { urlCache } from '../../../shared/utils';
+import { resolveUrls } from '../../../../lib/mediaStorage';
 import { SHOTS, stickerUrl, type Sticker } from './types';
 
 /* ───── фото из Storage → ImageBitmap (кэш на всё время сессии) ───── */
@@ -7,7 +9,7 @@ import { SHOTS, stickerUrl, type Sticker } from './types';
 export const bmCache = new Map<string, ImageBitmap>();
 const inflight = new Map<string, Promise<ImageBitmap | null>>();
 
-export function loadBitmap(sb: SupabaseClient, path: string): Promise<ImageBitmap | null> {
+export function loadBitmap(_sb: SupabaseClient, path: string): Promise<ImageBitmap | null> {
   if (!path) return Promise.resolve(null);
   const hit = bmCache.get(path);
   if (hit) return Promise.resolve(hit);
@@ -15,9 +17,10 @@ export function loadBitmap(sb: SupabaseClient, path: string): Promise<ImageBitma
   if (!p) {
     p = (async () => {
       try {
-        const { data } = await sb.storage.from('album').createSignedUrl(path, 3600);
-        if (!data?.signedUrl) return null;
-        const blob = await (await fetch(data.signedUrl)).blob();
+        await resolveUrls([path]);
+        const url = urlCache.get(path);
+        if (!url) return null;
+        const blob = await (await fetch(url)).blob();
         const bmp = await createImageBitmap(blob);
         bmCache.set(path, bmp);
         return bmp;

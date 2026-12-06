@@ -28,7 +28,7 @@ export async function prepareCover(f: File): Promise<Blob> {
   return out;
 }
 
-// HEIC → JPEG, потом ужимаем до 1600px
+// HEIC → JPEG, потом ужимаем до 1200px
 export async function prepare(f: File): Promise<Blob> {
   if (!f.size) throw new Error('empty');
   let bmp: ImageBitmap;
@@ -36,15 +36,16 @@ export async function prepare(f: File): Promise<Blob> {
     bmp = await createImageBitmap(f);
   } catch {
     const { heicTo } = await import('heic-to');
-    const jpg = await heicTo({ blob: f, type: 'image/jpeg', quality: 0.9 });
+    const jpg = await heicTo({ blob: f, type: 'image/jpeg', quality: 0.85 });
     bmp = await createImageBitmap(jpg);
   }
-  const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const k = Math.min(1, 1200 / Math.max(bmp.width, bmp.height));
   const c = document.createElement('canvas');
-  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.width = Math.round(bmp.width * k);
+  c.height = Math.round(bmp.height * k);
   c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height);
   bmp.close();
-  const out = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/jpeg', 0.84));
+  const out = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/jpeg', 0.76));
   if (!out) throw new Error('canvas');
   return out;
 }
@@ -58,6 +59,6 @@ export function sourceBadge(u: string) {
   if (/music\.apple/i.test(u)) return 'Apple Music';
   if (/soundcloud\.com/i.test(u)) return 'SoundCloud';
   if (/vk\.com|vk\.ru/i.test(u)) return 'VK';
-  if (u.startsWith('storage:') || /\.(mp3|m4a|aac|ogg|wav|flac|opus)(\?|$)/i.test(u)) return 'Аудио';
+  if (u.startsWith('storage:') || u.startsWith('b2:') || /\.(mp3|m4a|aac|ogg|wav|flac|opus)(\?|$)/i.test(u)) return 'Аудио';
   return 'Ссылка';
 }

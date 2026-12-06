@@ -4,6 +4,8 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Disc3, ExternalLink, Heart, ListMusic, Pause, Play, SkipBack, SkipForward, Trash2, X } from 'lucide-react';
 import playlist from '../lib/playlist.json';
 import { SURPRISE } from '../lib/surprise';
+import { isStoredRef, resolveUrls, storedKey } from '../lib/mediaStorage';
+import { urlCache } from './shared/utils';
 
 export const asset = (p: string) => `${process.env.NEXT_PUBLIC_BASE_PATH || ''}/assets/${p}`;
 export const coverSrc = (c?: string) => (!c ? '' : /^(https?:\/\/|blob:|data:)/i.test(c) ? c : asset(c));
@@ -49,6 +51,7 @@ const spotifyTrackId = (u: string) => u.match(/open\.spotify\.com\/(?:intl-[a-z]
 const isDirectAudio = (u: string) =>
   u.startsWith('blob:') ||
   u.includes('/storage/v1/object/') ||
+  /\.backblazeb2\.com\//i.test(u) ||
   /\.(mp3|m4a|aac|ogg|wav|flac|opus)(\?|$)/i.test(u);
 
 function classifyTrack(t: ExtraTrack): UnifiedTrack {
@@ -105,9 +108,31 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
   const [queue, setQueue] = useState<{ ids: string[]; name: string } | null>(null);
   const queueIds = queue?.ids ?? null;
 
+  // треки `b2:` и `storage:` подписываем сами: играют и новые (B2), и старые (Supabase)
+  const [urlsVer, bumpUrls] = useState(0);
+  useEffect(() => {
+    const keys = extraTracks.filter((t) => isStoredRef(t.src)).map((t) => storedKey(t.src)).filter((k) => !urlCache.has(k));
+    if (!keys.length) return;
+    let alive = true;
+    resolveUrls(keys)
+      .catch(() => {})
+      .then(() => {
+        if (alive) bumpUrls((n) => n + 1);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [extraTracks]);
+
   const tracks = useMemo<UnifiedTrack[]>(
-    () => [...BUILT_IN, ...extraTracks.map(classifyTrack)],
-    [extraTracks]
+    () => [
+      ...BUILT_IN,
+      ...extraTracks.map((t) =>
+        classifyTrack(isStoredRef(t.src) ? { ...t, src: urlCache.get(storedKey(t.src)) || t.src } : t)
+      ),
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [extraTracks, urlsVer]
   );
 
   // Список, по которому ходят next/prev/автопереход: очередь (если есть) или все треки

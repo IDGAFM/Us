@@ -7,6 +7,7 @@ import { formatSec, startVoiceRecorder, type RecordedMedia } from '../../shared/
 import { type Photo, type PhotoReaction, type PhotoReactions } from '../../shared/types';
 import { inp } from '../../shared/ui';
 import { urlCache } from '../../shared/utils';
+import { removeMedia, resolveUrls, uploadMedia } from '../../../lib/mediaStorage';
 
 const REACTIONS = ['❤️', '🥰', '🥺', '😂', '🔥', '🤍'] as const;
 
@@ -59,15 +60,10 @@ export function Viewer({
     );
     if (!paths.length) return;
     let alive = true;
-    sb.storage
-      .from('album')
-      .createSignedUrls(paths, 86400)
-      .then(({ data }) => {
-        if (!alive) return;
-        (data || []).forEach((x) => {
-          if (x.path && x.signedUrl) urlCache.set(x.path, x.signedUrl);
-        });
-        bumpUrls((n) => n + 1);
+    resolveUrls(paths)
+      .catch(() => {})
+      .then(() => {
+        if (alive) bumpUrls((n) => n + 1);
       });
     return () => {
       alive = false;
@@ -111,15 +107,8 @@ export function Viewer({
     setVoiceBusy(true);
     try {
       const safeUid = (me || 'user').replace(/[^a-zA-Z0-9_-]/g, '_');
-      const path = `${safeUid}/voice_${p.id}_${Date.now()}.${rec.ext}`;
-      const up = await sb.storage.from('album').upload(path, rec.blob, {
-        contentType: rec.mimeType,
-      });
-      if (up.error) throw up.error;
-      if (myReact?.voicePath) {
-        await sb.storage.from('album').remove([myReact.voicePath]).catch(() => {});
-        urlCache.delete(myReact.voicePath);
-      }
+      const path = await uploadMedia(`${safeUid}/voice_${p.id}_${Date.now()}.${rec.ext}`, rec.blob, rec.mimeType);
+      if (myReact?.voicePath) await removeMedia([myReact.voicePath]);
       const clean = (noteInputRef.current?.value ?? noteDraft).trim();
       onReact(p, {
         emoji: myReact?.emoji || '🎙️',
@@ -167,8 +156,7 @@ export function Viewer({
   const removeMyVoice = async () => {
     if (!onReact || !myReact?.voicePath || voiceBusy) return;
     setVoiceBusy(true);
-    await sb.storage.from('album').remove([myReact.voicePath]).catch(() => {});
-    urlCache.delete(myReact.voicePath);
+    await removeMedia([myReact.voicePath]);
     const clean = (noteInputRef.current?.value ?? noteDraft).trim();
     if (!clean && (!myReact.emoji || myReact.emoji === '🎙️')) {
       onReact(p, null);
@@ -345,8 +333,7 @@ export function Viewer({
                         type="button"
                         onClick={() => {
                           if (myReact.voicePath) {
-                            void sb.storage.from('album').remove([myReact.voicePath]).catch(() => {});
-                            urlCache.delete(myReact.voicePath);
+                            void removeMedia([myReact.voicePath]);
                           }
                           setNoteDraft('');
                           onReact(p, null);

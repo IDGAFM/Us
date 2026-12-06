@@ -5,6 +5,7 @@ import {
   Check,
   Mic,
   Pencil,
+  Play,
   Radio,
   RefreshCw,
   Sparkles,
@@ -22,6 +23,7 @@ import { formatSec, startCircleRecorder, startVoiceRecorder, type RecordedMedia 
 import { type Mood, type VibeEntry, type VibeMap } from '../shared/types';
 import { btn, card, inp } from '../shared/ui';
 import { urlCache } from '../shared/utils';
+import { removeMedia, resolveUrls, uploadMedia } from '../../lib/mediaStorage';
 
 type LiveVibeMap = Record<string, VibeEntry>;
 
@@ -828,14 +830,9 @@ export function MoodTab({ me }: { me: string }) {
     signedKeyRef.current = key;
     let alive = true;
     (async () => {
-      const { data } = await sb.storage.from('album').createSignedUrls(paths, 3600);
-      (data || []).forEach((x) => {
-        if (x.path && x.signedUrl) {
-          const ver = encodeURIComponent(vibeVer);
-          const sep = x.signedUrl.includes('?') ? '&' : '?';
-          urlCache.set(x.path, `${x.signedUrl}${sep}v=${ver}`);
-        }
-      });
+      // файлы вайба перезаписываются по одному пути, поэтому ссылки подписываем заново на каждую версию
+      paths.forEach((p) => urlCache.delete(p));
+      await resolveUrls(paths, vibeVer).catch(() => {});
       if (alive) bumpUrls((n) => n + 1);
     })();
     return () => {
@@ -1077,17 +1074,9 @@ export function MoodTab({ me }: { me: string }) {
     setVibeUploading(true);
     try {
       const safeUid = (me || 'user').replace(/[^a-zA-Z0-9_-]/g, '_');
-      const path = `vibe/${safeUid}.webp`;
-      const up = await sb.storage.from('album').upload(path, blob, {
-        contentType: 'image/webp',
-        upsert: true,
-        cacheControl: '30',
-      });
-      if (up.error) throw up.error;
-      if (myVibe.videoPath) {
-        await sb.storage.from('album').remove([myVibe.videoPath]).catch(() => {});
-        urlCache.delete(myVibe.videoPath);
-      }
+      const path = await uploadMedia(`vibe/${safeUid}.webp`, blob, 'image/webp');
+      if (myVibe.videoPath) await removeMedia([myVibe.videoPath]);
+      if (myVibe.photoPath && myVibe.photoPath !== path) void removeMedia([myVibe.photoPath]); // старая копия из Supabase
       urlCache.delete(path);
       const cleanCap = photoCaptionDraft.trim();
       await saveVibe({
@@ -1113,17 +1102,9 @@ export function MoodTab({ me }: { me: string }) {
     setVibeUploading(true);
     try {
       const safeUid = (me || 'user').replace(/[^a-zA-Z0-9_-]/g, '_');
-      const path = `vibe/circle_${safeUid}.${rec.ext}`;
-      const up = await sb.storage.from('album').upload(path, rec.blob, {
-        contentType: rec.mimeType,
-        upsert: true,
-        cacheControl: '30',
-      });
-      if (up.error) throw up.error;
-      if (myVibe.photoPath) {
-        await sb.storage.from('album').remove([myVibe.photoPath]).catch(() => {});
-        urlCache.delete(myVibe.photoPath);
-      }
+      const path = await uploadMedia(`vibe/circle_${safeUid}.${rec.ext}`, rec.blob, rec.mimeType);
+      if (myVibe.photoPath) await removeMedia([myVibe.photoPath]);
+      if (myVibe.videoPath && myVibe.videoPath !== path) void removeMedia([myVibe.videoPath]);
       urlCache.delete(path);
       const cleanCap = photoCaptionDraft.trim();
       await saveVibe({
@@ -1183,13 +1164,8 @@ export function MoodTab({ me }: { me: string }) {
     setVibeUploading(true);
     try {
       const safeUid = (me || 'user').replace(/[^a-zA-Z0-9_-]/g, '_');
-      const path = `vibe/voice_${safeUid}.${rec.ext}`;
-      const up = await sb.storage.from('album').upload(path, rec.blob, {
-        contentType: rec.mimeType,
-        upsert: true,
-        cacheControl: '30',
-      });
-      if (up.error) throw up.error;
+      const path = await uploadMedia(`vibe/voice_${safeUid}.${rec.ext}`, rec.blob, rec.mimeType);
+      if (myVibe.voicePath && myVibe.voicePath !== path) void removeMedia([myVibe.voicePath]);
       urlCache.delete(path);
       await saveVibe({
         voicePath: path,
@@ -1238,8 +1214,7 @@ export function MoodTab({ me }: { me: string }) {
     if (!myVibe.voicePath || vibeUploading) return;
     setVibeUploading(true);
     try {
-      await sb.storage.from('album').remove([myVibe.voicePath]).catch(() => {});
-      urlCache.delete(myVibe.voicePath);
+      await removeMedia([myVibe.voicePath]);
       await saveVibe({ voicePath: undefined, voiceDur: undefined });
     } finally {
       setVibeUploading(false);
@@ -1322,8 +1297,7 @@ export function MoodTab({ me }: { me: string }) {
     if ((!myVibe.photoPath && !myVibe.videoPath) || vibeUploading) return;
     setVibeUploading(true);
     const toRemove = [myVibe.photoPath, myVibe.videoPath].filter((x): x is string => Boolean(x));
-    await sb.storage.from('album').remove(toRemove).catch(() => {});
-    toRemove.forEach((p) => urlCache.delete(p));
+    await removeMedia(toRemove);
     await saveVibe({ photoPath: undefined, videoPath: undefined, caption: undefined });
     setEditingCaption(false);
     setVibeUploading(false);
@@ -1460,13 +1434,17 @@ export function MoodTab({ me }: { me: string }) {
                       className="relative h-20 w-20 shrink-0 cursor-zoom-in overflow-hidden rounded-full ring-2 ring-coral/60 shadow-md"
                     >
                       <video
-                        src={partnerVideoUrl}
-                        autoPlay
-                        loop
+                        src={`${partnerVideoUrl}#t=0.1`}
+                        preload="metadata"
                         muted
                         playsInline
                         className="h-full w-full object-cover"
                       />
+                      <span className="pointer-events-none absolute inset-0 grid place-items-center bg-black/20">
+                        <span className="grid h-7 w-7 place-items-center rounded-full bg-black/60 text-white ring-1 ring-white/25">
+                          <Play size={13} className="ml-0.5 fill-white" />
+                        </span>
+                      </span>
                     </div>
                   ) : partnerPhotoUrl ? (
                     <div
@@ -1566,9 +1544,8 @@ export function MoodTab({ me }: { me: string }) {
                 >
                   {myVideoUrl ? (
                     <video
-                      src={myVideoUrl}
-                      autoPlay
-                      loop
+                      src={`${myVideoUrl}#t=0.1`}
+                      preload="metadata"
                       muted
                       playsInline
                       onClick={() =>
@@ -1595,6 +1572,14 @@ export function MoodTab({ me }: { me: string }) {
                       }
                       className="h-full w-full cursor-zoom-in object-cover"
                     />
+                  )}
+
+                  {myVideoUrl && (
+                    <span className="pointer-events-none absolute inset-0 grid place-items-center bg-black/20">
+                      <span className="grid h-7 w-7 place-items-center rounded-full bg-black/60 text-white ring-1 ring-white/25">
+                        <Play size={13} className="ml-0.5 fill-white" />
+                      </span>
+                    </span>
                   )}
 
                   {/* Крестик внутри правого верхнего угла */}

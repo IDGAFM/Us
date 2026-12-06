@@ -9,6 +9,7 @@ import { roomSocket, useLive } from '../shared/hooks';
 import { type Playlist, type Song, type SongRatingsMap } from '../shared/types';
 import { btn, card, inp, plural } from '../shared/ui';
 import { prepareCover, urlCache } from '../shared/utils';
+import { isStoredRef, removeMedia, resolveUrls, storedKey, uploadMedia } from '../../lib/mediaStorage';
 
 const SONG_TAGS = ['🔥 В топ', '😭 До мурашек', '💃 На повтор', '🌙 Вайб', '💔 Скучаю'] as const;
 
@@ -240,40 +241,27 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
   useEffect(() => {
     let cancelled = false;
 
-    const paths = playlists
-      .map((p) => p.cover)
-      .filter((c): c is string => !!c && c.startsWith('storage:'))
-      .map((c) => c.slice(8));
-    if (plCover.startsWith('storage:')) paths.push(plCover.slice(8));
-
-    const unique = Array.from(new Set(paths));
-    const need = unique.filter((p) => !urlCache.has(p));
+    const refs = playlists.map((p) => p.cover).concat(plCover).filter((c): c is string => !!c && isStoredRef(c));
+    const unique = Array.from(new Set(refs));
 
     const syncMap = () => {
       const next: Record<string, string> = {};
-      unique.forEach((p) => {
-        const u = urlCache.get(p);
-        if (u) next[`storage:${p}`] = u;
+      unique.forEach((raw) => {
+        const u = urlCache.get(storedKey(raw));
+        if (u) next[raw] = u;
       });
       setCoverUrls(next);
     };
 
+    const need = unique.map(storedKey).filter((k) => !urlCache.has(k));
     if (!need.length) {
       syncMap();
       return undefined;
     }
 
-    sb.storage
-      .from('album')
-      .createSignedUrls(need, 86400)
-      .then(({ data }) => {
-        if (cancelled) return;
-        (data || []).forEach((x) => {
-          if (x.path && x.signedUrl) urlCache.set(x.path, x.signedUrl);
-        });
-        syncMap();
-      })
-      .catch(() => {
+    resolveUrls(need)
+      .catch(() => {})
+      .then(() => {
         if (!cancelled) syncMap();
       });
 
@@ -284,7 +272,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
 
   const resolveCover = (raw?: string) => {
     if (!raw) return undefined;
-    if (raw.startsWith('storage:')) return coverUrls[raw];
+    if (isStoredRef(raw)) return coverUrls[raw];
     return coverSrc(raw);
   };
 
@@ -356,22 +344,23 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
     }
     setUpBusy(true);
     const ext = (f.name.split('.').pop() || 'mp3').toLowerCase();
-    const path = `${me}/audio/${crypto.randomUUID()}.${ext}`;
-    const up = await sb.storage.from('album').upload(path, f, { contentType: f.type || 'audio/mpeg' });
-    if (up.error) {
-      showToast('Не загрузилось: ' + up.error.message);
+    let path: string;
+    try {
+      path = await uploadMedia(`${me}/audio/${crypto.randomUUID()}.${ext}`, f, f.type || 'audio/mpeg');
+    } catch (e: any) {
+      showToast('Не загрузилось: ' + (e?.message || e));
       setUpBusy(false);
       return;
     }
     const cleanName = f.name.replace(/\.[^.]+$/, '');
     const trackLabel = title.trim() || cleanName;
     const ins = await sb.from('songs').insert({
-      url: `storage:${path}`,
+      url: path,
       title: trackLabel,
       note: note.trim() || null,
     });
     if (ins.error) {
-      await sb.storage.from('album').remove([path]);
+      await removeMedia([path]);
       showToast('Не добавилось: ' + ins.error.message);
       setUpBusy(false);
       return;
@@ -392,19 +381,15 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
     setCoverBusy(true);
     try {
       const blob = await prepareCover(f);
-      const path = `${me}/covers/${crypto.randomUUID()}.jpg`;
-      const up = await sb.storage.from('album').upload(path, blob, { contentType: 'image/jpeg' });
-      if (up.error) {
-        showToast('Не загрузилась обложка: ' + up.error.message);
-      } else {
+      const stored = await uploadMedia(`${me}/covers/${crypto.randomUUID()}.jpg`, blob, 'image/jpeg');
+      {
         // Удаляем прошлую обложку только если она не привязана к сохранённому плейлисту
         const savedElsewhere = playlists.some((x) => x.cover === plCover);
-        if (plCover.startsWith('storage:') && !savedElsewhere) {
-          sb.storage.from('album').remove([plCover.slice(8)]).catch(() => {});
+        if (isStoredRef(plCover) && !savedElsewhere) {
+          void removeMedia([storedKey(plCover)]);
         }
-        const { data: signed } = await sb.storage.from('album').createSignedUrl(path, 86400);
-        if (signed?.signedUrl) urlCache.set(path, signed.signedUrl);
-        setPlCover(`storage:${path}`);
+        await resolveUrls([stored]).catch(() => {});
+        setPlCover(stored);
       }
     } catch {
       showToast('Не удалось обработать обложку');
@@ -424,9 +409,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
       showToast('Не удалилось: ' + error.message);
       return;
     }
-    if (s.url.startsWith('storage:')) {
-      sb.storage.from('album').remove([s.url.slice(8)]).catch(() => {});
-    }
+    if (isStoredRef(s.url)) void removeMedia([storedKey(s.url)]);
 
     if (playlists.some((p) => p.tracks.includes(trackId))) {
       await savePlaylists((cur) => cur.map((p) => ({ ...p, tracks: p.tracks.filter((x) => x !== trackId) })));
@@ -478,9 +461,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
     if (!ok) return;
 
     const oldCover = playlists.find((x) => x.id === editingPl.id)?.cover;
-    if (oldCover?.startsWith('storage:') && oldCover !== nextItem.cover) {
-      sb.storage.from('album').remove([oldCover.slice(8)]).catch(() => {});
-    }
+    if (isStoredRef(oldCover) && oldCover !== nextItem.cover) void removeMedia([storedKey(oldCover)]);
     notifyPartner(me, `🎶 <b>Плейлист «${esc(name)}»</b> обновлён (${tracks.length} треков)`);
     setOpenPlId(nextItem.id);
     setEditingPl(null);
@@ -489,9 +470,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
   const deletePlaylist = async (p: Playlist) => {
     const ok = await savePlaylists((cur) => cur.filter((x) => x.id !== p.id));
     if (!ok) return;
-    if (p.cover?.startsWith('storage:')) {
-      sb.storage.from('album').remove([p.cover.slice(8)]).catch(() => {});
-    }
+    if (isStoredRef(p.cover)) void removeMedia([storedKey(p.cover)]);
     if (openPlId === p.id) setOpenPlId(null);
     setConfirmDelPl(null);
   };
@@ -614,7 +593,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
                 <input
                   className={inp + ' !rounded-xl !px-3 !py-1.5 text-xs'}
                   placeholder="Или ссылка на картинку (https://...)"
-                  value={plCover.startsWith('storage:') ? '' : plCover}
+                  value={isStoredRef(plCover) ? '' : plCover}
                   onChange={(e) => setPlCover(e.target.value)}
                 />
               </div>

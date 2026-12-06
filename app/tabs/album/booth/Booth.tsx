@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Camera, Loader2, Plus, Trash2 } from 'lucide-react';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { removeMedia, uploadMedia } from '../../../../lib/mediaStorage';
 import { loadBitmap, bmCache } from './assets';
 import { Capture, type Shot } from './Capture';
 import { Decorate, type Editable } from './Decorate';
@@ -67,16 +68,21 @@ export function Booth({ me, cfg, sb, reloadCfg, sync, notify, toAlbum }: Props) 
   };
 
   const uploadShots = async (shots: Shot[]): Promise<string[]> => {
-    const paths = await Promise.all(
+    const res = await Promise.allSettled(
       shots.map(async (s) => {
-        const path = `booth/${me}/${uid()}.jpg`;
-        const up = await sb.storage.from('album').upload(path, s.blob, { contentType: 'image/jpeg' });
-        if (up.error) throw up.error;
+        const path = await uploadMedia(`booth/${me}/${uid()}.jpg`, s.blob, 'image/jpeg');
         bmCache.set(path, s.bmp); // уже есть в памяти — повторно не качаем
         return path;
       }),
     );
-    return paths;
+    const ok = res.filter((r): r is PromiseFulfilledResult<string> => r.status === 'fulfilled').map((r) => r.value);
+    const bad = res.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+    if (bad) {
+      await removeMedia(ok); // не оставляем наполовину загруженную ленту
+      ok.forEach((p) => bmCache.delete(p));
+      throw bad.reason;
+    }
+    return ok;
   };
 
   const onShotsDone = async (shots: Shot[]) => {
@@ -117,7 +123,7 @@ export function Booth({ me, cfg, sb, reloadCfg, sync, notify, toAlbum }: Props) 
   const remove = async (s: Strip) => {
     if (!confirm('Удалить ленту вместе с кадрами?')) return;
     setBusy('Удаляю…');
-    await sb.storage.from('album').remove([...s.left, ...s.right]).catch(() => {});
+    await removeMedia([...s.left, ...s.right]);
     await sb.from('settings').delete().eq('key', 'booth:' + s.id);
     [...s.left, ...s.right].forEach((p) => bmCache.delete(p));
     setEditId(null);

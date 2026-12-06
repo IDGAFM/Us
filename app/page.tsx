@@ -9,6 +9,7 @@ import { Login } from './components/Login';
 import { useLive } from './shared/hooks';
 import { type Song, type Tab } from './shared/types';
 import { sourceBadge, urlCache } from './shared/utils';
+import { isStoredRef, resolveUrls, storedKey } from '../lib/mediaStorage';
 import { AlbumTab } from './tabs/AlbumTab';
 import { DrawTab } from './tabs/DrawTab';
 import { HomeTab } from './tabs/HomeTab';
@@ -24,16 +25,11 @@ export default function App() {
   const [songs, reloadSongs] = useLive<Song[]>('songs', async () => {
     const { data } = await sb.from('songs').select('*').order('created_at', { ascending: true });
     const rows = (data || []) as Song[];
-    const paths = rows.filter((r) => r.url.startsWith('storage:')).map((r) => r.url.slice(8));
-    const need = paths.filter((p) => !urlCache.has(p));
-    if (need.length) {
-      const { data: signed } = await sb.storage.from('album').createSignedUrls(need, 86400);
-      (signed || []).forEach((x) => {
-        if (x.path && x.signedUrl) urlCache.set(x.path, x.signedUrl);
-      });
-    }
+    // `b2:<key>` (новые) и `storage:<path>` (старые, Supabase) подписываются одним вызовом
+    const need = rows.filter((r) => isStoredRef(r.url)).map((r) => storedKey(r.url)).filter((k) => !urlCache.has(k));
+    if (need.length) await resolveUrls(need).catch(() => {});
     rows.forEach((r) => {
-      r.resolvedUrl = r.url.startsWith('storage:') ? urlCache.get(r.url.slice(8)) : r.url;
+      r.resolvedUrl = isStoredRef(r.url) ? urlCache.get(storedKey(r.url)) : r.url;
     });
     return rows;
   }, []);

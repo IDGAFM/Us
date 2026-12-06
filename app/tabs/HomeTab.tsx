@@ -10,6 +10,7 @@ import { roomSocket, useLive, useNow } from '../shared/hooks';
 import { type SongRatingsMap, type VibeMap } from '../shared/types';
 import { btn, card, inp, plural } from '../shared/ui';
 import { ymd } from '../shared/utils';
+import { signUrl } from '../../lib/mediaStorage';
 
 type SongOfDay = { trackId: string; note?: string };
 type WishCat = 'place' | 'games' | 'movies' | 'try';
@@ -54,17 +55,12 @@ function useDoodleUrl(entry: DoodleEntry | null) {
       return;
     }
     let alive = true;
-    sb.storage
-      .from('album')
-      .createSignedUrl(entry.path, 86400)
-      .then(({ data }) => {
-        if (!alive) return;
-        const u = data?.signedUrl;
-        setUrl(
-          u
-            ? `${u}${u.includes('?') ? '&' : '?'}t=${encodeURIComponent(entry.updatedAt ?? '')}`
-            : (entry.img ?? null)
-        );
+    signUrl(entry.path, entry.updatedAt ?? '')
+      .then((u) => {
+        if (alive) setUrl(u ?? entry.img ?? null);
+      })
+      .catch(() => {
+        if (alive) setUrl(entry.img ?? null);
       });
     return () => {
       alive = false;

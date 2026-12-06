@@ -30,6 +30,7 @@ import { roomSocket, useLive } from '../shared/hooks';
 import { type Photo } from '../shared/types';
 import { btn, card } from '../shared/ui';
 import { urlCache } from '../shared/utils';
+import { downloadMedia, removeMedia, resolveUrls, signUrl, uploadMedia } from '../../lib/mediaStorage';
 
 type PixelBoard = {
   id: string;
@@ -802,10 +803,7 @@ export function DrawTab({ me }: { me: string }) {
     const { data } = await sb.from('photos').select('*').eq('kind', 'image').order('created_at', { ascending: false }).limit(24);
     const rows = (data || []) as Photo[];
     const need = rows.filter((r) => !urlCache.has(r.path)).map((r) => r.path);
-    if (need.length) {
-      const { data: s } = await sb.storage.from('album').createSignedUrls(need, 86400);
-      (s || []).forEach((x) => { if (x.path && x.signedUrl) urlCache.set(x.path, x.signedUrl); });
-    }
+    if (need.length) await resolveUrls(need).catch(() => {});
     rows.forEach((r) => { r.url = urlCache.get(r.path); });
     return rows;
   }, []);
@@ -1440,8 +1438,7 @@ export function DrawTab({ me }: { me: string }) {
 
   // Восстановление картины из PNG музея (без потерь: цвета и номера по яркости).
   const boardFromMuseumPng = async (m: MuseumItem): Promise<PixelBoard> => {
-    const { data, error } = await sb.storage.from('album').download(m.path);
-    if (error || !data) throw error || new Error('download');
+    const data = await downloadMedia(m.path);
     const bmp = await createImageBitmap(data, { colorSpaceConversion: 'none' });
     const N = bmp.width;
     const cv = document.createElement('canvas');
@@ -1511,10 +1508,7 @@ export function DrawTab({ me }: { me: string }) {
     if (!need.length) return;
     let alive = true;
     (async () => {
-      const { data } = await sb.storage.from('album').createSignedUrls(need, 86400);
-      (data || []).forEach((x) => {
-        if (x.path && x.signedUrl) urlCache.set(x.path, x.signedUrl);
-      });
+      await resolveUrls(need).catch(() => {});
       if (alive) bumpUrls((n) => n + 1);
     })();
     return () => {
@@ -1541,8 +1535,7 @@ export function DrawTab({ me }: { me: string }) {
       return;
     }
     try {
-      const { data, error } = await sb.storage.from('album').download(m.path);
-      if (error || !data) throw error || new Error('download');
+      const data = await downloadMedia(m.path);
       const bmp = await createImageBitmap(data);
       const N = bmp.width;
       const off = document.createElement('canvas');
@@ -1636,9 +1629,10 @@ export function DrawTab({ me }: { me: string }) {
         m.bid ? m.bid === b.id : m.title === b.title && m.size === b.size
       );
       const id = existing?.id ?? Date.now().toString(36);
-      const path = existing?.path ?? `museum/${id}.png`;
-      const up = await sb.storage.from('album').upload(path, blob, { contentType: 'image/png', upsert: true });
-      if (up.error) throw up.error;
+      // новая картина (и старая из Supabase) уходит в B2; уже лежащая в B2 перезаписывается по тому же ключу
+      const oldPath = existing?.path;
+      const path = await uploadMedia(oldPath?.startsWith('b2:') ? oldPath.slice(3) : `museum/${id}.png`, blob, 'image/png');
+      urlCache.delete(path);
       const meta = {
         id,
         bid: b.id,
@@ -1651,6 +1645,7 @@ export function DrawTab({ me }: { me: string }) {
       };
       const { error } = await sb.from('settings').upsert({ key: `museum_${id}`, value: JSON.stringify(meta) });
       if (error) throw error;
+      if (oldPath && !oldPath.startsWith('b2:')) void removeMedia([oldPath]); // старая копия в Supabase больше не нужна
       await reloadCfg();
       roomSocket.broadcastSync('settings');
       notifyPartner(me, `🖼️ <b>Новая картина в музее:</b> ${esc(b.title)} (${b.size}×${b.size})`);
@@ -1662,8 +1657,7 @@ export function DrawTab({ me }: { me: string }) {
   };
 
   const museumHiRes = async (m: MuseumItem) => {
-    const { data, error } = await sb.storage.from('album').download(m.path);
-    if (error || !data) throw error || new Error('download');
+    const data = await downloadMedia(m.path);
     const bmp = await createImageBitmap(data);
     const scale = exportScale(bmp.width);
     const c = document.createElement('canvas');
@@ -1703,7 +1697,7 @@ export function DrawTab({ me }: { me: string }) {
 
   const deleteFromMuseum = async (m: MuseumItem) => {
     if (!window.confirm(`Убрать «${m.title}» из музея?`)) return;
-    await sb.storage.from('album').remove([m.path]);
+    await removeMedia([m.path]);
     const { error } = await sb.from('settings').delete().eq('key', m.key);
     if (error) return showToast('Не удалилось: ' + error.message);
     setMuseumSel(null);
@@ -1899,14 +1893,14 @@ export function DrawTab({ me }: { me: string }) {
         const pixelMeta = kind === 'pixel' ? { padSize: curPadSize, ...encodePadCells(padCellsRef.current) } : {};
 
         let payload: string;
-        const up = await sb.storage
-          .from('album')
-          .upload(path, blob, { contentType: blob.type, upsert: true, cacheControl: '60' });
-        if (!up.error) {
-          payload = JSON.stringify({ path, author: me, updatedAt, kind, ...pixelMeta });
-          void sb.storage
-            .from('album')
-            .remove([ext === 'webp' ? `${baseName}.png` : `${baseName}.webp`]);
+        let stored: string | null = null;
+        try {
+          stored = await uploadMedia(path, blob, blob.type);
+        } catch {}
+        if (stored) {
+          urlCache.delete(stored);
+          payload = JSON.stringify({ path: stored, author: me, updatedAt, kind, ...pixelMeta });
+          void removeMedia([`b2:${baseName}.${ext === 'webp' ? 'png' : 'webp'}`]);
         } else {
           payload = JSON.stringify({ img: canvas.toDataURL(mime, 0.78), author: me, updatedAt, kind, ...pixelMeta });
         }
@@ -1992,11 +1986,8 @@ export function DrawTab({ me }: { me: string }) {
 
       let src = targetDoodle.img || '';
       if (targetDoodle.path) {
-        const { data } = await sb.storage.from('album').createSignedUrl(targetDoodle.path, 3600);
-        if (data?.signedUrl) {
-          const sep = data.signedUrl.includes('?') ? '&' : '?';
-          src = `${data.signedUrl}${sep}t=${encodeURIComponent(targetDoodle.updatedAt || '')}`;
-        }
+        const signed = await signUrl(targetDoodle.path, targetDoodle.updatedAt || '').catch(() => undefined);
+        if (signed) src = signed;
       }
       if (!src) return;
 

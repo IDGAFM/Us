@@ -14,7 +14,7 @@ import { Viewer } from './album/Viewer';
 import { Booth } from './album/booth/Booth';
 import { deriveKey, makeCheck, newSalt, openFile, sealFile, verify } from './album/vault';
 import { FRAME_STYLES, PAGE_AR, buildAlbumItems, clamp, defaultSlot, getPhotoStyle, rnd, type AddSlot, type FrameStyle, type LP, type Lay, type PerPage, type SurfaceEntry, useMobile } from './album/helpers';
-
+import { removeMedia, resolveUrls, uploadMedia } from '../../lib/mediaStorage';
 export const chip = 'flex items-center gap-1.5 rounded-full px-3.5 py-2 text-sm ring-1 ring-white/15 active:scale-95 disabled:opacity-35';
 
 function parseReactions(raw?: string): PhotoReactions {
@@ -43,11 +43,8 @@ export function AlbumTab({ me }: { me: string }) {
   const [allPhotos, reload] = useLive<Photo[]>('photos', async () => {
     const { data } = await sb.from('photos').select('*').order('created_at', { ascending: true });
     const rows = (data || []) as Photo[];
-    const need = rows.filter((r) => !urlCache.has(r.path)).map((r) => r.path);
-    if (need.length) {
-      const { data: s } = await sb.storage.from('album').createSignedUrls(need, 86400);
-      (s || []).forEach((x) => { if (x.path && x.signedUrl) urlCache.set(x.path, x.signedUrl); });
-    }
+    const paths = rows.map((r) => r.path).filter(Boolean);
+    if (paths.length) await resolveUrls(paths);
     rows.forEach((r) => { r.url = urlCache.get(r.path); });
     return rows;
   }, []);
@@ -184,11 +181,10 @@ export function AlbumTab({ me }: { me: string }) {
         newPath = `${me}/${crypto.randomUUID()}.${ext}`;
         ct = body.type || 'image/jpeg';
       }
-      const up = await sb.storage.from('album').upload(newPath, body, { contentType: ct });
-      if (up.error) throw up.error;
+      const stored = await uploadMedia(newPath, body, ct);
       if (toVault) await sb.from('settings').upsert({ key: 'hid:' + p.id, value: '1' });
-      const { error } = await sb.from('photos').update({ path: newPath }).eq('id', p.id);
-      if (error) throw error;
+      const { error } = await sb.from('photos').update({ path: stored }).eq('id', p.id);
+      if (error) { await removeMedia([stored]); throw error; }
       if (!toVault) {
         await sb.from('settings').delete().eq('key', 'hid:' + p.id);
         if (vurlsRef.current[p.id]) {
@@ -197,8 +193,7 @@ export function AlbumTab({ me }: { me: string }) {
           setVurls({ ...vurlsRef.current });
         }
       }
-      await sb.storage.from('album').remove([oldPath]);
-      urlCache.delete(oldPath);
+      await removeMedia([oldPath]);
     } catch (e: any) {
       alert('Не вышло: ' + (e?.message || e));
     }
@@ -345,12 +340,15 @@ export function AlbumTab({ me }: { me: string }) {
 
       const hide = vault === 'on' && !!key;
       const ext = vid ? (f.name.split('.').pop() || 'mp4').toLowerCase() : 'jpg';
-      const path = hide ? `vault/${me}/${crypto.randomUUID()}.bin` : `${me}/${crypto.randomUUID()}.${ext}`;
+      const rawPath = hide ? `vault/${me}/${crypto.randomUUID()}.bin` : `${me}/${crypto.randomUUID()}.${ext}`;
       const body = hide ? await sealFile(key!, blob, vid ? f.type || 'video/mp4' : 'image/jpeg') : blob;
-      const up = await sb.storage.from('album').upload(path, body, {
-        contentType: hide ? 'application/octet-stream' : vid ? f.type || 'video/mp4' : 'image/jpeg',
-      });
-      if (up.error) { alert('Не загрузилось: ' + up.error.message); continue; }
+      let path: string;
+      try {
+        path = await uploadMedia(rawPath, body, hide ? 'application/octet-stream' : vid ? f.type || 'video/mp4' : 'image/jpeg');
+      } catch (e: any) {
+        alert('Не загрузилось: ' + (e?.message || e));
+        continue;
+      }
       const id = crypto.randomUUID();
       const lay: Lay = {
         x,
@@ -366,7 +364,14 @@ export function AlbumTab({ me }: { me: string }) {
       nextIdx++;
       await sb.from('settings').upsert({ key: 'lay:' + id, value: JSON.stringify(lay) });
       if (hide) await sb.from('settings').upsert({ key: 'hid:' + id, value: '1' });
-      await sb.from('photos').insert({ id, path, kind: vid ? 'video' : 'image' });
+      const ins = await sb.from('photos').insert({ id, path, kind: vid ? 'video' : 'image' });
+      if (ins.error) {
+        await removeMedia([path]);
+        await sb.from('settings').delete().in('key', ['lay:' + id, 'hid:' + id]);
+        alert('Не сохранилось: ' + ins.error.message);
+        nextIdx--;
+        continue;
+      }
     }
     setBusy('');
     await reload();
@@ -391,7 +396,7 @@ export function AlbumTab({ me }: { me: string }) {
     const voicePaths = Object.values(reactionsMap[p.id] || {})
       .map((r) => r.voicePath)
       .filter((x): x is string => Boolean(x));
-    await sb.storage.from('album').remove([p.path, ...voicePaths]).catch(() => {});
+    await removeMedia([p.path, ...voicePaths]);
     await sb.from('photos').delete().eq('id', p.id);
     await sb.from('settings').delete().in('key', ['lay:' + p.id, 'react:' + p.id, 'hid:' + p.id]);
     urlCache.delete(p.path);
