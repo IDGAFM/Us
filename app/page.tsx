@@ -1,4 +1,5 @@
 'use client';
+import dynamic from 'next/dynamic';
 import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Home, Image as Img, Loader2, LogOut, Music, Paintbrush, Smile } from 'lucide-react';
@@ -10,11 +11,19 @@ import { useLive } from './shared/hooks';
 import { type Song, type Tab } from './shared/types';
 import { sourceBadge, urlCache } from './shared/utils';
 import { isStoredRef, resolveUrls, storedKey } from '../lib/mediaStorage';
-import { AlbumTab } from './tabs/AlbumTab';
-import { DrawTab } from './tabs/DrawTab';
 import { HomeTab } from './tabs/HomeTab';
-import { MoodTab } from './tabs/MoodTab';
-import { MusicTab } from './tabs/MusicTab';
+
+// Остальные вкладки грузятся отдельными кусками JS (DrawTab один — ~2300 строк),
+// поэтому стартовый бандл на телефоне заметно меньше. После запуска докачиваем их в фоне.
+const tabLoading = () => (
+  <div className="grid place-items-center py-16">
+    <Loader2 className="animate-spin text-coral" />
+  </div>
+);
+const AlbumTab = dynamic(() => import('./tabs/AlbumTab').then((m) => m.AlbumTab), { ssr: false, loading: tabLoading });
+const DrawTab = dynamic(() => import('./tabs/DrawTab').then((m) => m.DrawTab), { ssr: false, loading: tabLoading });
+const MoodTab = dynamic(() => import('./tabs/MoodTab').then((m) => m.MoodTab), { ssr: false, loading: tabLoading });
+const MusicTab = dynamic(() => import('./tabs/MusicTab').then((m) => m.MusicTab), { ssr: false, loading: tabLoading });
 
 export default function App() {
   const [s, setS] = useState<Session | null>(null);
@@ -58,6 +67,24 @@ export default function App() {
     const { data } = sb.auth.onAuthStateChange((_e, x) => setS(x));
     return () => data.subscription.unsubscribe();
   }, []);
+
+  // Когда приложение открылось и браузер свободен — докачиваем остальные вкладки в фоне
+  useEffect(() => {
+    if (!ready) return undefined;
+    const warm = () => {
+      void import('./tabs/MusicTab');
+      void import('./tabs/AlbumTab');
+      void import('./tabs/MoodTab');
+      void import('./tabs/DrawTab');
+    };
+    const w = window as Window & { requestIdleCallback?: (cb: () => void) => number };
+    if (w.requestIdleCallback) {
+      const id = w.requestIdleCallback(warm);
+      return () => (window as any).cancelIdleCallback?.(id);
+    }
+    const t = setTimeout(warm, 2500);
+    return () => clearTimeout(t);
+  }, [ready]);
 
   if (!ready) {
     return (
