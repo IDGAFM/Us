@@ -20,9 +20,6 @@ export const sb = createClient(
       autoRefreshToken: true,
       detectSessionInUrl: false,
       storageKey: 'us-auth-session',
-      // Обходим navigator.locks: в PWA «осиротевший» замок (приложение убили посреди обновления токена)
-      // блокирует getSession() навсегда. Для двух человек гонки между вкладками не критичны.
-      lock: async (_name, _acquireTimeout, fn) => fn(),
     },
     global: { fetch: fetchWithAuthTimeout },
   }
