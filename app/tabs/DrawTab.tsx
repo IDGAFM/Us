@@ -32,6 +32,7 @@ import { btn, card } from '../shared/ui';
 import { urlCache } from '../shared/utils';
 
 type PixelBoard = {
+  id: string;
   title: string;
   size: number;
   palette: string[];
@@ -40,11 +41,22 @@ type PixelBoard = {
   secret?: boolean;
 };
 
+type DraftMeta = {
+  id: string;
+  title: string;
+  size: number;
+  pct: number;
+  at: string;
+  secret: boolean;
+};
+
 const ZOOMS = [1, 2, 3, 4, 6, 8] as const;
 type ZoomLevel = (typeof ZOOMS)[number];
 
-const GRID_SIZES = [18, 48, 64, 128, 180, 220] as const;
+const GRID_SIZES = [18, 48, 64, 128, 180, 220, 280, 360] as const;
 type GridRes = (typeof GRID_SIZES)[number];
+
+const MAX_DRAFTS = 8;
 
 const colorsFor = (size: number) => (size <= 18 ? 10 : size <= 48 ? 20 : size <= 64 ? 24 : 32);
 
@@ -154,6 +166,7 @@ function buildFromTemplate(t: (typeof TEMPLATES)[number]): PixelBoard {
     for (const ch of r) target.push(Number(ch));
   }
   return {
+    id: `tpl_${t.id}`,
     title: `${t.emoji} ${t.label}`,
     size: t.size,
     palette: t.palette,
@@ -168,6 +181,7 @@ type SharpLevel = 'soft' | 'crisp' | 'max';
 type MuseumItem = {
   key: string;
   id: string;
+  bid: string;
   title: string;
   size: number;
   colors: number;
@@ -277,23 +291,72 @@ function decodePadCells(pal: string[], encoded: string, size: number): (string |
   return out;
 }
 
+// Прогресс хранится как битовая маска «клетка закрашена» (painted[i] всегда равен target[i] или -1).
+// 220×220 = ~8 КБ вместо ~100 КБ, и пишется отдельно от самой картины.
+function packDone(painted: number[], target: number[]): string {
+  const bytes = new Uint8Array((target.length + 7) >> 3);
+  for (let i = 0; i < target.length; i++) {
+    if (target[i] >= 0 && painted[i] === target[i]) bytes[i >> 3] |= 1 << (i & 7);
+  }
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 8192) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192) as unknown as number[]);
+  }
+  return btoa(bin);
+}
+
+function unpackDone(b64: string, target: number[]): number[] {
+  const out: number[] = new Array(target.length).fill(-1);
+  let bin = '';
+  try {
+    bin = atob(b64);
+  } catch {
+    return out;
+  }
+  for (let i = 0; i < target.length; i++) {
+    const byte = bin.charCodeAt(i >> 3);
+    if (byte && (byte >> (i & 7)) & 1) out[i] = target[i];
+  }
+  return out;
+}
+
+function calcPct(target: number[], painted: number[]) {
+  let total = 0;
+  let done = 0;
+  for (let i = 0; i < target.length; i++) {
+    if (target[i] < 0) continue;
+    total++;
+    if (painted[i] === target[i]) done++;
+  }
+  return total ? Math.round((done / total) * 100) : 0;
+}
+
+function hashBoard(target: number[], size: number) {
+  let h = 5381;
+  for (let i = 0; i < target.length; i++) h = ((h * 33) ^ (target[i] + 2)) >>> 0;
+  return `${h.toString(36)}${size}`;
+}
+
 function normalizeBoard(o: any): PixelBoard | null {
   if (!o || !Array.isArray(o.palette)) return null;
   let target: number[];
-  let painted: number[];
+  let painted: number[] | null = null;
   if (typeof o.t === 'string') {
     target = decodeCells(o.t);
-    painted = typeof o.p === 'string' ? decodeCells(o.p) : Array(target.length).fill(-1);
+    if (typeof o.d === 'string') painted = unpackDone(o.d, target);
+    else if (typeof o.p === 'string') painted = decodeCells(o.p);
   } else if (Array.isArray(o.target) && Array.isArray(o.painted)) {
     target = o.target;
     painted = o.painted;
   } else {
     return null;
   }
-  if (painted.length !== target.length) painted = Array(target.length).fill(-1);
+  if (!painted || painted.length !== target.length) painted = Array(target.length).fill(-1);
+  const size = o.size ?? Math.round(Math.sqrt(target.length));
   return {
+    id: typeof o.id === 'string' && o.id ? o.id : `lg_${hashBoard(target, size)}`,
     title: o.title ?? '',
-    size: o.size ?? Math.round(Math.sqrt(target.length)),
+    size,
     palette: o.palette,
     target,
     painted,
@@ -301,16 +364,20 @@ function normalizeBoard(o: any): PixelBoard | null {
   };
 }
 
-function serializeBoard(b: PixelBoard): string {
-  return JSON.stringify({
-    v: 2,
+// Без painted — «статичная» часть (пишется только при создании картины).
+// С painted — полный черновик.
+function serializeBoard(b: PixelBoard, painted?: number[]): string {
+  const base: Record<string, unknown> = {
+    v: 3,
+    id: b.id,
     title: b.title,
     size: b.size,
     palette: b.palette,
     secret: !!b.secret,
     t: encodeCells(b.target),
-    p: encodeCells(b.painted),
-  });
+  };
+  if (painted) base.d = packDone(painted, b.target);
+  return JSON.stringify(base);
 }
 
 function renderBoardCanvas(size: number, palette: string[], cells: number[], scale: number) {
@@ -709,13 +776,25 @@ async function pixelateImage(
 }
 
 export function DrawTab({ me }: { me: string }) {
+  // Лёгкие строки: каракули, музей (метаданные), метаданные черновиков.
+  // Тяжёлые данные картины и прогресса грузятся отдельно и только по своим событиям.
   const [cfg, reloadCfg] = useLive('settings', async () => {
     const { data } = await sb
       .from('settings')
       .select('key, value')
-      .or('key.eq.pixel_art_board,key.eq.doodle_card,key.eq.doodle_shared,key.like.doodle_user:*,key.like.museum_*');
+      .or('key.eq.doodle_card,key.eq.doodle_shared,key.like.doodle_user:*,key.like.museum_*,key.like.pixel_dm_*');
     return Object.fromEntries((data || []).map((r: any) => [r.key, r.value])) as Record<string, string>;
   }, {} as Record<string, string>);
+
+  const [boardRaw, reloadBoard] = useLive('pixel_board', async () => {
+    const { data } = await sb.from('settings').select('value').eq('key', 'pixel_art_board').maybeSingle();
+    return (data?.value as string) || '';
+  }, '' as string);
+
+  const [progRaw, reloadProg] = useLive('pixel_progress', async () => {
+    const { data } = await sb.from('settings').select('value').eq('key', 'pixel_art_progress').maybeSingle();
+    return (data?.value as string) || '';
+  }, '' as string);
 
   const [photos] = useLive<Photo[]>('photos', async () => {
     const { data } = await sb.from('photos').select('*').eq('kind', 'image').order('created_at', { ascending: false }).limit(24);
@@ -731,8 +810,8 @@ export function DrawTab({ me }: { me: string }) {
 
   const [mode, setMode] = useState<'pixels' | 'doodle' | 'museum'>('pixels');
   const [activeColorIdx, setActiveColorIdx] = useState(0);
-  const [gridRes, setGridRes] = useState<GridRes>(180);
-  const [cropZoom, setCropZoom] = useState<1 | 1.35 | 1.75>(1.35);
+  const [gridRes, setGridRes] = useState<GridRes>(220);
+  const [cropZoom, setCropZoom] = useState<1 | 1.35 | 1.75>(1);
   const [secretMode, setSecretMode] = useState(false);
   const [sharp, setSharp] = useState<SharpLevel>('crisp');
   const [museumSel, setMuseumSel] = useState<MuseumItem | null>(null);
@@ -772,21 +851,31 @@ export function DrawTab({ me }: { me: string }) {
 
   const board = useMemo<PixelBoard>(() => {
     try {
-      const nb = normalizeBoard(JSON.parse(cfg.pixel_art_board || ''));
+      const nb = normalizeBoard(JSON.parse(boardRaw || ''));
       if (nb) return nb;
     } catch {}
     return buildFromTemplate(TEMPLATES[0]);
-  }, [cfg.pixel_art_board]);
+  }, [boardRaw]);
 
   const boardRef = useRef(board);
   boardRef.current = board;
+
+  // Закрашенные клетки из строки прогресса (если она относится к этой картине),
+  // иначе — то, что лежит в самой картине (старый формат / пустая).
+  const remotePainted = useMemo<number[]>(() => {
+    try {
+      const o = JSON.parse(progRaw || '');
+      if (o && o.id === board.id && typeof o.d === 'string') return unpackDone(o.d, board.target);
+    } catch {}
+    return board.painted;
+  }, [progRaw, board]);
 
   useEffect(() => {
     if (!swipingRef.current && !pendingRef.current) {
       paintedRef.current = null;
       setLocalPainted(null);
     }
-  }, [cfg.pixel_art_board]);
+  }, [boardRaw, progRaw]);
 
   useEffect(() => {
     if (zoom === 1) {
@@ -801,7 +890,7 @@ export function DrawTab({ me }: { me: string }) {
     }
   }, [zoom]);
 
-  const effectivePainted = localPainted ?? board.painted;
+  const effectivePainted = localPainted ?? remotePainted;
 
   const changeZoom = (dir: 1 | -1) => {
     const i = ZOOMS.indexOf(zoom);
@@ -959,13 +1048,13 @@ export function DrawTab({ me }: { me: string }) {
     }
   }, [mode, board, effectivePainted, activeColorIdx, zoom, pan, pxSize, showGrid, hover, tool, brushRadius]);
 
-  const saveBoard = async (next: PixelBoard, reload = true) => {
-    const { error } = await sb.from('settings').upsert({ key: 'pixel_art_board', value: serializeBoard(next) });
+  // Пишем только прогресс (~8 КБ), а не всю картину целиком.
+  const saveProgress = async (b: PixelBoard, painted: number[]) => {
+    const { error } = await sb
+      .from('settings')
+      .upsert({ key: 'pixel_art_progress', value: JSON.stringify({ id: b.id, d: packDone(painted, b.target) }) });
     if (error) showToast('Не сохранилось: ' + error.message);
-    else {
-      if (reload) await reloadCfg();
-      roomSocket.broadcastSync('settings');
-    }
+    else roomSocket.broadcastSync('pixel_progress');
   };
 
   const flushNow = async () => {
@@ -975,7 +1064,7 @@ export function DrawTab({ me }: { me: string }) {
     }
     const p = paintedRef.current;
     if (!p || !pendingRef.current) return;
-    await saveBoard({ ...boardRef.current, painted: p }, false);
+    await saveProgress(boardRef.current, p);
     if (paintedRef.current === p) pendingRef.current = false;
   };
 
@@ -1039,7 +1128,7 @@ export function DrawTab({ me }: { me: string }) {
     return changed;
   };
 
-  const getBase = () => paintedRef.current ?? board.painted;
+  const getBase = () => paintedRef.current ?? remotePainted;
 
   const floodFillFrom = (startIdx: number) => {
     const N = board.size;
@@ -1190,6 +1279,7 @@ export function DrawTab({ me }: { me: string }) {
           out.push({
             key: k,
             id: String(o.id ?? k.slice(7)),
+            bid: typeof o.bid === 'string' ? o.bid : '',
             title: o.title ?? 'Картина',
             size: Number(o.size) || 0,
             colors: Number(o.colors) || 0,
@@ -1202,6 +1292,183 @@ export function DrawTab({ me }: { me: string }) {
     }
     return out.sort((a, b) => (b.at || '').localeCompare(a.at || ''));
   }, [cfg]);
+
+  // Метаданные черновиков (крошечные). Сами данные грузятся только при открытии.
+  const drafts = useMemo(() => {
+    const out: (DraftMeta & { key: string })[] = [];
+    for (const [k, v] of Object.entries(cfg as Record<string, string>)) {
+      if (!k.startsWith('pixel_dm_')) continue;
+      try {
+        const o = JSON.parse(v);
+        if (!o || typeof o.id !== 'string') continue;
+        out.push({
+          key: k,
+          id: o.id,
+          title: o.title ?? 'Картина',
+          size: Number(o.size) || 0,
+          pct: Number(o.pct) || 0,
+          at: o.at ?? '',
+          secret: !!o.secret,
+        });
+      } catch {}
+    }
+    return out.filter((d) => d.id !== board.id).sort((a, b) => (b.at || '').localeCompare(a.at || ''));
+  }, [cfg, board.id]);
+
+  const unfinishedDrafts = useMemo(() => drafts.filter((d) => d.pct > 0 && d.pct < 100), [drafts]);
+
+  const fetchDraft = async (id: string): Promise<PixelBoard | null> => {
+    const { data } = await sb.from('settings').select('value').eq('key', `pixel_dd_${id}`).maybeSingle();
+    if (!data?.value) return null;
+    try {
+      return normalizeBoard(JSON.parse(data.value as string));
+    } catch {
+      return null;
+    }
+  };
+
+  // Сохраняем текущую картину вместе с прогрессом, чтобы к ней можно было вернуться.
+  const stashCurrent = async () => {
+    await flushNow();
+    const b = boardRef.current;
+    const painted = getBase();
+    if (!painted.some((v) => v >= 0) && !cfg[`pixel_dm_${b.id}`]) return;
+    const meta: DraftMeta = {
+      id: b.id,
+      title: b.title,
+      size: b.size,
+      pct: calcPct(b.target, painted),
+      at: new Date().toISOString(),
+      secret: !!b.secret,
+    };
+    const { error } = await sb.from('settings').upsert([
+      { key: `pixel_dd_${b.id}`, value: serializeBoard(b, painted) },
+      { key: `pixel_dm_${b.id}`, value: JSON.stringify(meta) },
+    ]);
+    if (error) {
+      showToast('Не удалось сохранить черновик: ' + error.message);
+      return;
+    }
+    // Лимит на число черновиков, чтобы не раздувать бесплатную базу.
+    const stale = drafts.filter((d) => d.id !== b.id).slice(MAX_DRAFTS - 1);
+    if (stale.length) {
+      await sb
+        .from('settings')
+        .delete()
+        .in('key', stale.flatMap((d) => [`pixel_dm_${d.id}`, `pixel_dd_${d.id}`]));
+    }
+    await reloadCfg();
+    roomSocket.broadcastSync('settings');
+  };
+
+  // Делает картину текущей: статичная часть + прогресс одним запросом.
+  const activate = async (nb: PixelBoard, color = 0): Promise<boolean> => {
+    setActiveColorIdx(color);
+    resetLocal();
+    setZoom(1);
+    const { error } = await sb.from('settings').upsert([
+      { key: 'pixel_art_board', value: serializeBoard(nb) },
+      { key: 'pixel_art_progress', value: JSON.stringify({ id: nb.id, d: packDone(nb.painted, nb.target) }) },
+    ]);
+    if (error) {
+      showToast('Не сохранилось: ' + error.message);
+      return false;
+    }
+    await Promise.all([reloadBoard(), reloadProg()]);
+    roomSocket.broadcastSync('pixel_board');
+    roomSocket.broadcastSync('pixel_progress');
+    return true;
+  };
+
+  // Открыть шаблон / черновик: сначала сохраняем текущее, потом подхватываем сохранённый прогресс.
+  const openBoard = async (id: string, fallback: PixelBoard | null, color = 0) => {
+    if (genBusy || id === boardRef.current.id) return;
+    setGenBusy(true);
+    try {
+      await stashCurrent();
+      const nb = (await fetchDraft(id)) ?? fallback;
+      if (!nb) {
+        showToast('Черновик не найден');
+        return;
+      }
+      await activate(nb, color);
+    } finally {
+      setGenBusy(false);
+    }
+  };
+
+  const deleteDraft = async (d: { id: string }) => {
+    await sb.from('settings').delete().in('key', [`pixel_dm_${d.id}`, `pixel_dd_${d.id}`]);
+    await reloadCfg();
+    roomSocket.broadcastSync('settings');
+  };
+
+  // Восстановление картины из PNG музея (без потерь: цвета и номера по яркости).
+  const boardFromMuseumPng = async (m: MuseumItem): Promise<PixelBoard> => {
+    const { data, error } = await sb.storage.from('album').download(m.path);
+    if (error || !data) throw error || new Error('download');
+    const bmp = await createImageBitmap(data, { colorSpaceConversion: 'none' });
+    const N = bmp.width;
+    const cv = document.createElement('canvas');
+    cv.width = N;
+    cv.height = N;
+    const cx = cv.getContext('2d')!;
+    cx.drawImage(bmp, 0, 0);
+    bmp.close?.();
+    const px = cx.getImageData(0, 0, N, N).data;
+
+    const hexes: string[] = [];
+    const seen = new Map<string, number>();
+    const raw: number[] = [];
+    for (let i = 0; i < N * N; i++) {
+      const r = px[i * 4], g = px[i * 4 + 1], b = px[i * 4 + 2];
+      if (r === 20 && g === 13 && b === 32) { raw.push(-1); continue; }
+      const hex = `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+      let k = seen.get(hex);
+      if (k === undefined) { k = hexes.length; hexes.push(hex); seen.set(hex, k); }
+      raw.push(k);
+    }
+    const lum = (h: string) => parseInt(h.slice(1, 3), 16) * 0.299 + parseInt(h.slice(3, 5), 16) * 0.587 + parseInt(h.slice(5, 7), 16) * 0.114;
+    const order = hexes.map((_, i) => i).sort((a, b) => lum(hexes[a]) - lum(hexes[b]));
+    const remap = new Map(order.map((old, ni) => [old, ni]));
+    const palette = order.map((o) => hexes[o]);
+    const target = raw.map((v) => (v < 0 ? -1 : remap.get(v)!));
+    return {
+      id: m.bid || `mu_${m.id}`,
+      title: m.title,
+      size: N,
+      palette,
+      target,
+      painted: [...target],
+      secret: false,
+    };
+  };
+
+  const openFromMuseum = async (m: MuseumItem, fresh: boolean) => {
+    if (genBusy) return;
+    setGenBusy(true);
+    try {
+      let base: PixelBoard | null = null;
+      if (m.bid && m.bid === boardRef.current.id) base = boardRef.current;
+      else if (m.bid) base = await fetchDraft(m.bid);
+      if (!base) base = await boardFromMuseumPng(m);
+
+      const nb: PixelBoard = {
+        ...base,
+        painted: fresh ? Array(base.target.length).fill(-1) : [...base.target],
+        secret: false,
+      };
+      if (nb.id !== boardRef.current.id) await stashCurrent();
+      if (await activate(nb)) {
+        setMuseumSel(null);
+        setMode('pixels');
+        showToast(fresh ? 'Картина открыта для раскраски заново 🎨' : 'Картина открыта на холсте 🖼️');
+      }
+    } catch {
+      showToast('Не удалось открыть картину');
+    }
+    setGenBusy(false);
+  };
 
   useEffect(() => {
     if (mode !== 'museum') return;
@@ -1330,12 +1597,23 @@ export function DrawTab({ me }: { me: string }) {
       const b = boardRef.current;
       const blob = await canvasToBlob(renderBoardCanvas(b.size, b.palette, b.target, 1));
       if (!blob) throw new Error('png');
-      const existing = museum.find((m) => m.title === b.title && m.size === b.size);
+      const existing = museum.find((m) =>
+        m.bid ? m.bid === b.id : m.title === b.title && m.size === b.size
+      );
       const id = existing?.id ?? Date.now().toString(36);
       const path = existing?.path ?? `museum/${id}.png`;
       const up = await sb.storage.from('album').upload(path, blob, { contentType: 'image/png', upsert: true });
       if (up.error) throw up.error;
-      const meta = { id, title: b.title, size: b.size, colors: b.palette.length, path, by: existing?.by ?? me, at: existing?.at ?? new Date().toISOString() };
+      const meta = {
+        id,
+        bid: b.id,
+        title: b.title,
+        size: b.size,
+        colors: b.palette.length,
+        path,
+        by: existing?.by ?? me,
+        at: existing?.at ?? new Date().toISOString(),
+      };
       const { error } = await sb.from('settings').upsert({ key: `museum_${id}`, value: JSON.stringify(meta) });
       if (error) throw error;
       await reloadCfg();
@@ -1399,33 +1677,59 @@ export function DrawTab({ me }: { me: string }) {
     showToast('Убрано из музея');
   };
 
+  // ID картины = фото + размер сетки + кроп + резкость. Тот же набор → тот же ID → подхватится прогресс.
+  const photoBoardId = (p: Photo) =>
+    `ph_${p.id}_${gridRes}_${String(cropZoom).replace('.', 'p')}_${sharp}`.replace(/[^A-Za-z0-9_-]/g, '-');
+
   const startFromPhoto = async (p: Photo) => {
     if (!p.url || genBusy) return;
+    const id = photoBoardId(p);
+    if (id === boardRef.current.id) {
+      showToast('Эта картина уже на холсте');
+      return;
+    }
     setGenBusy(true);
-    showToast(`Считаю ${gridRes}×${gridRes}… для больших сеток это пара секунд`);
     try {
-      const { palette, target } = await pixelateImage(p.url, gridRes, colorsFor(gridRes), cropZoom, sharp);
-      setActiveColorIdx(0);
-      resetLocal();
-      setZoom(1);
+      await stashCurrent();
+
+      let nb: PixelBoard | null = await fetchDraft(id);
+      if (!nb) {
+        const m = museum.find((x) => x.bid === id);
+        if (m) nb = await boardFromMuseumPng(m);
+      }
+      const resumed = !!nb;
+
       const boardTitle = p.caption ? `📸 ${p.caption}` : `📸 Наше фото (${gridRes}×${gridRes})`;
-      await saveBoard({
-        title: boardTitle,
-        size: gridRes,
-        palette,
-        target,
-        painted: Array(target.length).fill(-1),
-        secret: secretMode,
-      });
-      notifyPartner(
-        me,
-        `🧩 <b>Новая картина по номерам:</b> ${secretMode ? '🕵️ Загаданное фото' : esc(boardTitle)} (${gridRes}×${gridRes})`
-      );
-      showToast(`HD-картина ${gridRes}×${gridRes} готова! 🎨`);
+      if (!nb) {
+        showToast(`Считаю ${gridRes}×${gridRes}… для больших сеток это пара секунд`);
+        const { palette, target } = await pixelateImage(p.url, gridRes, colorsFor(gridRes), cropZoom, sharp);
+        nb = {
+          id,
+          title: boardTitle,
+          size: gridRes,
+          palette,
+          target,
+          painted: Array(target.length).fill(-1),
+          secret: secretMode,
+        };
+      }
+
+      if (!(await activate({ ...nb, secret: secretMode }))) return;
+
+      if (resumed) {
+        showToast('Нашёл сохранённую картину — открыл с прогрессом ✨');
+      } else {
+        notifyPartner(
+          me,
+          `🧩 <b>Новая картина по номерам:</b> ${secretMode ? '🕵️ Загаданное фото' : esc(boardTitle)} (${gridRes}×${gridRes})`
+        );
+        showToast(`HD-картина ${gridRes}×${gridRes} готова! 🎨`);
+      }
     } catch {
       showToast('Не удалось превратить фото в пиксели');
+    } finally {
+      setGenBusy(false);
     }
-    setGenBusy(false);
   };
 
   const totalLeft = leftCounts.reduce((a, b) => a + b, 0);
@@ -2249,18 +2553,47 @@ export function DrawTab({ me }: { me: string }) {
                 <button
                   key={t.id}
                   type="button"
+                  disabled={genBusy}
                   onClick={() => {
-                    setActiveColorIdx(1);
-                    resetLocal();
-                    setZoom(1);
-                    void saveBoard(buildFromTemplate(t));
+                    const nb = buildFromTemplate(t);
+                    void openBoard(nb.id, nb, 1);
                   }}
-                  className="rounded-full bg-ink/60 px-3.5 py-2 text-xs font-medium text-lilac ring-1 ring-white/15 transition hover:ring-coral"
+                  className="rounded-full bg-ink/60 px-3.5 py-2 text-xs font-medium text-lilac ring-1 ring-white/15 transition hover:ring-coral disabled:opacity-50"
                 >
                   {t.emoji} {t.label}
                 </button>
               ))}
             </div>
+
+            {unfinishedDrafts.length > 0 && (
+              <>
+                <p className="mt-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-lilac/70">
+                  <Paintbrush size={14} /> Незаконченные
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {unfinishedDrafts.map((d) => (
+                    <div key={d.key} className="flex items-center rounded-full bg-ink/60 ring-1 ring-white/15">
+                      <button
+                        type="button"
+                        disabled={genBusy}
+                        onClick={() => void openBoard(d.id, null)}
+                        className="py-2 pl-3.5 pr-2 text-xs font-medium text-lilac hover:text-gold disabled:opacity-50"
+                      >
+                        {d.secret ? '🕵️ Загаданное фото' : d.title} · {d.pct}%
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void deleteDraft(d)}
+                        title="Удалить черновик"
+                        className="pr-2.5 text-lilac/50 hover:text-coral"
+                      >
+                        <X size={12} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
 
             {photos.length > 0 && (
               <>
@@ -2357,7 +2690,7 @@ export function DrawTab({ me }: { me: string }) {
             <div>
               <h2 className="font-hand text-3xl text-gold">Наш музей</h2>
               <p className="text-xs text-lilac/60">
-                Все готовые картины по номерам. Нажми на картину — можно посмотреть таймлапс, сохранить или поделиться.
+                Все готовые картины по номерам. Нажми на картину — можно открыть её на холсте, посмотреть таймлапс, сохранить или поделиться.
               </p>
             </div>
             {museum.length === 0 ? (
@@ -2450,6 +2783,24 @@ export function DrawTab({ me }: { me: string }) {
                 </div>
 
                 <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
+                  <button
+                    type="button"
+                    disabled={genBusy}
+                    onClick={() => void openFromMuseum(museumSel, false)}
+                    className="flex items-center gap-1.5 rounded-full bg-lilac px-3.5 py-2 font-semibold text-ink disabled:opacity-50"
+                  >
+                    <Paintbrush size={14} />
+                    <span>Открыть</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={genBusy}
+                    onClick={() => void openFromMuseum(museumSel, true)}
+                    className="flex items-center gap-1.5 rounded-full px-3.5 py-2 font-medium text-lilac ring-1 ring-white/20 hover:ring-gold disabled:opacity-50"
+                  >
+                    <RotateCcw size={14} />
+                    <span>Заново</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => startTimelapse(museumSel)}

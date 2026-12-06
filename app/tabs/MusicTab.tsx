@@ -23,6 +23,14 @@ const readSetting = async (key: string): Promise<string | undefined> => {
   return data?.value as string | undefined;
 };
 
+// Классы для вкладок (адаптивные, без переноса строк)
+const tabCls = (active: boolean, accent: 'lilac' | 'gold' = 'lilac') =>
+  `flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-[13px] transition sm:px-3.5 sm:text-sm ${
+    active
+      ? `${accent === 'gold' ? 'bg-gold' : 'bg-lilac'} font-semibold text-ink shadow-sm`
+      : 'text-lilac/75 hover:text-lilac'
+  }`;
+
 export function MusicTab({ me, pl, songs, reloadSongs }: {
   me: string;
   pl: ReturnType<typeof usePlayer>;
@@ -519,14 +527,13 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
 
   const playlistsBlock = (
     <motion.section
-      layout
       initial={{ opacity: 0, y: 14 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-      className="grid gap-4 pt-2"
+      className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 pt-2"
     >
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5">
+        <div className="flex min-w-0 items-center gap-2.5">
           <h2 className="font-hand text-3xl text-lilac/85">Плейлисты</h2>
           {playlists.length > 0 && (
             <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-xs tabular-nums text-lilac/70">
@@ -539,7 +546,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
           type="button"
           whileTap={{ scale: 0.95 }}
           onClick={startNewPlaylist}
-          className="flex items-center gap-1.5 rounded-full bg-gold px-4 py-2 text-xs font-semibold text-ink shadow-md shadow-gold/15 transition"
+          className="flex shrink-0 items-center gap-1.5 rounded-full bg-gold px-4 py-2 text-xs font-semibold text-ink shadow-md shadow-gold/15 transition"
         >
           <Plus size={15} />
           <span>Новый плейлист</span>
@@ -554,7 +561,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -10, scale: 0.985 }}
             transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-            className={card + ' grid gap-3.5 ring-1 ring-gold/35'}
+            className={card + ' grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3.5 ring-1 ring-gold/35'}
           >
             <div className="flex items-center justify-between">
               <span className="font-hand text-3xl text-gold">
@@ -580,7 +587,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
                   <ListMusic size={24} className="text-gold/70" />
                 )}
               </div>
-              <div className="grid flex-1 gap-2">
+              <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-2">
                 <div className="flex flex-wrap gap-2">
                   <label className="flex cursor-pointer items-center gap-1.5 rounded-xl bg-plum px-3 py-1.5 text-xs font-medium text-lilac ring-1 ring-white/15 transition hover:ring-coral">
                     {coverBusy ? <Loader2 className="animate-spin" size={14} /> : <Upload size={14} />}
@@ -615,14 +622,14 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
               </div>
             </div>
 
-            <div className="grid gap-2">
-              <div className="flex items-center justify-between gap-2">
+            <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-medium text-lilac/75">
                   Треки в плейлисте: <strong className="text-gold">{plTracks.filter((id) => trackIds.has(id)).length}</strong>
                 </span>
                 {pl.tracks.length > 6 && (
                   <input
-                    className="w-44 rounded-full bg-ink/60 px-3 py-1 text-xs text-lilac ring-1 ring-white/15 outline-none placeholder:text-lilac/40 focus:ring-coral"
+                    className="w-full rounded-full bg-ink/60 px-3 py-1 text-xs text-lilac ring-1 ring-white/15 outline-none placeholder:text-lilac/40 focus:ring-coral sm:w-44"
                     placeholder="Поиск трека…"
                     value={trackQuery}
                     onChange={(e) => setTrackQuery(e.target.value)}
@@ -630,7 +637,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
                 )}
               </div>
 
-              <div className="grid max-h-64 gap-1.5 overflow-y-auto pr-1">
+              <div className="grid max-h-64 grid-cols-[minmax(0,1fr)] gap-1.5 overflow-y-auto pr-1">
                 {filteredTracks.map((item) => {
                   const checked = plTracks.includes(item.id);
                   const src = coverSrc(item.cover);
@@ -675,14 +682,13 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
           <motion.div
             ref={openedRef}
             key={openedPlaylist.id}
-            layout
             initial={{ opacity: 0, y: 18, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -12, scale: 0.97 }}
             transition={{ type: 'spring', stiffness: 360, damping: 28, mass: 0.9 }}
-            className={card + ' grid gap-3.5 ring-1 ring-gold/30 shadow-xl shadow-black/30'}
+            className={card + ' grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3.5 ring-1 ring-gold/30 shadow-xl shadow-black/30'}
           >
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div className="flex min-w-0 items-center gap-3.5">
                 {resolveCover(openedPlaylist.cover) ? (
                   <motion.img
@@ -699,7 +705,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
                   </div>
                 )}
                 <div className="min-w-0">
-                  <h3 className="truncate font-hand text-4xl text-gold">{openedPlaylist.name}</h3>
+                  <h3 className="truncate font-hand text-3xl text-gold sm:text-4xl">{openedPlaylist.name}</h3>
                   <p className="text-xs text-lilac/60">
                     {validCount(openedPlaylist)} {plural(validCount(openedPlaylist), ['трек', 'трека', 'треков'])}
                   </p>
@@ -717,7 +723,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
                 </div>
               </div>
 
-              <div className="flex shrink-0 items-center gap-1.5 self-start">
+              <div className="flex shrink-0 items-center gap-1.5 self-end sm:self-start">
                 <button
                   type="button"
                   onClick={() => startEditPlaylist(openedPlaylist)}
@@ -772,7 +778,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
                 Плейлист пуст — нажми на карандаш, чтобы выбрать треки.
               </p>
             ) : (
-              <div className="grid gap-1.5">
+              <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5">
                 {openedPlaylist.tracks.map((uid, idx) => {
                   const info = pl.tracks.find((c) => c.id === uid);
                   if (!info) return null;
@@ -794,11 +800,11 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
                           openedPlaylist.name
                         )
                       }
-                      className={`group flex items-center gap-3 rounded-2xl p-2.5 text-left transition ${
+                      className={`group flex min-w-0 items-center gap-3 rounded-2xl p-2.5 text-left transition ${
                         isCurrent ? 'bg-coral/20 ring-1 ring-coral/60' : 'bg-ink/45 hover:bg-ink/75'
                       }`}
                     >
-                      <span className="w-4 text-center text-xs tabular-nums text-lilac/45">
+                      <span className="w-4 shrink-0 text-center text-xs tabular-nums text-lilac/45">
                         {isCurrent ? '♪' : idx + 1}
                       </span>
                       <div className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-xl bg-plum">
@@ -862,7 +868,6 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
           return (
             <motion.div
               key={p.id}
-              layout
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.22, delay: Math.min(idx * 0.04, 0.2) }}
@@ -871,7 +876,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
               role="button"
               tabIndex={0}
               onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && toggleOpenPlaylist(p.id)}
-              className={`group relative cursor-pointer rounded-3xl bg-plum/70 p-3 text-left ring-1 transition duration-200 hover:-translate-y-0.5 hover:bg-plum/90 ${
+              className={`group relative min-w-0 cursor-pointer rounded-3xl bg-plum/70 p-3 text-left ring-1 transition duration-200 hover:bg-plum/90 ${
                 isSelected ? 'ring-2 ring-gold shadow-lg shadow-gold/10' : 'ring-white/10'
               }`}
             >
@@ -928,7 +933,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
           type="button"
           whileTap={{ scale: 0.98 }}
           onClick={startNewPlaylist}
-          className="flex min-h-[180px] flex-col items-center justify-center gap-2 rounded-3xl border border-dashed border-white/20 bg-plum/30 p-4 text-center text-lilac/65 transition hover:border-gold/60 hover:bg-plum/50 hover:text-gold"
+          className="flex min-h-[180px] min-w-0 flex-col items-center justify-center gap-2 rounded-3xl border border-dashed border-white/20 bg-plum/30 p-4 text-center text-lilac/65 transition hover:border-gold/60 hover:bg-plum/50 hover:text-gold"
         >
           <span className="grid h-11 w-11 place-items-center rounded-full bg-white/5 ring-1 ring-white/10">
             <Plus size={20} />
@@ -940,49 +945,31 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
   );
 
   return (
-    <div className="grid gap-5">
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5">
       <AnimatePresence>
         {toast && (
           <motion.div
             initial={{ opacity: 0, y: -8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
-            className="rounded-2xl bg-plum px-4 py-2.5 text-center text-xs font-medium text-gold ring-1 ring-gold/30"
+            className="pointer-events-none fixed inset-x-4 top-[max(1rem,env(safe-area-inset-top))] z-[80] mx-auto max-w-sm rounded-2xl bg-plum px-4 py-2.5 text-center text-xs font-medium text-gold shadow-xl ring-1 ring-gold/30"
           >
             {toast}
           </motion.div>
         )}
       </AnimatePresence>
 
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <div className="flex flex-wrap rounded-full bg-plum/70 p-1 ring-1 ring-white/10">
-          <button
-            type="button"
-            onClick={() => setSub('all')}
-            className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 transition ${
-              sub === 'all' ? 'bg-lilac font-semibold text-ink shadow-sm' : 'text-lilac/75 hover:text-lilac'
-            }`}
-          >
+      <div className="flex items-center gap-2 text-sm">
+        <div className="flex min-w-0 flex-1 overflow-x-auto rounded-full bg-plum/70 p-1 ring-1 ring-white/10 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <button type="button" onClick={() => setSub('all')} className={tabCls(sub === 'all')}>
             <Music size={15} />
             <span>Все</span>
           </button>
-          <button
-            type="button"
-            onClick={() => setSub('playlists')}
-            className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 transition ${
-              sub === 'playlists' ? 'bg-lilac font-semibold text-ink shadow-sm' : 'text-lilac/75 hover:text-lilac'
-            }`}
-          >
+          <button type="button" onClick={() => setSub('playlists')} className={tabCls(sub === 'playlists')}>
             <ListMusic size={15} />
             <span>Плейлисты{playlists.length > 0 ? ` (${playlists.length})` : ''}</span>
           </button>
-          <button
-            type="button"
-            onClick={() => setSub('top')}
-            className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 transition ${
-              sub === 'top' ? 'bg-gold font-semibold text-ink shadow-sm' : 'text-lilac/75 hover:text-lilac'
-            }`}
-          >
+          <button type="button" onClick={() => setSub('top')} className={tabCls(sub === 'top', 'gold')}>
             <Trophy size={15} />
             <span>Наш топ{topTracks.length > 0 ? ` (${topTracks.length})` : ''}</span>
           </button>
@@ -991,7 +978,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
         <button
           type="button"
           onClick={() => setAdding((v) => !v)}
-          className={`ml-auto flex items-center gap-1.5 rounded-full px-4 py-2 font-semibold transition active:scale-95 ${
+          className={`flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-2 text-[13px] font-semibold transition active:scale-95 sm:px-4 sm:text-sm ${
             adding ? 'bg-plum text-lilac ring-1 ring-white/20' : 'bg-coral text-ink shadow-md shadow-coral/20'
           }`}
         >
@@ -1006,14 +993,14 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
             initial={{ opacity: 0, y: -8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
-            className={card + ' grid gap-3 ring-1 ring-gold/40'}
+            className={card + ' grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 ring-1 ring-gold/40'}
           >
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <p className="font-hand text-3xl text-gold">Песня дня</p>
                 <p className="truncate text-xs text-lilac/70">{sodDraft.title}</p>
               </div>
-              <button type="button" onClick={() => setSodDraft(null)} className="rounded-full p-1 text-lilac/60 hover:text-lilac">
+              <button type="button" onClick={() => setSodDraft(null)} className="shrink-0 rounded-full p-1 text-lilac/60 hover:text-lilac">
                 <X size={18} />
               </button>
             </div>
@@ -1040,13 +1027,13 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
             exit={{ opacity: 0, height: 0 }}
             className="overflow-hidden"
           >
-            <div className={card + ' grid gap-3'}>
-              <div className="flex items-center justify-between">
-                <div>
+            <div className={card + ' grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3'}>
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
                   <p className="font-hand text-3xl text-gold">Добавить в общий список</p>
                   <p className="text-xs text-lilac/55">Ссылки не занимают место в хранилище</p>
                 </div>
-                <button type="button" onClick={() => setAdding(false)} aria-label="Закрыть" className="rounded-full p-1 text-lilac/60 hover:text-lilac">
+                <button type="button" onClick={() => setAdding(false)} aria-label="Закрыть" className="shrink-0 rounded-full p-1 text-lilac/60 hover:text-lilac">
                   <X size={18} />
                 </button>
               </div>
@@ -1056,7 +1043,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
               />
-              <div className="grid gap-2.5 sm:grid-cols-2">
+              <div className="grid grid-cols-[minmax(0,1fr)] gap-2.5 sm:grid-cols-2">
                 <input
                   className={inp}
                   placeholder="Название трека"
@@ -1105,18 +1092,18 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -10 }}
             transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-            className={card + ' grid gap-3'}
+            className={card + ' grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3'}
           >
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <h2 className="font-hand text-3xl text-gold">Наш музыкальный топ</h2>
-              <span className="text-xs text-lilac/55">по вашим сердечкам</span>
+              <span className="shrink-0 text-xs text-lilac/55">по вашим сердечкам</span>
             </div>
             {topTracks.length === 0 ? (
               <p className="py-6 text-center text-sm text-lilac/55">
                 Нажмите на сердечко у любого трека во вкладке «Все», чтобы собрать ваш рейтинг 💗
               </p>
             ) : (
-              <div className="grid gap-2">
+              <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
                 {topTracks.map(({ track, totalHearts }, idx) => {
                   const rMap = ratings[track.id] || {};
                   const tags = Object.values(rMap).map((x) => x.tag).filter(Boolean);
@@ -1126,7 +1113,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
                       key={track.id}
                       type="button"
                       onClick={() => pl.playById(track.id, topTracks.map((x) => x.track.id), 'Наш топ')}
-                      className={`flex items-center gap-3 rounded-2xl p-3 text-left transition ${
+                      className={`flex min-w-0 items-center gap-3 rounded-2xl p-3 text-left transition ${
                         isCurrent ? 'bg-coral/20 ring-1 ring-coral' : 'bg-ink/50 hover:bg-ink/80'
                       }`}
                     >
@@ -1158,7 +1145,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -10 }}
             transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-            className="grid gap-4"
+            className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4"
           >
             <PlayerCard
               pl={pl}
@@ -1167,7 +1154,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
               onToggleHeart={toggleQuickHeart}
             />
             {pl.track && (
-              <div className="grid gap-3 rounded-2xl bg-plum/60 p-3.5 ring-1 ring-white/10">
+              <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 rounded-2xl bg-plum/60 p-3.5 ring-1 ring-white/10">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0 flex-1">
                     <p className="text-[11px] text-lilac/55">Выбранный трек</p>
@@ -1251,9 +1238,9 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -10 }}
             transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-            className="grid gap-5"
+            className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5"
           >
-            <div className="[&>div>div:last-child]:hidden">
+            <div className="min-w-0 [&>div>div:last-child]:hidden">
               <PlayerCard pl={pl} onRemove={removeById} />
             </div>
             {playlistsBlock}

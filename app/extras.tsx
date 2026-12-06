@@ -91,6 +91,13 @@ const spin = (on: boolean) => ({ animationPlayState: on ? 'running' : 'paused' }
 export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
   const ref = useRef<HTMLAudioElement>(null);
   const ytRef = useRef<HTMLIFrameElement>(null);
+  const ytReady = useRef(false);
+  const ytConfirmed = useRef(false);
+  const lastYtState = useRef(-2);
+  const ytTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const ytInit = useRef<string | null>(null);
+  const kindRef = useRef<UnifiedTrack['kind'] | null>(null);
+
   const [activeId, setActiveId] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState({ cur: 0, dur: 0 });
@@ -117,6 +124,17 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
   );
   const track = idx >= 0 ? tracks[idx] : null;
 
+  const trackRef = useRef(track);
+  trackRef.current = track;
+
+  // Один iframe на всё время, пока играет YouTube: src не меняется, треки меняем командой
+  if (track?.kind !== 'youtube') {
+    ytInit.current = null;
+    ytReady.current = false;
+  } else if (!ytInit.current) {
+    ytInit.current = track.embedId ?? null;
+  }
+
   const stopAudio = () => {
     const a = ref.current;
     if (a) {
@@ -126,27 +144,18 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
     }
   };
 
-  const sendYt = (func: 'playVideo' | 'pauseVideo') => {
-    ytRef.current?.contentWindow?.postMessage(
-      JSON.stringify({ event: 'command', func, args: [] }),
-      '*'
-    );
+  const sendYt = (func: string, args: unknown[] = []) => {
+    ytRef.current?.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args }), '*');
   };
 
-  useEffect(() => {
-    const onMsg = (e: MessageEvent) => {
-      if (typeof e.data !== 'string' || !e.data.startsWith('{')) return;
-      try {
-        const msg = JSON.parse(e.data);
-        const state = msg?.info?.playerState;
-        if (state === 1) setPlaying(true);
-        if (state === 2) setPlaying(false);
-        if (state === 0) step(1);
-      } catch {}
-    };
-    window.addEventListener('message', onMsg);
-    return () => window.removeEventListener('message', onMsg);
-  });
+  const armYtWatchdog = () => {
+    if (ytTimer.current) clearTimeout(ytTimer.current);
+    ytConfirmed.current = false;
+    // Если браузер заблокировал автоплей — не врём в UI, следующий тап запустит видео
+    ytTimer.current = setTimeout(() => {
+      if (!ytConfirmed.current) setPlaying(false);
+    }, 4000);
+  };
 
   const loadTrack = (target: UnifiedTrack) => {
     if (target.kind === 'external') {
@@ -154,10 +163,12 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
       return;
     }
 
+    kindRef.current = target.kind;
     setActiveId(target.id);
     setTime({ cur: 0, dur: 0 });
 
     if (target.kind === 'audio') {
+      if (ytTimer.current) clearTimeout(ytTimer.current);
       const a = ref.current;
       if (!a) return;
       a.src = target.src;
@@ -165,6 +176,11 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
     } else {
       stopAudio();
       setPlaying(true);
+      if (target.kind === 'youtube') {
+        lastYtState.current = -2;
+        armYtWatchdog();
+        if (ytReady.current && target.embedId) sendYt('loadVideoById', [target.embedId]);
+      }
     }
   };
 
@@ -187,10 +203,34 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
     }
   };
 
-  // Media Session: системные кнопки prev/next (шторка, экран блокировки, наушники, клавиатура)
   const stepRef = useRef(step);
   stepRef.current = step;
 
+  // Сообщения от YouTube iframe
+  useEffect(() => {
+    const onMsg = (e: MessageEvent) => {
+      if (e.source !== ytRef.current?.contentWindow) return;
+      if (typeof e.data !== 'string' || !e.data.startsWith('{')) return;
+      try {
+        const msg = JSON.parse(e.data);
+        const state = typeof msg?.info === 'number' ? msg.info : msg?.info?.playerState;
+        if (typeof state !== 'number' || state === lastYtState.current) return; // дедуп
+        lastYtState.current = state;
+        if (state === 1) {
+          ytConfirmed.current = true;
+          setPlaying(true);
+        } else if (state === 2) {
+          setPlaying(false);
+        } else if (state === 0) {
+          stepRef.current(1);
+        }
+      } catch {}
+    };
+    window.addEventListener('message', onMsg);
+    return () => window.removeEventListener('message', onMsg);
+  }, []);
+
+  // Media Session: системные кнопки prev/next (шторка, экран блокировки, наушники, клавиатура)
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
     const ms = navigator.mediaSession;
@@ -218,6 +258,13 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
     });
   }, [track?.id]); // eslint-disable-line
 
+  useEffect(
+    () => () => {
+      if (ytTimer.current) clearTimeout(ytTimer.current);
+    },
+    []
+  );
+
   const toggle = () => {
     if (!track) {
       if (list[0]) loadTrack(list[0]);
@@ -235,6 +282,7 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
       } else {
         sendYt('playVideo');
         setPlaying(true);
+        armYtWatchdog();
       }
     } else {
       setPlaying((p) => !p);
@@ -252,6 +300,8 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
   };
 
   const clear = () => {
+    if (ytTimer.current) clearTimeout(ytTimer.current);
+    kindRef.current = null;
     stopAudio();
     setActiveId(null);
     setPlaying(false);
@@ -264,21 +314,35 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
       <audio
         ref={ref}
         preload="none"
-        onPlay={() => setPlaying(true)}
-        onPause={() => setPlaying(false)}
-        onEnded={() => step(1)}
-        onTimeUpdate={(e) => setTime({ cur: e.currentTarget.currentTime, dur: e.currentTarget.duration || 0 })}
+        // события <audio> считаем только когда активен именно аудио-трек
+        onPlay={() => kindRef.current === 'audio' && setPlaying(true)}
+        onPause={() => kindRef.current === 'audio' && setPlaying(false)}
+        onEnded={() => kindRef.current === 'audio' && stepRef.current(1)}
+        onTimeUpdate={(e) => {
+          if (kindRef.current !== 'audio') return;
+          setTime({ cur: e.currentTarget.currentTime, dur: e.currentTarget.duration || 0 });
+        }}
       />
-      {track && track.kind === 'youtube' && track.embedId && (
+      {track && track.kind === 'youtube' && ytInit.current && (
         <iframe
           ref={ytRef}
-          key={track.embedId}
-          title={track.title}
-          className="pointer-events-none fixed -left-[9999px] top-0 h-[180px] w-[320px] opacity-0"
-          src={`https://www.youtube-nocookie.com/embed/${track.embedId}?autoplay=1&enablejsapi=1&playsinline=1`}
+          key="yt-player"
+          title="YouTube player"
+          // ≥200×200 и в пределах экрана — иначе YouTube может не запустить автоплей
+          className="pointer-events-none fixed bottom-0 right-0 h-[200px] w-[200px] opacity-[0.01]"
+          src={`https://www.youtube-nocookie.com/embed/${ytInit.current}?autoplay=1&enablejsapi=1&playsinline=1&origin=${encodeURIComponent(
+            typeof window !== 'undefined' ? window.location.origin : ''
+          )}`}
           allow="autoplay; encrypted-media"
           onLoad={() => {
+            ytReady.current = true;
             ytRef.current?.contentWindow?.postMessage(JSON.stringify({ event: 'listening' }), '*');
+            const cur = trackRef.current;
+            if (cur?.kind === 'youtube' && cur.embedId && cur.embedId !== ytInit.current) {
+              sendYt('loadVideoById', [cur.embedId]); // пока грузился iframe, успели выбрать другой трек
+            } else {
+              setTimeout(() => sendYt('playVideo'), 400);
+            }
           }}
         />
       )}
@@ -351,7 +415,7 @@ export function PlayerCard({
   const shown = pl.queue ? pl.queue.tracks : pl.tracks;
 
   return (
-    <div className="grid gap-5">
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5">
       <div className="rounded-[2rem] bg-plum/70 p-6 text-center ring-1 ring-white/10">
         {pl.queue && (
           <div className="mb-4 inline-flex max-w-full items-center gap-2 rounded-full bg-gold/15 px-3 py-1 text-xs text-gold ring-1 ring-gold/40">
@@ -434,7 +498,7 @@ export function PlayerCard({
           const active = pl.track?.id === tr.id;
           const hInfo = heartsMap?.[tr.id];
           return (
-            <div key={tr.id} className="group relative">
+            <div key={tr.id} className="group relative min-w-0">
               <button
                 onClick={() =>
                   pl.queue
