@@ -20,14 +20,26 @@ const tabLoading = () => (
     <Loader2 className="animate-spin text-coral" />
   </div>
 );
-const AlbumTab = dynamic(() => import('./tabs/AlbumTab').then((m) => m.AlbumTab), { ssr: false, loading: tabLoading });
-const DrawTab = dynamic(() => import('./tabs/DrawTab').then((m) => m.DrawTab), { ssr: false, loading: tabLoading });
-const MoodTab = dynamic(() => import('./tabs/MoodTab').then((m) => m.MoodTab), { ssr: false, loading: tabLoading });
-const MusicTab = dynamic(() => import('./tabs/MusicTab').then((m) => m.MusicTab), { ssr: false, loading: tabLoading });
+// После нового деплоя старый кусок JS может исчезнуть с хостинга — тогда один раз перезагружаем страницу
+const chunk = <T,>(f: () => Promise<T>) =>
+  f().catch((e) => {
+    try {
+      if (!sessionStorage.getItem('us_chunk_reload')) {
+        sessionStorage.setItem('us_chunk_reload', '1');
+        location.reload();
+      }
+    } catch {}
+    throw e;
+  });
+const AlbumTab = dynamic(() => chunk(() => import('./tabs/AlbumTab')).then((m) => m.AlbumTab), { ssr: false, loading: tabLoading });
+const DrawTab = dynamic(() => chunk(() => import('./tabs/DrawTab')).then((m) => m.DrawTab), { ssr: false, loading: tabLoading });
+const MoodTab = dynamic(() => chunk(() => import('./tabs/MoodTab')).then((m) => m.MoodTab), { ssr: false, loading: tabLoading });
+const MusicTab = dynamic(() => chunk(() => import('./tabs/MusicTab')).then((m) => m.MusicTab), { ssr: false, loading: tabLoading });
 
 export default function App() {
   const [s, setS] = useState<Session | null>(null);
   const [ready, setReady] = useState(false);
+  const [stuck, setStuck] = useState(false);
   const [tab, setTab] = useState<Tab>('home');
   const [surpriseKey, setSurpriseKey] = useState(0);
 
@@ -60,13 +72,31 @@ export default function App() {
   const pl = usePlayer(extraTracks, tab === 'music');
 
   useEffect(() => {
-    sb.auth.getSession().then(({ data }) => {
-      setS(data.session);
-      setReady(true);
-    });
+    // Если сессия не ответила за 7 секунд — показываем кнопки «Перезагрузить / Сбросить вход»
+    const watchdog = setTimeout(() => setStuck(true), 7000);
+    sb.auth
+      .getSession()
+      .then(({ data }) => setS(data.session))
+      .catch(() => setS(null))
+      .finally(() => {
+        clearTimeout(watchdog);
+        setStuck(false);
+        setReady(true);
+      });
     const { data } = sb.auth.onAuthStateChange((_e, x) => setS(x));
-    return () => data.subscription.unsubscribe();
+    return () => {
+      clearTimeout(watchdog);
+      data.subscription.unsubscribe();
+    };
   }, []);
+
+  const resetLogin = () => {
+    try {
+      localStorage.removeItem('us-auth-session');
+      sessionStorage.removeItem('us_auto_login_tried');
+    } catch {}
+    location.reload();
+  };
 
   // Когда приложение открылось и браузер свободен — докачиваем остальные вкладки в фоне
   useEffect(() => {
@@ -95,7 +125,22 @@ export default function App() {
           paddingBottom: 'env(safe-area-inset-bottom)',
         }}
       >
-        <Loader2 className="animate-spin text-coral" />
+        <div className="grid justify-items-center gap-4 px-6 text-center">
+          <Loader2 className="animate-spin text-coral" />
+          {stuck && (
+            <>
+              <p className="text-sm text-lilac/70">Долго подключаемся…</p>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => location.reload()} className="rounded-2xl bg-coral px-4 py-2 text-sm font-semibold text-ink">
+                  Перезагрузить
+                </button>
+                <button type="button" onClick={resetLogin} className="rounded-2xl px-4 py-2 text-sm text-lilac ring-1 ring-white/25">
+                  Сбросить вход
+                </button>
+              </div>
+            </>
+          )}
+        </div>
       </main>
     );
   }

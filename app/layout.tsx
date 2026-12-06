@@ -5,6 +5,7 @@ import './globals.css';
 const ui = Manrope({ subsets: ['latin', 'cyrillic'], variable: '--f-ui' });
 const hand = Caveat({ subsets: ['latin', 'cyrillic'], variable: '--f-hand' });
 const base = process.env.NEXT_PUBLIC_BASE_PATH || '';
+const sbUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 
 export const metadata: Metadata = {
   title: 'Мы',
@@ -32,6 +33,7 @@ export const viewport: Viewport = {
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="ru">
+      <head>{sbUrl && <link rel="preconnect" href={sbUrl} crossOrigin="anonymous" />}</head>
       <body className={`${ui.variable} ${hand.variable} font-sans min-h-screen`}>{children}</body>
     </html>
   );
