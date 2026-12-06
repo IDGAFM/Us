@@ -102,6 +102,8 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
   const lastYtState = useRef(-2);
   const ytTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const ytInit = useRef<string | null>(null);
+  const ytAuto = useRef(true); // iframe создан тапом по YouTube-треку (autoplay) или заранее (прогрев)
+  const [ytWarm, setYtWarm] = useState(false);
   const kindRef = useRef<UnifiedTrack['kind'] | null>(null);
 
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -157,12 +159,23 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
   const trackRef = useRef(track);
   trackRef.current = track;
 
-  // Один iframe на всё время, пока играет YouTube: src не меняется, треки меняем командой
-  if (track?.kind !== 'youtube') {
-    ytInit.current = null;
-    ytReady.current = false;
-  } else if (!ytInit.current) {
-    ytInit.current = track.embedId ?? null;
+  // Прогреваем YouTube-плеер заранее (когда открыта вкладка «Музыка» и в списке есть YouTube-треки):
+  // тап по треку тогда сразу шлёт команду в готовый iframe, а не создаёт его после тапа —
+  // иначе iOS теряет «жест пользователя» и ставит видео на паузу.
+  const warmYtId = useMemo(() => tracks.find((t) => t.kind === 'youtube')?.embedId ?? null, [tracks]);
+  useEffect(() => {
+    if (isMusicTab && warmYtId && !ytWarm) setYtWarm(true);
+  }, [isMusicTab, warmYtId, ytWarm]);
+
+  // Один iframe на всё время: src не меняется, треки меняем командой loadVideoById
+  if (!ytInit.current) {
+    if (track?.kind === 'youtube' && track.embedId) {
+      ytInit.current = track.embedId;
+      ytAuto.current = true;
+    } else if (ytWarm && warmYtId) {
+      ytInit.current = warmYtId;
+      ytAuto.current = false;
+    }
   }
 
   const stopAudio = () => {
@@ -183,7 +196,10 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
     ytConfirmed.current = false;
     // Если браузер заблокировал автоплей — не врём в UI, следующий тап запустит видео
     ytTimer.current = setTimeout(() => {
-      if (!ytConfirmed.current) setPlaying(false);
+      if (!ytConfirmed.current) {
+        setPlaying(false);
+        setBuffering(false);
+      }
     }, 4000);
   };
 
@@ -202,6 +218,7 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
       const a = ref.current;
       if (!a) return;
       retried.current = null;
+      if (ytReady.current) sendYt('pauseVideo');
       setBuffering(true);
       a.src = target.src;
       a.load();
@@ -212,8 +229,12 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
       setPlaying(true);
       if (target.kind === 'youtube') {
         lastYtState.current = -2;
+        setBuffering(true);
         armYtWatchdog();
+        // iframe уже прогрет → команда уходит прямо внутри тапа
         if (ytReady.current && target.embedId) sendYt('loadVideoById', [target.embedId]);
+      } else if (ytReady.current) {
+        sendYt('pauseVideo');
       }
     }
   };
@@ -244,6 +265,7 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
   useEffect(() => {
     const onMsg = (e: MessageEvent) => {
       if (e.source !== ytRef.current?.contentWindow) return;
+      if (kindRef.current !== 'youtube') return; // события прогретого плеера, пока играет не YouTube
       if (typeof e.data !== 'string' || !e.data.startsWith('{')) return;
       try {
         const msg = JSON.parse(e.data);
@@ -252,9 +274,13 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
         lastYtState.current = state;
         if (state === 1) {
           ytConfirmed.current = true;
+          setBuffering(false);
           setPlaying(true);
         } else if (state === 2) {
+          setBuffering(false);
           setPlaying(false);
+        } else if (state === 3) {
+          setBuffering(true);
         } else if (state === 0) {
           stepRef.current(1);
         }
@@ -336,6 +362,7 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
   const clear = () => {
     if (ytTimer.current) clearTimeout(ytTimer.current);
     kindRef.current = null;
+    if (ytReady.current) sendYt('pauseVideo');
     stopAudio();
     setActiveId(null);
     setPlaying(false);
@@ -378,14 +405,14 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
           setTime({ cur: e.currentTarget.currentTime, dur: e.currentTarget.duration || 0 });
         }}
       />
-      {track && track.kind === 'youtube' && ytInit.current && (
+      {ytInit.current && (
         <iframe
           ref={ytRef}
           key="yt-player"
           title="YouTube player"
           // ≥200×200 и в пределах экрана — иначе YouTube может не запустить автоплей
           className="pointer-events-none fixed bottom-0 right-0 h-[200px] w-[200px] opacity-[0.01]"
-          src={`https://www.youtube-nocookie.com/embed/${ytInit.current}?autoplay=1&enablejsapi=1&playsinline=1&origin=${encodeURIComponent(
+          src={`https://www.youtube-nocookie.com/embed/${ytInit.current}?autoplay=${ytAuto.current ? 1 : 0}&enablejsapi=1&playsinline=1&origin=${encodeURIComponent(
             typeof window !== 'undefined' ? window.location.origin : ''
           )}`}
           allow="autoplay; encrypted-media"
@@ -395,7 +422,7 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
             const cur = trackRef.current;
             if (cur?.kind === 'youtube' && cur.embedId && cur.embedId !== ytInit.current) {
               sendYt('loadVideoById', [cur.embedId]); // пока грузился iframe, успели выбрать другой трек
-            } else {
+            } else if (cur?.kind === 'youtube') {
               setTimeout(() => sendYt('playVideo'), 400);
             }
           }}
@@ -735,6 +762,7 @@ export function Surprise({ pl, onClose }: { pl: Player; onClose: () => void }) {
     <motion.div className="fixed inset-0 z-[60] overflow-hidden bg-ink" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
       <video
         src={asset('vid.mp4')}
+        poster={asset('vid-poster.jpg')}
         preload="auto"
         autoPlay
         loop
