@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { sb } from '../../lib/supabase';
 
 const ROOM_CHANNEL_NAME = 'room:couple-space';
 const WATCHED_TABLES = ['settings', 'photos', 'moods', 'songs'] as const;
-type WatchedTable = (typeof WATCHED_TABLES)[number];
+
+// Логические «подписки», которые лежат внутри таблицы settings.
+// Любое изменение settings из БД (postgres_changes) будит и их — это надёжнее одного broadcast.
+const SETTINGS_ALIASES = ['pixel_progress'] as const;
 
 type TableListener = () => void;
 export type PulsePayload = { from: string; at: number };
@@ -12,18 +15,17 @@ type PulseListener = (payload: PulsePayload) => void;
 
 class CoupleRoomSocket {
   private channel: RealtimeChannel | null = null;
-  private listeners = new Map<WatchedTable, Set<TableListener>>();
+  private listeners = new Map<string, Set<TableListener>>();
   private pulseListeners = new Set<PulseListener>();
   private refCount = 0;
   private visibilityBound = false;
   private reconnecting = false;
 
   subscribeTable(table: string, cb: TableListener): () => void {
-    const key = table as WatchedTable;
-    let set = this.listeners.get(key);
+    let set = this.listeners.get(table);
     if (!set) {
       set = new Set();
-      this.listeners.set(key, set);
+      this.listeners.set(table, set);
     }
     set.add(cb);
     this.refCount++;
@@ -34,7 +36,7 @@ class CoupleRoomSocket {
     return () => {
       set?.delete(cb);
       if (set && set.size === 0) {
-        this.listeners.delete(key);
+        this.listeners.delete(table);
       }
       this.refCount = Math.max(0, this.refCount - 1);
       if (this.refCount === 0) {
@@ -69,8 +71,8 @@ class CoupleRoomSocket {
       .catch(() => {});
   }
 
-  private notifyTable(table: string) {
-    const set = this.listeners.get(table as WatchedTable);
+  private fire(table: string) {
+    const set = this.listeners.get(table);
     if (!set) return;
     set.forEach((fn) => {
       try {
@@ -79,14 +81,15 @@ class CoupleRoomSocket {
     });
   }
 
+  private notifyTable(table: string) {
+    this.fire(table);
+    if (table === 'settings') {
+      for (const alias of SETTINGS_ALIASES) this.fire(alias);
+    }
+  }
+
   private notifyAll() {
-    this.listeners.forEach((set) => {
-      set.forEach((fn) => {
-        try {
-          fn();
-        } catch {}
-      });
-    });
+    Array.from(this.listeners.keys()).forEach((table) => this.fire(table));
   }
 
   private createChannel(): RealtimeChannel {
@@ -213,16 +216,27 @@ export function useNow() {
 
 export function useLive<T>(table: string, fetcher: () => Promise<T>, init: T) {
   const [v, setV] = useState<T>(init);
+  const seqRef = useRef(0);
+  const aliveRef = useRef(true);
+
   const reload = useCallback(() => {
-    return fetcher().then(setV);
+    // Применяем только самый свежий ответ: старый запрос не должен затереть новый
+    const id = ++seqRef.current;
+    return fetcher().then((res) => {
+      if (aliveRef.current && id === seqRef.current) setV(res);
+    });
   }, []); // eslint-disable-line
 
   useEffect(() => {
+    aliveRef.current = true;
     void reload();
     const unsub = roomSocket.subscribeTable(table, () => {
       void reload();
     });
-    return unsub;
+    return () => {
+      aliveRef.current = false;
+      unsub();
+    };
   }, [table, reload]);
 
   return [v, reload] as const;

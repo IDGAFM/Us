@@ -791,6 +791,8 @@ export function DrawTab({ me }: { me: string }) {
     return (data?.value as string) || '';
   }, '' as string);
 
+  // 'pixel_progress' в shared/hooks.ts будится и обычными событиями БД по таблице settings,
+  // поэтому прогресс партнёра приходит даже если broadcast потерялся.
   const [progRaw, reloadProg] = useLive('pixel_progress', async () => {
     const { data } = await sb.from('settings').select('value').eq('key', 'pixel_art_progress').maybeSingle();
     return (data?.value as string) || '';
@@ -837,6 +839,8 @@ export function DrawTab({ me }: { me: string }) {
   const [localPainted, setLocalPainted] = useState<number[] | null>(null);
   const paintedRef = useRef<number[] | null>(null);
   const pendingRef = useRef(false);
+  // true → следующее сохранение пишет прогресс «как есть» (сброс), без слияния с базой
+  const replaceRef = useRef(false);
   const strokeColorRef = useRef(0);
   const lastCellRef = useRef<{ row: number; col: number } | null>(null);
   const swipingRef = useRef(false);
@@ -869,6 +873,14 @@ export function DrawTab({ me }: { me: string }) {
     } catch {}
     return board.painted;
   }, [progRaw, board]);
+
+  // Партнёр сменил картину: в прогрессе уже другой id — подтягиваем саму картину.
+  useEffect(() => {
+    try {
+      const o = JSON.parse(progRaw || '');
+      if (o && typeof o.id === 'string' && o.id !== boardRef.current.id) void reloadBoard();
+    } catch {}
+  }, [progRaw]); // eslint-disable-line
 
   useEffect(() => {
     if (!swipingRef.current && !pendingRef.current) {
@@ -1049,10 +1061,25 @@ export function DrawTab({ me }: { me: string }) {
   }, [mode, board, effectivePainted, activeColorIdx, zoom, pan, pxSize, showGrid, hover, tool, brushRadius]);
 
   // Пишем только прогресс (~8 КБ), а не всю картину целиком.
-  const saveProgress = async (b: PixelBoard, painted: number[]) => {
+  // merge=true: перед записью добавляем клетки, которые партнёр успел закрасить (чтобы не затереть их).
+  // merge=false: сброс — пишем ровно то, что у нас.
+  const saveProgress = async (b: PixelBoard, painted: number[], merge = true) => {
+    let out = painted;
+    if (merge) {
+      try {
+        const { data } = await sb.from('settings').select('value').eq('key', 'pixel_art_progress').maybeSingle();
+        const o = JSON.parse((data?.value as string) || '');
+        if (o && o.id === b.id && typeof o.d === 'string') {
+          const remote = unpackDone(o.d, b.target);
+          out = painted.map((v, i) => (v >= 0 ? v : remote[i]));
+        }
+      } catch {
+        /* пишем локальное значение */
+      }
+    }
     const { error } = await sb
       .from('settings')
-      .upsert({ key: 'pixel_art_progress', value: JSON.stringify({ id: b.id, d: packDone(painted, b.target) }) });
+      .upsert({ key: 'pixel_art_progress', value: JSON.stringify({ id: b.id, d: packDone(out, b.target) }) });
     if (error) showToast('Не сохранилось: ' + error.message);
     else roomSocket.broadcastSync('pixel_progress');
   };
@@ -1064,8 +1091,12 @@ export function DrawTab({ me }: { me: string }) {
     }
     const p = paintedRef.current;
     if (!p || !pendingRef.current) return;
-    await saveProgress(boardRef.current, p);
-    if (paintedRef.current === p) pendingRef.current = false;
+    const replace = replaceRef.current;
+    await saveProgress(boardRef.current, p, !replace);
+    if (paintedRef.current === p) {
+      pendingRef.current = false;
+      replaceRef.current = false;
+    }
   };
 
   const commit = (next: number[]) => {
@@ -1078,9 +1109,10 @@ export function DrawTab({ me }: { me: string }) {
     }, 1500);
   };
 
-  const commitNow = (next: number[]) => {
+  const commitNow = (next: number[], replace = false) => {
     paintedRef.current = next;
     pendingRef.current = true;
+    if (replace) replaceRef.current = true;
     setLocalPainted(next);
     void flushNow();
   };
@@ -1092,6 +1124,7 @@ export function DrawTab({ me }: { me: string }) {
     }
     paintedRef.current = null;
     pendingRef.current = false;
+    replaceRef.current = false;
     setLocalPainted(null);
   };
 
@@ -1332,6 +1365,8 @@ export function DrawTab({ me }: { me: string }) {
     await flushNow();
     const b = boardRef.current;
     const painted = getBase();
+    // Пустую картину пропускаем, только если черновика ещё нет.
+    // Если он есть (например, после сброса) — перезаписываем его пустым прогрессом.
     if (!painted.some((v) => v >= 0) && !cfg[`pixel_dm_${b.id}`]) return;
     const meta: DraftMeta = {
       id: b.id,
@@ -2374,7 +2409,7 @@ export function DrawTab({ me }: { me: string }) {
                 )}
                 <button
                   type="button"
-                  onClick={() => commitNow(Array(board.target.length).fill(-1))}
+                  onClick={() => commitNow(Array(board.target.length).fill(-1), true)}
                   title="Очистить клетки"
                   className="rounded-full p-2 text-lilac/70 ring-1 ring-white/15 hover:text-lilac"
                 >
@@ -2499,7 +2534,7 @@ export function DrawTab({ me }: { me: string }) {
             </div>
 
             <div className="flex w-full min-w-0 justify-center">
-                <canvas
+              <canvas
                 ref={boardCanvasRef}
                 onPointerDown={onBoardPointerDown}
                 onPointerMove={onBoardPointerMove}
@@ -2508,9 +2543,9 @@ export function DrawTab({ me }: { me: string }) {
                 onPointerLeave={onBoardPointerLeave}
                 style={{ touchAction: 'none', imageRendering: 'pixelated' }}
                 className={`mx-auto block aspect-square w-full max-w-[min(100%,40dvh)] rounded-2xl bg-[#140D20] ring-1 ring-white/15 select-none sm:max-w-[460px] ${
-                    tool === 'pan' && zoom > 1 ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'
+                  tool === 'pan' && zoom > 1 ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'
                 }`}
-                />
+              />
             </div>
 
             <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
@@ -2805,9 +2840,7 @@ export function DrawTab({ me }: { me: string }) {
                     type="button"
                     onClick={() => startTimelapse(museumSel)}
                     className={`flex items-center gap-1.5 rounded-full px-3.5 py-2 font-semibold transition ${
-                      timelapseActive
-                        ? 'bg-coral text-ink'
-                        : 'bg-gold text-ink'
+                      timelapseActive ? 'bg-coral text-ink' : 'bg-gold text-ink'
                     }`}
                   >
                     {timelapseActive ? <Square size={13} className="fill-ink" /> : <Play size={13} className="fill-ink" />}
