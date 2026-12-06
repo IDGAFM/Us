@@ -1,219 +1,219 @@
 [
- {
-  "title": "Километры и города",
-  "file": "mus/01.mp3",
-  "cover": "img/01.png",
-  "src": "assets/mus/Айскрин - Между нами километры.mp3",
-  "coverSrc": "assets/img/ice.png"
- },
- {
-  "title": "Как делишки у моей малышки",
-  "file": "mus/02.mp3",
-  "cover": "img/02.png",
-  "src": "assets/mus/КАК ДЕЛИШКИ.mp3",
-  "coverSrc": "assets/img/del.png"
- },
- {
-  "title": "Люби меня люби",
-  "file": "mus/03.mp3",
-  "cover": "img/03.png",
-  "src": "assets/mus/Гречка  Люби меня люби (Текст песни).mp3",
-  "coverSrc": "assets/img/loveme.png"
- },
- {
-  "title": "Люби меня",
-  "file": "mus/04.mp3",
-  "cover": "img/04.png",
-  "src": "assets/mus/Люби меня (feat. Sимптом).mp3",
-  "coverSrc": "assets/img/lovemeMiyagi.png"
- },
- {
-  "title": "Counting Stars",
-  "file": "mus/05.mp3",
-  "cover": "img/05.png",
-  "src": "assets/mus/OneRepublic - Counting Stars (Lyrics).mp3",
-  "coverSrc": "assets/img/stars.png"
- },
- {
-  "title": "Әндетемін",
-  "file": "mus/06.mp3",
-  "cover": "img/06.png",
-  "src": "assets/mus/Әндетемін.mp3",
-  "coverSrc": "assets/img/andetem.png"
- },
- {
-  "title": "Men Seni Suyemin",
-  "file": "mus/07.mp3",
-  "cover": "img/07.png",
-  "src": "assets/mus/Son Pascal - Men Seni Süıemin (Lyrics) Сон Паскаль  - Мен Сені Сүйемін (Мәтін, Текст, Караоке).mp3",
-  "coverSrc": "assets/img/menseni.png"
- },
- {
-  "title": "Счастье",
-  "file": "mus/08.mp3",
-  "cover": "img/08.png",
-  "src": "assets/mus/Нервы - Счастье [5EhG-_WckuQ].mp3",
-  "coverSrc": "assets/img/hap.png"
- },
- {
-  "title": "Спи спокойно",
-  "file": "mus/09.mp3",
-  "cover": "img/09.png",
-  "src": "assets/mus/Нервы - Спи спокойно (Слэм и депрессия. Аудио).mp3",
-  "coverSrc": "assets/img/sleep.png"
- },
- {
-  "title": "Ярче и теплее",
-  "file": "mus/10.mp3",
-  "cover": "img/10.png",
-  "src": "assets/mus/Ярче и теплее.mp3",
-  "coverSrc": "assets/img/light.png"
- },
- {
-  "title": "Swim",
-  "file": "mus/11.mp3",
-  "cover": "img/11.png",
-  "src": "assets/mus/Chase Atlantic - SWIM (Official Music Video).mp3",
-  "coverSrc": "assets/img/swim.png"
- },
- {
-  "title": "MEDDLE ABOUT",
-  "file": "mus/12.mp3",
-  "cover": "img/12.png",
-  "src": "assets/mus/Meddle About.mp3",
-  "coverSrc": "assets/img/meddleabout.png"
- },
- {
-  "title": "Половина моя",
-  "file": "mus/13.mp3",
-  "cover": "img/13.png",
-  "src": "assets/mus/Половина моя.mp3",
-  "coverSrc": "assets/img/half.png"
- },
- {
-  "title": "Капкан",
-  "file": "mus/14.mp3",
-  "cover": "img/14.png",
-  "src": "assets/mus/Мот - Капкан (премьера трека, 2016).mp3",
-  "coverSrc": "assets/img/cap.png"
- },
- {
-  "title": "Август",
-  "file": "mus/15.mp3",
-  "cover": "img/15.png",
-  "src": "assets/mus/МОТ - Август - это ты.mp3",
-  "coverSrc": "assets/img/aug.png"
- },
- {
-  "title": "18",
-  "file": "mus/16.mp3",
-  "cover": "img/16.png",
-  "src": "assets/mus/18 (feat. Dequine).mp3",
-  "coverSrc": "assets/img/mde.png"
- },
- {
-  "title": "Алтыным",
-  "file": "mus/17.mp3",
-  "cover": "img/17.png",
-  "src": "assets/mus/Айкын - Алтыным (lyricsтекст песни).mp3",
-  "coverSrc": "assets/img/home.png"
- },
- {
-  "title": "Когда исчезнет слово",
-  "file": "mus/18.mp3",
-  "cover": "img/18.png",
-  "src": "assets/mus/Мот - Когда исчезнет слово (премьера клипа, 2017).mp3",
-  "coverSrc": "assets/img/when.png"
- },
- {
-  "title": "По буквам",
-  "file": "mus/19.mp3",
-  "cover": "img/19.png",
-  "src": "assets/mus/Мот  По буквам (премьера трека, 2018).mp3",
-  "coverSrc": "assets/img/words.png"
- },
- {
-  "title": "Между нами",
-  "file": "mus/20.mp3",
-  "cover": "img/20.png",
-  "src": "assets/mus/Lizer  Между Нами.mp3",
-  "coverSrc": "assets/img/btwus.png"
- },
- {
-  "title": "По уши в тебя влюблен",
-  "file": "mus/21.mp3",
-  "cover": "img/21.png",
-  "src": "assets/mus/Miyagi - По уши в тебя влюблён (Lyric video).mp3",
-  "coverSrc": "assets/img/fallinlove.png"
- },
- {
-  "title": "Самая",
-  "file": "mus/22.mp3",
-  "cover": "img/22.png",
-  "src": "assets/mus/Самая (feat. Amigo).mp3",
-  "coverSrc": "assets/img/samaya.png"
- },
- {
-  "title": "Самая Самая",
-  "file": "mus/23.mp3",
-  "cover": "img/23.png",
-  "src": "assets/mus/Егор Крид - Самая Самая (Премьера клипа, 2014).mp3",
-  "coverSrc": "assets/img/samayasamaya.png"
- },
- {
-  "title": "My love all mine all mine",
-  "file": "mus/24.mp3",
-  "cover": "img/24.png",
-  "src": "assets/mus/Cavetown - My Love Mine All Mine (Mitski Cover).mp3",
-  "coverSrc": "assets/img/myloveall.png"
- },
- {
-  "title": "Поезда",
-  "file": "mus/25.mp3",
-  "cover": "img/25.png",
-  "src": "assets/mus/Поезда.mp3",
-  "coverSrc": "assets/img/train.png"
- },
- {
-  "title": "505",
-  "file": "mus/26.mp3",
-  "cover": "img/26.png",
-  "src": "assets/mus/505.mp3",
-  "coverSrc": "assets/img/505.png"
- },
- {
-  "title": "HEAVEN AND BACK",
-  "file": "mus/27.mp3",
-  "cover": "img/27.png",
-  "src": "assets/mus/Chase Atlantic - HEAVEN AND BACK (Lyrics).mp3",
-  "coverSrc": "assets/img/heaven.png"
- },
- {
-  "title": "Slow down",
-  "file": "mus/28.mp3",
-  "cover": "img/28.png",
-  "src": "assets/mus/Chase Atlantic - Slow Down (Lyrics).mp3",
-  "coverSrc": "assets/img/slowdown.png"
- },
- {
-  "title": "Church",
-  "file": "mus/29.mp3",
-  "cover": "img/29.png",
-  "src": "assets/mus/Chase Atlantic - Church (Lyrics).mp3",
-  "coverSrc": "assets/img/ch.png"
- },
- {
-  "title": "Sex, drugs, ect",
-  "file": "mus/30.mp3",
-  "cover": "img/30.png",
-  "src": "assets/mus/Beach Weather - Sex, Drugs, Etc. (Official Video).mp3",
-  "coverSrc": "assets/img/secdr.png"
- },
- {
-  "title": "I Wanna Be Yours",
-  "file": "mus/31.mp3",
-  "cover": "img/31.png",
-  "src": "assets/mus/Arctic Monkeys - I Wanna Be Yours (Lyrics).mp3",
-  "coverSrc": "assets/img/wanna.png"
- }
+  {
+    "title": "Километры и города",
+    "file": "mus/01.mp3",
+    "cover": "img/01.jpg",
+    "src": "assets/mus/Айскрин - Между нами километры.mp3",
+    "coverSrc": "assets/img/ice.png"
+  },
+  {
+    "title": "Как делишки у моей малышки",
+    "file": "mus/02.mp3",
+    "cover": "img/02.jpg",
+    "src": "assets/mus/КАК ДЕЛИШКИ.mp3",
+    "coverSrc": "assets/img/del.png"
+  },
+  {
+    "title": "Люби меня люби",
+    "file": "mus/03.mp3",
+    "cover": "img/03.jpg",
+    "src": "assets/mus/Гречка  Люби меня люби (Текст песни).mp3",
+    "coverSrc": "assets/img/loveme.png"
+  },
+  {
+    "title": "Люби меня",
+    "file": "mus/04.mp3",
+    "cover": "img/04.jpg",
+    "src": "assets/mus/Люби меня (feat. Sимптом).mp3",
+    "coverSrc": "assets/img/lovemeMiyagi.png"
+  },
+  {
+    "title": "Counting Stars",
+    "file": "mus/05.mp3",
+    "cover": "img/05.jpg",
+    "src": "assets/mus/OneRepublic - Counting Stars (Lyrics).mp3",
+    "coverSrc": "assets/img/stars.png"
+  },
+  {
+    "title": "Әндетемін",
+    "file": "mus/06.mp3",
+    "cover": "img/06.jpg",
+    "src": "assets/mus/Әндетемін.mp3",
+    "coverSrc": "assets/img/andetem.png"
+  },
+  {
+    "title": "Men Seni Suyemin",
+    "file": "mus/07.mp3",
+    "cover": "img/07.jpg",
+    "src": "assets/mus/Son Pascal - Men Seni Süıemin (Lyrics) Сон Паскаль  - Мен Сені Сүйемін (Мәтін, Текст, Караоке).mp3",
+    "coverSrc": "assets/img/menseni.png"
+  },
+  {
+    "title": "Счастье",
+    "file": "mus/08.mp3",
+    "cover": "img/08.jpg",
+    "src": "assets/mus/Нервы - Счастье [5EhG-_WckuQ].mp3",
+    "coverSrc": "assets/img/hap.png"
+  },
+  {
+    "title": "Спи спокойно",
+    "file": "mus/09.mp3",
+    "cover": "img/09.jpg",
+    "src": "assets/mus/Нервы - Спи спокойно (Слэм и депрессия. Аудио).mp3",
+    "coverSrc": "assets/img/sleep.png"
+  },
+  {
+    "title": "Ярче и теплее",
+    "file": "mus/10.mp3",
+    "cover": "img/10.jpg",
+    "src": "assets/mus/Ярче и теплее.mp3",
+    "coverSrc": "assets/img/light.png"
+  },
+  {
+    "title": "Swim",
+    "file": "mus/11.mp3",
+    "cover": "img/11.jpg",
+    "src": "assets/mus/Chase Atlantic - SWIM (Official Music Video).mp3",
+    "coverSrc": "assets/img/swim.png"
+  },
+  {
+    "title": "MEDDLE ABOUT",
+    "file": "mus/12.mp3",
+    "cover": "img/12.jpg",
+    "src": "assets/mus/Meddle About.mp3",
+    "coverSrc": "assets/img/meddleabout.png"
+  },
+  {
+    "title": "Половина моя",
+    "file": "mus/13.mp3",
+    "cover": "img/13.jpg",
+    "src": "assets/mus/Половина моя.mp3",
+    "coverSrc": "assets/img/half.png"
+  },
+  {
+    "title": "Капкан",
+    "file": "mus/14.mp3",
+    "cover": "img/14.jpg",
+    "src": "assets/mus/Мот - Капкан (премьера трека, 2016).mp3",
+    "coverSrc": "assets/img/cap.png"
+  },
+  {
+    "title": "Август",
+    "file": "mus/15.mp3",
+    "cover": "img/15.jpg",
+    "src": "assets/mus/МОТ - Август - это ты.mp3",
+    "coverSrc": "assets/img/aug.png"
+  },
+  {
+    "title": "18",
+    "file": "mus/16.mp3",
+    "cover": "img/16.jpg",
+    "src": "assets/mus/18 (feat. Dequine).mp3",
+    "coverSrc": "assets/img/mde.png"
+  },
+  {
+    "title": "Алтыным",
+    "file": "mus/17.mp3",
+    "cover": "img/17.jpg",
+    "src": "assets/mus/Айкын - Алтыным (lyricsтекст песни).mp3",
+    "coverSrc": "assets/img/home.png"
+  },
+  {
+    "title": "Когда исчезнет слово",
+    "file": "mus/18.mp3",
+    "cover": "img/18.jpg",
+    "src": "assets/mus/Мот - Когда исчезнет слово (премьера клипа, 2017).mp3",
+    "coverSrc": "assets/img/when.png"
+  },
+  {
+    "title": "По буквам",
+    "file": "mus/19.mp3",
+    "cover": "img/19.jpg",
+    "src": "assets/mus/Мот  По буквам (премьера трека, 2018).mp3",
+    "coverSrc": "assets/img/words.png"
+  },
+  {
+    "title": "Между нами",
+    "file": "mus/20.mp3",
+    "cover": "img/20.jpg",
+    "src": "assets/mus/Lizer  Между Нами.mp3",
+    "coverSrc": "assets/img/btwus.png"
+  },
+  {
+    "title": "По уши в тебя влюблен",
+    "file": "mus/21.mp3",
+    "cover": "img/21.jpg",
+    "src": "assets/mus/Miyagi - По уши в тебя влюблён (Lyric video).mp3",
+    "coverSrc": "assets/img/fallinlove.png"
+  },
+  {
+    "title": "Самая",
+    "file": "mus/22.mp3",
+    "cover": "img/22.jpg",
+    "src": "assets/mus/Самая (feat. Amigo).mp3",
+    "coverSrc": "assets/img/samaya.png"
+  },
+  {
+    "title": "Самая Самая",
+    "file": "mus/23.mp3",
+    "cover": "img/23.jpg",
+    "src": "assets/mus/Егор Крид - Самая Самая (Премьера клипа, 2014).mp3",
+    "coverSrc": "assets/img/samayasamaya.png"
+  },
+  {
+    "title": "My love all mine all mine",
+    "file": "mus/24.mp3",
+    "cover": "img/24.jpg",
+    "src": "assets/mus/Cavetown - My Love Mine All Mine (Mitski Cover).mp3",
+    "coverSrc": "assets/img/myloveall.png"
+  },
+  {
+    "title": "Поезда",
+    "file": "mus/25.mp3",
+    "cover": "img/25.jpg",
+    "src": "assets/mus/Поезда.mp3",
+    "coverSrc": "assets/img/train.png"
+  },
+  {
+    "title": "505",
+    "file": "mus/26.mp3",
+    "cover": "img/26.jpg",
+    "src": "assets/mus/505.mp3",
+    "coverSrc": "assets/img/505.png"
+  },
+  {
+    "title": "HEAVEN AND BACK",
+    "file": "mus/27.mp3",
+    "cover": "img/27.jpg",
+    "src": "assets/mus/Chase Atlantic - HEAVEN AND BACK (Lyrics).mp3",
+    "coverSrc": "assets/img/heaven.png"
+  },
+  {
+    "title": "Slow down",
+    "file": "mus/28.mp3",
+    "cover": "img/28.jpg",
+    "src": "assets/mus/Chase Atlantic - Slow Down (Lyrics).mp3",
+    "coverSrc": "assets/img/slowdown.png"
+  },
+  {
+    "title": "Church",
+    "file": "mus/29.mp3",
+    "cover": "img/29.jpg",
+    "src": "assets/mus/Chase Atlantic - Church (Lyrics).mp3",
+    "coverSrc": "assets/img/ch.png"
+  },
+  {
+    "title": "Sex, drugs, ect",
+    "file": "mus/30.mp3",
+    "cover": "img/30.jpg",
+    "src": "assets/mus/Beach Weather - Sex, Drugs, Etc. (Official Video).mp3",
+    "coverSrc": "assets/img/secdr.png"
+  },
+  {
+    "title": "I Wanna Be Yours",
+    "file": "mus/31.mp3",
+    "cover": "img/31.jpg",
+    "src": "assets/mus/Arctic Monkeys - I Wanna Be Yours (Lyrics).mp3",
+    "coverSrc": "assets/img/wanna.png"
+  }
 ]
