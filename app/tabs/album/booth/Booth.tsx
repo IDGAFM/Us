@@ -1,0 +1,238 @@
+import { useMemo, useState } from 'react';
+import { Camera, Loader2, Plus, Trash2 } from 'lucide-react';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { loadBitmap, bmCache } from './assets';
+import { Capture, type Shot } from './Capture';
+import { Decorate, type Editable } from './Decorate';
+import { StripCanvas } from './StripCanvas';
+import { SHOTS, THEMES, esc, parseStrips, uid, type Strip, type ThemeId } from './types';
+
+interface Props {
+  me: string;
+  /** Все строки таблицы settings (key → value), которые уже грузит AlbumTab. */
+  cfg: Record<string, string>;
+  sb: SupabaseClient;
+  reloadCfg: () => Promise<unknown>;
+  /** roomSocket.broadcastSync('settings') — чтобы у партнёра всё обновилось сразу. */
+  sync: () => void;
+  /** Уведомление партнёру в Telegram. */
+  notify: (html: string) => void;
+  /** Положить готовую ленту (JPEG) в общий альбом тем же путём, что и обычная загрузка фото. */
+  toAlbum: (file: File) => void;
+}
+
+type Shoot = { mode: 'new' } | { mode: 'reply'; strip: Strip; ghost: (ImageBitmap | null)[] };
+
+const chip = 'flex items-center gap-1.5 rounded-full px-3.5 py-2 text-sm ring-1 ring-white/15 active:scale-95 disabled:opacity-35';
+const field = 'w-full rounded-xl bg-black/30 px-3 py-2 text-base text-lilac outline-none ring-1 ring-white/15 focus:ring-gold/60';
+
+export function Booth({ me, cfg, sb, reloadCfg, sync, notify, toAlbum }: Props) {
+  const strips = useMemo(() => parseStrips(cfg), [cfg]);
+  const [setup, setSetup] = useState(false);
+  const [draft, setDraft] = useState<{ style: ThemeId; title: string; sub: string; song: string }>({
+    style: 'classic',
+    title: 'Мы',
+    sub: '4 кадра · 1 песня · 2 города',
+    song: '',
+  });
+  const [shoot, setShoot] = useState<Shoot | null>(null);
+  const [editId, setEditId] = useState<string | null>(null);
+  const [busy, setBusy] = useState('');
+  const [toast, setToast] = useState('');
+
+  const say = (t: string) => {
+    setToast(t);
+    setTimeout(() => setToast(''), 2600);
+  };
+
+  /** Читаем свежую запись из базы, меняем и пишем обратно — чтобы не затереть правки партнёра. */
+  const patchStrip = async (id: string, fn: (cur: Strip) => Strip) => {
+    const key = 'booth:' + id;
+    const { data } = await sb.from('settings').select('value').eq('key', key).maybeSingle();
+    if (!data?.value) return false;
+    let cur: Strip;
+    try {
+      cur = JSON.parse(data.value as string) as Strip;
+    } catch {
+      return false;
+    }
+    const { error } = await sb.from('settings').upsert({ key, value: JSON.stringify(fn(cur)) });
+    if (error) {
+      alert('Не сохранилось: ' + error.message);
+      return false;
+    }
+    await reloadCfg();
+    sync();
+    return true;
+  };
+
+  const uploadShots = async (shots: Shot[]): Promise<string[]> => {
+    const paths = await Promise.all(
+      shots.map(async (s) => {
+        const path = `booth/${me}/${uid()}.jpg`;
+        const up = await sb.storage.from('album').upload(path, s.blob, { contentType: 'image/jpeg' });
+        if (up.error) throw up.error;
+        bmCache.set(path, s.bmp); // уже есть в памяти — повторно не качаем
+        return path;
+      }),
+    );
+    return paths;
+  };
+
+  const onShotsDone = async (shots: Shot[]) => {
+    const mode = shoot;
+    setShoot(null);
+    if (!mode) return;
+    setBusy('Загружаю кадры…');
+    try {
+      const paths = await uploadShots(shots);
+      if (mode.mode === 'new') {
+        const strip: Strip = { id: uid(), by: me, ...draft, at: new Date().toISOString(), left: paths, right: [], stickers: [] };
+        const { error } = await sb.from('settings').upsert({ key: 'booth:' + strip.id, value: JSON.stringify(strip) });
+        if (error) throw error;
+        await reloadCfg();
+        sync();
+        notify(`🎞️ <b>Фотобудка:</b> снята первая половина ленты «${esc(strip.title)}». Твоя очередь! 📸`);
+        say('Готово! Партнёру ушло уведомление 💌');
+      } else {
+        const ok = await patchStrip(mode.strip.id, (cur) => ({ ...cur, right: paths }));
+        if (ok) {
+          notify(`🎞️ <b>Фотобудка:</b> вторая половина снята, лента «${esc(mode.strip.title)}» готова! ✨`);
+          setEditId(mode.strip.id);
+        }
+      }
+    } catch (e) {
+      alert('Не загрузилось: ' + ((e as { message?: string })?.message || e));
+    }
+    setBusy('');
+  };
+
+  const startReply = async (strip: Strip) => {
+    setBusy('Готовлю камеру…');
+    const ghost = await Promise.all(Array.from({ length: SHOTS }, (_, i) => loadBitmap(sb, strip.left[i] || '')));
+    setBusy('');
+    setShoot({ mode: 'reply', strip, ghost });
+  };
+
+  const remove = async (s: Strip) => {
+    if (!confirm('Удалить ленту вместе с кадрами?')) return;
+    setBusy('Удаляю…');
+    await sb.storage.from('album').remove([...s.left, ...s.right]).catch(() => {});
+    await sb.from('settings').delete().eq('key', 'booth:' + s.id);
+    [...s.left, ...s.right].forEach((p) => bmCache.delete(p));
+    setEditId(null);
+    await reloadCfg();
+    sync();
+    setBusy('');
+  };
+
+  const saveEdits = async (id: string, v: Editable) => {
+    await patchStrip(id, (cur) => ({ ...cur, style: v.style, title: v.title, sub: v.sub, song: v.song, stickers: v.stickers }));
+  };
+
+  const editing = editId ? strips.find((s) => s.id === editId) : undefined;
+
+  return (
+    <div className="grid gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="font-hand text-3xl">Фотобудка</p>
+        <button onClick={() => setSetup(true)} disabled={!!busy} className="flex items-center gap-1.5 rounded-full bg-coral px-4 py-2 text-sm font-semibold text-ink active:scale-95 disabled:opacity-40">
+          {busy ? <Loader2 size={16} className="animate-spin" /> : <Plus size={16} />}Новая лента
+        </button>
+      </div>
+      {busy && <p className="-mt-2 text-center text-xs text-lilac/60">{busy}</p>}
+
+      {strips.length === 0 ? (
+        <div className="grid place-items-center gap-2 py-10 text-center">
+          <p className="font-hand text-3xl text-lilac/70">Тут пока пусто</p>
+          <p className="max-w-xs text-sm text-lilac/60">Сними свою половину из 4 кадров, а партнёр дополнит ленту своей. Потом можно украсить стикерами.</p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          {strips.map((s) => {
+            const done = s.right.length >= SHOTS;
+            const mine = s.by === me;
+            return (
+              <div key={s.id} className="grid content-start gap-2 rounded-2xl bg-plum/60 p-2 ring-1 ring-white/10">
+                <button disabled={!done} onClick={() => setEditId(s.id)} className="block text-left">
+                  <StripCanvas sb={sb} data={s} scale={0.7} />
+                </button>
+                {done ? (
+                  <button onClick={() => setEditId(s.id)} className={chip + ' justify-center bg-lilac text-ink'}>🎨 Украсить</button>
+                ) : mine ? (
+                  <p className="px-1 text-center text-xs text-lilac/70">Ждём вторую половинку ⏳</p>
+                ) : (
+                  <button onClick={() => void startReply(s)} disabled={!!busy} className={chip + ' justify-center bg-coral text-ink font-semibold'}>
+                    <Camera size={15} />Снять мою половину
+                  </button>
+                )}
+                <button onClick={() => void remove(s)} className="flex items-center justify-center gap-1 text-xs text-coral/80">
+                  <Trash2 size={12} />Удалить
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {setup && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4" onClick={() => setSetup(false)}>
+          <div className="grid w-full max-w-sm gap-3 rounded-3xl bg-[#1d1330] p-4 ring-1 ring-white/15" onClick={(e) => e.stopPropagation()}>
+            <p className="text-center font-hand text-2xl">Новая лента</p>
+            <div className="flex flex-wrap justify-center gap-1.5">
+              {THEMES.map((t) => (
+                <button key={t.id} onClick={() => setDraft({ ...draft, style: t.id })} className={`${chip} ${draft.style === t.id ? 'bg-gold text-ink font-semibold' : ''}`}>
+                  <span>{t.badge}</span>
+                  {t.label}
+                </button>
+              ))}
+            </div>
+            <input className={field} value={draft.title} maxLength={28} placeholder="Заголовок" onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
+            <input className={field} value={draft.sub} maxLength={48} placeholder="Подзаголовок" onChange={(e) => setDraft({ ...draft, sub: e.target.value })} />
+            <input className={field} value={draft.song} maxLength={44} placeholder="Песня (можно потом)" onChange={(e) => setDraft({ ...draft, song: e.target.value })} />
+            <p className="text-center text-xs text-lilac/60">Стиль, надписи и стикеры потом можно менять.</p>
+            <button
+              className="flex items-center justify-center gap-2 rounded-full bg-coral px-5 py-3 font-semibold text-ink active:scale-95"
+              onClick={() => {
+                setSetup(false);
+                setShoot({ mode: 'new' });
+              }}
+            >
+              <Camera size={18} />Начать съёмку
+            </button>
+          </div>
+        </div>
+      )}
+
+      {shoot && (
+        <Capture
+          side={shoot.mode === 'new' ? 'left' : 'right'}
+          ghost={shoot.mode === 'reply' ? shoot.ghost : []}
+          onDone={(shots) => void onShotsDone(shots)}
+          onCancel={() => setShoot(null)}
+        />
+      )}
+
+      {editing && (
+        <Decorate
+          key={editing.id}
+          sb={sb}
+          strip={editing}
+          onSave={(v) => saveEdits(editing.id, v)}
+          onAlbum={(f) => {
+            toAlbum(f);
+            say('Отправляю в альбом…');
+          }}
+          onDelete={() => void remove(editing)}
+          onClose={() => setEditId(null)}
+        />
+      )}
+
+      {toast && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-24 z-[70] grid place-items-center">
+          <span className="rounded-full bg-black/80 px-4 py-2 text-sm text-lilac">{toast}</span>
+        </div>
+      )}
+    </div>
+  );
+}

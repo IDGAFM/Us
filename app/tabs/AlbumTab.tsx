@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, Check, LayoutGrid, Loader2, Lock, Move, Plus, RotateCcw } from 'lucide-react';
+import { ArrowLeft, BookOpen, Check, LayoutGrid, Loader2, Lock, Move, Plus, RotateCcw } from 'lucide-react';
 import { esc, notifyPartner } from '../../lib/notify';
 import { sb } from '../../lib/supabase';
 import { Media } from '../components/Media';
@@ -10,6 +10,7 @@ import { prepare, urlCache } from '../shared/utils';
 import { Book } from './album/Book';
 import { PageSurface } from './album/PageSurface';
 import { Viewer } from './album/Viewer';
+import { Booth } from './album/booth/Booth';
 import { deriveKey, makeCheck, newSalt, openFile, sealFile, verify } from './album/vault';
 import { FRAME_STYLES, PAGE_AR, buildAlbumItems, clamp, defaultSlot, getPhotoStyle, rnd, type AddSlot, type FrameStyle, type LP, type Lay, type PerPage, type SurfaceEntry, useMobile } from './album/helpers';
 
@@ -59,6 +60,7 @@ export function AlbumTab({ me }: { me: string }) {
   const [busy, setBusy] = useState('');
   const [open, setOpen] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
+  const [boothOpen, setBoothOpen] = useState(false);
   const [sel, setSel] = useState<string | null>(null);
   const [perLocal, setPerLocal] = useState<PerPage>(4);
   const [defaultStyle, setDefaultStyle] = useState<FrameStyle>('polaroid');
@@ -317,7 +319,7 @@ export function AlbumTab({ me }: { me: string }) {
     roomSocket.broadcastSync('settings');
   };
 
-  const upload = async (files: FileList | null) => {
+  const upload = async (files: ArrayLike<File> | null) => {
     if (!files) return;
     const list = Array.from(files);
     const startIdx = laid.length;
@@ -470,6 +472,24 @@ export function AlbumTab({ me }: { me: string }) {
   const openedIdx = open ? laid.findIndex((x) => x.id === open) : -1;
   const opened = openedIdx >= 0 ? laid[openedIdx] : (open ? photos.find((x) => x.id === open) : undefined);
 
+  if (boothOpen && vault !== 'on') {
+    return (
+      <div className="grid gap-4">
+        <button onClick={() => setBoothOpen(false)} className={chip + ' w-fit'}><ArrowLeft size={16} />В альбом</button>
+        {busy && <p className="text-center text-xs text-lilac/60">{busy}</p>}
+        <Booth
+          me={me}
+          cfg={cfg}
+          sb={sb}
+          reloadCfg={reloadCfg}
+          sync={() => roomSocket.broadcastSync('settings')}
+          notify={notify}
+          toAlbum={(f) => void upload([f])}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="grid gap-5">
       {vault === 'on' && (
@@ -511,6 +531,10 @@ export function AlbumTab({ me }: { me: string }) {
             </button>
           ))}
         </div>
+
+        {vault !== 'on' && (
+          <button onClick={() => { stopEdit(); setBoothOpen(true); }} className="flex items-center gap-1.5 rounded-full px-4 py-2 ring-1 ring-coral/60 text-coral active:scale-95">🎞️ Фотобудка</button>
+        )}
 
         <label className="ml-auto flex cursor-pointer items-center gap-1 rounded-full bg-coral px-4 py-2 font-semibold text-ink">
           {busy ? <Loader2 className="animate-spin" size={16} /> : <Plus size={16} />}Фото
