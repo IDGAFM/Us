@@ -4,13 +4,18 @@ import { Check, Dices, Disc3, Headphones, Heart, Pause, Play, Plus, RotateCcw, S
 import { esc, notifyPartner } from '../../lib/notify';
 import { sb } from '../../lib/supabase';
 import { fetchSettingsLight } from '../shared/settings';
-import { asset, coverSrc, HeartsRain, usePlayer } from '../extras';
+import { asset, coverSrc, usePlayer } from '../extras';
 import { DateField } from '../components/DateField';
 import { roomSocket, useLive, useNow } from '../shared/hooks';
 import { type SongRatingsMap, type VibeMap } from '../shared/types';
 import { btn, card, inp, plural } from '../shared/ui';
 import { ymd } from '../shared/utils';
 import { signUrl } from '../../lib/mediaStorage';
+import { FxLayer, FX_LIST, fxNotify, pickFx } from '../fx';
+import { SCENARIO_BY_ID, setPendingSurprise, type FxKind } from '../../lib/surprise';
+import { DistanceWeather } from './DistanceWeather';
+import { LettersCard } from './LettersCard';
+import { SurprisePicker } from './SurprisePicker';
 
 type SongOfDay = { trackId: string; note?: string };
 type WishCat = 'place' | 'games' | 'movies' | 'try';
@@ -217,7 +222,9 @@ function NeonHeartPulseOverlay({ mine = false }: { mine?: boolean }) {
 
 export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise: () => void; pl: ReturnType<typeof usePlayer> }) {
   const now = useNow();
-  const [rainKey, setRainKey] = useState(0);
+  const [fx, setFx] = useState<{ kind: FxKind; key: number } | null>(null);
+  const [fxPref, setFxPref] = useState<FxKind | 'random'>('random');
+  const [pickerOpen, setPickerOpen] = useState(false);
   const rm = useReducedMotion();
 
   // Живой «Пульс / Тык»
@@ -626,23 +633,51 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
         <button
           className={btn + ' flex-1'}
           onClick={() => {
-            setRainKey((k) => k + 1);
-            notifyPartner(me, '💗 <b>Тебе отправили дождь из сердечек!</b>');
+            const kind = fxPref === 'random' ? pickFx() : fxPref;
+            setFx({ kind, key: Date.now() });
+            notifyPartner(me, `💗 <b>Тебе отправили ${fxNotify(kind)}!</b>`);
           }}
         >
           💗 Сердечки
         </button>
         <button
           className={btn + ' flex-1'}
-          onClick={() => {
-            notifyPartner(me, '💌 <b>Открыли сюрприз на главной!</b>');
-            onSurprise();
-          }}
+          onClick={() => setPickerOpen(true)}
         >
           💌 Сюрприз
         </button>
       </div>
-      {rainKey > 0 && <HeartsRain key={rainKey} onDone={() => setRainKey(0)} />}
+      <div className="-mt-2 flex flex-wrap items-center justify-center gap-1.5 text-[11px] text-lilac/60">
+        <span>эффект:</span>
+        {([{ id: 'random', emoji: '🎲', label: 'Случайный' }, ...FX_LIST] as { id: FxKind | 'random'; emoji: string; label: string }[]).map((f) => (
+          <button
+            key={f.id}
+            type="button"
+            onClick={() => setFxPref(f.id)}
+            title={f.label}
+            className={`grid h-7 w-7 place-items-center rounded-full text-sm ring-1 transition active:scale-90 ${fxPref === f.id ? 'bg-gold/25 ring-gold' : 'ring-white/15'}`}
+          >
+            {f.emoji}
+          </button>
+        ))}
+      </div>
+      {fx && <FxLayer key={fx.key} kind={fx.kind} onDone={() => setFx(null)} />}
+      <SurprisePicker
+        open={pickerOpen}
+        tracks={pl.tracks}
+        onClose={() => setPickerOpen(false)}
+        onPick={(id, opts) => {
+          const sc = SCENARIO_BY_ID.get(id);
+          if (!sc) return;
+          setPendingSurprise({ id, trackId: opts.trackId, photos: opts.photos });
+          setPickerOpen(false);
+          notifyPartner(me, `💌 <b>Открыли сюрприз:</b> ${esc(sc.label)}`);
+          onSurprise();
+        }}
+      />
+
+      <DistanceWeather me={me} cfg={cfg} reload={reload} />
+      <LettersCard me={me} cfg={cfg} reload={reload} pl={pl} />
 
       {/* Live вайб-статус партнёра */}
       {partnerVibe && (

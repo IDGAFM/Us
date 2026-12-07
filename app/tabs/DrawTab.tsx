@@ -583,13 +583,22 @@ async function pixelateImage(
   cropZoom = 1.3,
   sharp: SharpLevel = 'crisp'
 ): Promise<{ palette: string[]; target: number[] }> {
-  const img = new Image();
-  img.crossOrigin = 'anonymous';
+    const img = new Image();
+  let objUrl = '';
+  try {
+    // fetch с cache:'reload' игнорирует закэшированный ответ без CORS-заголовков
+    const r = await fetch(url, { mode: 'cors', cache: 'reload' });
+    if (!r.ok) throw new Error('fetch ' + r.status);
+    objUrl = URL.createObjectURL(await r.blob());
+  } catch {
+    throw new Error('load');
+  }
   await new Promise<void>((res, rej) => {
     img.onload = () => res();
     img.onerror = () => rej(new Error('load'));
-    img.src = url;
+    img.src = objUrl;
   });
+  URL.revokeObjectURL(objUrl);
 
   await new Promise<void>((r) => setTimeout(r, 0));
 

@@ -1,0 +1,23 @@
+[
+  {
+    "corsRuleName": "github-pages-and-local",
+    "allowedOrigins": [
+      "https://idgafm.github.io",
+      "http://localhost:3000",
+      "http://localhost:3001",
+      "http://127.0.0.1:3000"
+    ],
+    "allowedOperations": [
+      "s3_get",
+      "s3_head",
+      "s3_put",
+      "s3_post",
+      "s3_delete",
+      "b2_download_file_by_id",
+      "b2_download_file_by_name"
+    ],
+    "allowedHeaders": ["*"],
+    "exposeHeaders": ["etag", "content-length", "content-type"],
+    "maxAgeSeconds": 3600
+  }
+]

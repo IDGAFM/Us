@@ -4,6 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { preloadStickers, useBitmaps, useStickerImgs } from './assets';
 import { renderBlob } from './draw';
 import { StripCanvas } from './StripCanvas';
+import { plural } from '../../../shared/ui';
 import { EMOJIS, STICKER_PACK, THEMES, clamp, stickerUrl, uid, type Sticker, type Strip, type ThemeId } from './types';
 
 export interface Editable {
@@ -17,6 +18,8 @@ export interface Editable {
 interface Props {
   sb: SupabaseClient;
   strip: Strip;
+  /** Дата «Мы вместе с» (cfg.since) — для стикера «N дней вместе». */
+  since?: string;
   onSave: (v: Editable) => Promise<void>;
   onAlbum: (file: File) => void;
   onDelete: () => void;
@@ -27,7 +30,7 @@ const chip = 'flex items-center gap-1.5 rounded-full px-3.5 py-2 text-sm ring-1 
 const field = 'w-full rounded-xl bg-black/30 px-3 py-2 text-base text-lilac outline-none ring-1 ring-white/15 focus:ring-gold/60';
 const panel = 'grid gap-2 rounded-2xl bg-plum/70 p-3 ring-1 ring-white/10';
 
-export function Decorate({ sb, strip, onSave, onAlbum, onDelete, onClose }: Props) {
+export function Decorate({ sb, strip, since, onSave, onAlbum, onDelete, onClose }: Props) {
   const [loc, setLoc] = useState<Editable>({
     style: strip.style,
     title: strip.title,
@@ -67,6 +70,11 @@ export function Decorate({ sb, strip, onSave, onAlbum, onDelete, onClose }: Prop
   const L = useBitmaps(sb, strip.left);
   const R = useBitmaps(sb, strip.right);
   const imgs = useStickerImgs(loc.stickers);
+
+  // «N дней вместе» на момент, когда снята лента
+  const sinceMs = since ? new Date(since).getTime() : NaN;
+  const days = Number.isNaN(sinceMs) ? null : Math.max(0, Math.floor((new Date(strip.at).getTime() - sinceMs) / 86400000));
+  const stripDate = new Date(strip.at).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
 
   const picked = loc.stickers.find((s) => s.id === sel) || null;
   const patchSticker = (id: string, p: Partial<Sticker>) => mutate((v) => ({ ...v, stickers: v.stickers.map((s) => (s.id === id ? { ...s, ...p } : s)) }));
@@ -210,6 +218,17 @@ export function Decorate({ sb, strip, onSave, onAlbum, onDelete, onClose }: Prop
               >
                 <Type size={15} />Добавить
               </button>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                disabled={days === null}
+                onClick={() => days !== null && add('txt:' + `${days} ${plural(days, ['день', 'дня', 'дней'])} вместе`, 0.3)}
+                className={chip}
+                title={days === null ? 'Задай дату «Мы вместе с» на главной' : undefined}
+              >
+                💞 {days === null ? 'дни вместе' : `${days} ${plural(days, ['день', 'дня', 'дней'])} вместе`}
+              </button>
+              <button onClick={() => add('txt:' + stripDate, 0.26)} className={chip}>🗓 Дата ленты</button>
             </div>
           </div>
 

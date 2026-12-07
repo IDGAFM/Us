@@ -224,6 +224,7 @@ export function Booth({ me, cfg, sb, reloadCfg, sync, notify, toAlbum }: Props) 
           key={editing.id}
           sb={sb}
           strip={editing}
+          since={cfg.since}
           onSave={(v) => saveEdits(editing.id, v)}
           onAlbum={(f) => {
             toAlbum(f);

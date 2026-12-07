@@ -1,9 +1,9 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
 import { Disc3, ExternalLink, Heart, ListMusic, Loader2, Pause, Play, SkipBack, SkipForward, Trash2, X } from 'lucide-react';
 import playlist from '../lib/playlist.json';
-import { SURPRISE } from '../lib/surprise';
+import { SurpriseShow } from './surprise/SurpriseShow';
 import { isStoredRef, resolveUrls, signUrl, storedKey } from '../lib/mediaStorage';
 import { urlCache } from './shared/utils';
 
@@ -728,106 +728,7 @@ export function HeartsRain({ onDone, n = 26 }: { onDone: () => void; n?: number 
   );
 }
 
-function LoveWords() {
-  const words = useMemo(
-    () => Array.from({ length: 16 }, (_, i) => ({ x: (i * 37) % 92, d: 16 + ((i * 3) % 10), w: -i * 1.7 })),
-    []
-  );
-  return (
-    <div className="pointer-events-none absolute inset-0 overflow-hidden">
-      {words.map((w, i) => (
-        <span key={i} className="absolute bottom-0" style={{ left: `${w.x}%`, animation: `rise ${w.d}s linear ${w.w}s infinite` }}>
-          <span
-            className="inline-block whitespace-nowrap font-hand text-3xl text-coral"
-            style={{ animation: 'sway 5s ease-in-out infinite alternate', textShadow: '0 0 12px #fff8' }}
-          >
-            I Love You
-          </span>
-        </span>
-      ))}
-    </div>
-  );
-}
-
+/** «Сюрприз»: сценарии, акты и фон лежат в ./surprise/* и lib/surprise.ts. Сигнатура прежняя, родителя менять не надо. */
 export function Surprise({ pl, onClose }: { pl: Player; onClose: () => void }) {
-  const [yes, setYes] = useState(false);
-  const [rain, setRain] = useState(false);
-  const [pos, setPos] = useState({ x: 0, y: 0 });
-  useEffect(() => {
-    const i = pl.find(SURPRISE.song);
-    if (i >= 0 && pl.idx !== i) pl.play(i);
-  }, []); // eslint-disable-line
-  const dodge = () => setPos({ x: (Math.random() - 0.5) * 220, y: (Math.random() - 0.5) * 140 });
-  return (
-    <motion.div className="fixed inset-0 z-[60] overflow-hidden bg-ink" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-      <video
-        src={asset('vid.mp4')}
-        poster={asset('vid-poster.jpg')}
-        preload="auto"
-        autoPlay
-        loop
-        muted
-        playsInline
-        className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-40"
-      />
-      <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-ink/60 via-transparent to-ink/80" />
-      <LoveWords />
-      <button
-        type="button"
-        onClick={onClose}
-        aria-label="Закрыть"
-        className="absolute right-4 top-[max(1.25rem,env(safe-area-inset-top))] z-50 grid h-11 w-11 touch-manipulation place-items-center rounded-full border border-white/25 bg-white/10 text-white active:scale-90"
-      >
-        <X size={20} />
-      </button>
-      <div className="relative z-10 mx-auto grid h-full max-w-lg content-center justify-items-center gap-6 px-6 text-center">
-        <Heart className="fill-coral text-coral" size={44} />
-        <h1 className="whitespace-pre-line font-hand text-5xl leading-[3.2rem] text-lilac sm:text-6xl">{SURPRISE.title}</h1>
-        <p className="text-lilac/70">{SURPRISE.sub}</p>
-        <div className="mt-4 flex items-center gap-4">
-          <button
-            className="rounded-2xl bg-coral px-6 py-3 font-semibold text-ink active:scale-95"
-            onClick={() => {
-              setYes(true);
-              setRain(true);
-            }}
-          >
-            {SURPRISE.yes}
-          </button>
-          <motion.button animate={pos} onPointerEnter={dodge} onClick={dodge} className="rounded-2xl px-6 py-3 ring-1 ring-white/25">
-            {SURPRISE.no}
-          </motion.button>
-        </div>
-      </div>
-      {rain && <HeartsRain onDone={() => setRain(false)} />}
-      <AnimatePresence>
-        {yes && (
-          <motion.div
-            className="absolute inset-0 z-20 grid place-items-center bg-black/60 px-5"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setYes(false)}
-          >
-            <motion.div
-              initial={{ scale: 0.9, y: 20 }}
-              animate={{ scale: 1, y: 0 }}
-              onClick={(e) => e.stopPropagation()}
-              className="max-h-[85vh] max-w-md overflow-auto rounded-[2rem] bg-plum p-7 text-center ring-1 ring-white/15"
-            >
-              <h2 className="font-hand text-4xl text-coral">{SURPRISE.replyTitle}</h2>
-              <div className="mt-4 grid gap-3 text-lilac/90">
-                {SURPRISE.reply.map((r) => (
-                  <p key={r}>{r}</p>
-                ))}
-              </div>
-              <button className="mt-6 rounded-2xl bg-coral px-6 py-3 font-semibold text-ink" onClick={() => setYes(false)}>
-                Закрыть
-              </button>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </motion.div>
-  );
+  return <SurpriseShow pl={pl} onClose={onClose} />;
 }
