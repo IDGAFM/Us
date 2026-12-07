@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUp, Check, Copy, Download, ImagePlus, Loader2, Trash2, Type } from 'lucide-react';
+import { ArrowUp, Check, Copy, Download, ImagePlus, Loader2, Minus, Plus, Trash2, Type, X } from 'lucide-react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { preloadStickers, useBitmaps, useStickerImgs } from './assets';
 import { renderBlob } from './draw';
 import { StripCanvas } from './StripCanvas';
+import { StripMetaEditor, type BoothTrack } from './StripMetaEditor';
 import { plural } from '../../../shared/ui';
 import { EMOJIS, STICKER_PACK, THEMES, clamp, stickerUrl, uid, type Sticker, type Strip, type ThemeId } from './types';
 
@@ -18,6 +19,8 @@ export interface Editable {
 interface Props {
   sb: SupabaseClient;
   strip: Strip;
+  cfg?: Record<string, string>;
+  tracks?: BoothTrack[];
   /** Дата «Мы вместе с» (cfg.since) — для стикера «N дней вместе». */
   since?: string;
   onSave: (v: Editable) => Promise<void>;
@@ -30,7 +33,7 @@ const chip = 'flex items-center gap-1.5 rounded-full px-3.5 py-2 text-sm ring-1 
 const field = 'w-full rounded-xl bg-black/30 px-3 py-2 text-base text-lilac outline-none ring-1 ring-white/15 focus:ring-gold/60';
 const panel = 'grid gap-2 rounded-2xl bg-plum/70 p-3 ring-1 ring-white/10';
 
-export function Decorate({ sb, strip, since, onSave, onAlbum, onDelete, onClose }: Props) {
+export function Decorate({ sb, strip, cfg, tracks, since, onSave, onAlbum, onDelete, onClose }: Props) {
   const [loc, setLoc] = useState<Editable>({
     style: strip.style,
     title: strip.title,
@@ -71,13 +74,13 @@ export function Decorate({ sb, strip, since, onSave, onAlbum, onDelete, onClose 
   const R = useBitmaps(sb, strip.right);
   const imgs = useStickerImgs(loc.stickers);
 
-  // «N дней вместе» на момент, когда снята лента
   const sinceMs = since ? new Date(since).getTime() : NaN;
   const days = Number.isNaN(sinceMs) ? null : Math.max(0, Math.floor((new Date(strip.at).getTime() - sinceMs) / 86400000));
   const stripDate = new Date(strip.at).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
 
   const picked = loc.stickers.find((s) => s.id === sel) || null;
-  const patchSticker = (id: string, p: Partial<Sticker>) => mutate((v) => ({ ...v, stickers: v.stickers.map((s) => (s.id === id ? { ...s, ...p } : s)) }));
+  const patchSticker = (id: string, p: Partial<Sticker>) =>
+    mutate((v) => ({ ...v, stickers: v.stickers.map((s) => (s.id === id ? { ...s, ...p } : s)) }));
   const add = (src: string, s: number) => {
     const st: Sticker = { id: uid(), src, x: 0.5, y: 0.3 + Math.random() * 0.4, s, r: 0 };
     mutate((v) => ({ ...v, stickers: [...v.stickers, st] }));
@@ -85,6 +88,10 @@ export function Decorate({ sb, strip, since, onSave, onAlbum, onDelete, onClose 
   };
   const del = (id: string) => {
     mutate((v) => ({ ...v, stickers: v.stickers.filter((s) => s.id !== id) }));
+    setSel((cur) => (cur === id ? null : cur));
+  };
+  const clearStickers = () => {
+    mutate((v) => ({ ...v, stickers: [] }));
     setSel(null);
   };
   const dup = (st: Sticker) => {
@@ -159,18 +166,102 @@ export function Decorate({ sb, strip, since, onSave, onAlbum, onDelete, onClose 
       </div>
 
       <div className="mx-auto grid max-w-3xl gap-5 px-4 pt-2 md:grid-cols-[minmax(0,380px)_1fr]">
-        <StripCanvas
-          sb={sb}
-          data={data}
-          interactive
-          selected={sel}
-          onSelect={setSel}
-          onChange={patchSticker}
-          scale={1.5}
-          className="mx-auto w-full max-w-[380px]"
-        />
+        <div className="grid content-start gap-2.5">
+          <StripCanvas
+            sb={sb}
+            data={data}
+            interactive
+            selected={sel}
+            onSelect={setSel}
+            onChange={patchSticker}
+            onDelete={del}
+            scale={1.5}
+            className="mx-auto w-full max-w-[380px]"
+          />
+          <p className="text-center text-xs text-lilac/55">
+            Тащи стикер пальцем, тяни за жёлтый уголок ⤡ для размера или своди двумя пальцами
+          </p>
+        </div>
 
         <div className="grid content-start gap-3 text-sm">
+          {/* Панель выбранного стикера — сразу сверху, чтобы не искать по странице */}
+          {picked && (
+            <div className="grid gap-2.5 rounded-2xl bg-plum/90 p-3 ring-1 ring-gold/45 shadow-lg">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-gold">Выбранный стикер</span>
+                <button
+                  type="button"
+                  onClick={() => setSel(null)}
+                  className="rounded-full p-1 text-lilac/60 hover:text-lilac"
+                  aria-label="Снять выделение"
+                >
+                  <X size={15} />
+                </button>
+              </div>
+
+              <div className="grid gap-1">
+                <div className="flex items-center justify-between text-xs text-lilac/75">
+                  <span>Размер</span>
+                  <span className="tabular-nums font-medium text-gold">{Math.round(picked.s * 100)}%</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    aria-label="Уменьшить стикер"
+                    onClick={() => patchSticker(picked.id, { s: clamp(+(picked.s - 0.03).toFixed(2), 0.03, 1.2) })}
+                    className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-black/35 text-lilac ring-1 ring-white/15 active:scale-90"
+                  >
+                    <Minus size={14} />
+                  </button>
+                  <input
+                    type="range"
+                    min={0.03}
+                    max={1.2}
+                    step={0.01}
+                    value={picked.s}
+                    onChange={(e) => patchSticker(picked.id, { s: +e.target.value })}
+                    className="w-full accent-[#FF7A93]"
+                  />
+                  <button
+                    type="button"
+                    aria-label="Увеличить стикер"
+                    onClick={() => patchSticker(picked.id, { s: clamp(+(picked.s + 0.03).toFixed(2), 0.03, 1.2) })}
+                    className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-black/35 text-lilac ring-1 ring-white/15 active:scale-90"
+                  >
+                    <Plus size={14} />
+                  </button>
+                </div>
+              </div>
+
+              <label className="grid gap-1 text-xs text-lilac/75">
+                <div className="flex items-center justify-between">
+                  <span>Поворот</span>
+                  <span className="tabular-nums text-lilac/60">{Math.round(picked.r)}°</span>
+                </div>
+                <input
+                  type="range"
+                  min={-180}
+                  max={180}
+                  step={1}
+                  value={Math.round(picked.r)}
+                  onChange={(e) => patchSticker(picked.id, { r: +e.target.value })}
+                  className="w-full accent-[#FFD58A]"
+                />
+              </label>
+
+              <div className="flex flex-wrap gap-1.5">
+                <button className={chip} onClick={() => toFront(picked.id)}><ArrowUp size={14} />Наверх</button>
+                <button className={chip} onClick={() => dup(picked)}><Copy size={14} />Дубль</button>
+                {picked.src.startsWith('img:') && (
+                  <button className={chip} onClick={() => patchSticker(picked.id, { flip: !picked.flip })}>⇋ Зеркало</button>
+                )}
+                <button className={chip + ' ml-auto bg-coral/20 text-coral ring-coral/40'} onClick={() => del(picked.id)}>
+                  <Trash2 size={14} />Удалить
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className={panel}>
             <span className="text-xs text-lilac/70">Стиль ленты</span>
             <div className="flex flex-wrap gap-1.5">
@@ -184,17 +275,23 @@ export function Decorate({ sb, strip, since, onSave, onAlbum, onDelete, onClose 
           </div>
 
           <div className={panel}>
-            <span className="text-xs text-lilac/70">Надписи на ленте</span>
-            <input className={field} value={loc.title} maxLength={28} placeholder="Заголовок" onChange={(e) => mutate((v) => ({ ...v, title: e.target.value }))} />
-            <input className={field} value={loc.sub} maxLength={48} placeholder="Подзаголовок (4 кадра · 1 песня · 2 города)" onChange={(e) => mutate((v) => ({ ...v, sub: e.target.value }))} />
-            <input className={field} value={loc.song} maxLength={44} placeholder="Песня внизу ленты" onChange={(e) => mutate((v) => ({ ...v, song: e.target.value }))} />
+            <span className="text-xs text-lilac/70">Надписи, песня и города</span>
+            <StripMetaEditor
+              sb={sb}
+              cfg={cfg}
+              tracks={tracks}
+              title={loc.title}
+              sub={loc.sub}
+              song={loc.song}
+              onChange={(patch) => mutate((v) => ({ ...v, ...patch }))}
+            />
           </div>
 
           <div className={panel}>
             <span className="text-xs text-lilac/70">Стикеры — нажми, чтобы добавить на ленту</span>
             <div className="grid grid-cols-4 gap-2 sm:grid-cols-6 md:grid-cols-4">
               {STICKER_PACK.map((s) => (
-                <button key={s.id} onClick={() => add('img:' + s.id, 0.38)} title={s.label} className="grid aspect-square place-items-center rounded-xl bg-black/25 p-1.5 ring-1 ring-white/10 active:scale-95">
+                <button key={s.id} onClick={() => add('img:' + s.id, 0.24)} title={s.label} className="grid aspect-square place-items-center rounded-xl bg-black/25 p-1.5 ring-1 ring-white/10 active:scale-95">
                   <img src={stickerUrl(s.id)} alt={s.label} className="max-h-full max-w-full object-contain" draggable={false} />
                 </button>
               ))}
@@ -211,7 +308,7 @@ export function Decorate({ sb, strip, since, onSave, onAlbum, onDelete, onClose 
               <button
                 disabled={!txt.trim()}
                 onClick={() => {
-                  add('txt:' + txt.trim(), 0.5);
+                  add('txt:' + txt.trim(), 0.34);
                   setTxt('');
                 }}
                 className={chip + ' shrink-0'}
@@ -222,38 +319,55 @@ export function Decorate({ sb, strip, since, onSave, onAlbum, onDelete, onClose 
             <div className="flex flex-wrap gap-1.5">
               <button
                 disabled={days === null}
-                onClick={() => days !== null && add('txt:' + `${days} ${plural(days, ['день', 'дня', 'дней'])} вместе`, 0.3)}
+                onClick={() => days !== null && add('txt:' + `${days} ${plural(days, ['день', 'дня', 'дней'])} вместе`, 0.26)}
                 className={chip}
                 title={days === null ? 'Задай дату «Мы вместе с» на главной' : undefined}
               >
                 💞 {days === null ? 'дни вместе' : `${days} ${plural(days, ['день', 'дня', 'дней'])} вместе`}
               </button>
-              <button onClick={() => add('txt:' + stripDate, 0.26)} className={chip}>🗓 Дата ленты</button>
+              <button onClick={() => add('txt:' + stripDate, 0.24)} className={chip}>🗓 Дата ленты</button>
             </div>
-          </div>
 
-          <div className={panel}>
-            {!picked ? (
-              <p className="text-center text-xs text-lilac/60">Коснись стикера на ленте: тащи пальцем, двумя пальцами — размер и поворот.</p>
-            ) : (
-              <>
-                <label className="grid gap-1 text-xs text-lilac/70">
-                  Размер
-                  <input type="range" min={0.04} max={1.2} step={0.01} value={picked.s} onChange={(e) => patchSticker(picked.id, { s: +e.target.value })} className="w-full accent-[#FF7A93]" />
-                </label>
-                <label className="grid gap-1 text-xs text-lilac/70">
-                  Поворот
-                  <input type="range" min={-180} max={180} step={1} value={Math.round(picked.r)} onChange={(e) => patchSticker(picked.id, { r: +e.target.value })} className="w-full accent-[#FFD58A]" />
-                </label>
-                <div className="flex flex-wrap gap-1.5">
-                  <button className={chip} onClick={() => toFront(picked.id)}><ArrowUp size={14} />Наверх</button>
-                  <button className={chip} onClick={() => dup(picked)}><Copy size={14} />Дубль</button>
-                  {picked.src.startsWith('img:') && (
-                    <button className={chip} onClick={() => patchSticker(picked.id, { flip: !picked.flip })}>⇋ Зеркало</button>
-                  )}
-                  <button className={chip + ' ml-auto text-coral'} onClick={() => del(picked.id)}><Trash2 size={14} />Убрать</button>
+            {loc.stickers.length > 0 && (
+              <div className="mt-1 grid gap-1.5 border-t border-white/10 pt-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs text-lilac/70">На ленте ({loc.stickers.length})</span>
+                  <button type="button" onClick={clearStickers} className="text-xs text-coral hover:underline">
+                    Очистить все
+                  </button>
                 </div>
-              </>
+                <div className="flex flex-wrap gap-1.5">
+                  {loc.stickers.map((st) => {
+                    const isSel = sel === st.id;
+                    const label = st.src.startsWith('img:')
+                      ? STICKER_PACK.find((p) => p.id === st.src.slice(4))?.label || 'Стикер'
+                      : st.src.slice(4);
+                    return (
+                      <div
+                        key={st.id}
+                        className={`flex items-center gap-1.5 rounded-full py-1 pl-2.5 pr-1.5 text-xs ring-1 transition ${
+                          isSel ? 'bg-coral/25 text-lilac ring-coral' : 'bg-black/30 text-lilac/80 ring-white/15'
+                        }`}
+                      >
+                        <button type="button" onClick={() => setSel(st.id)} className="flex items-center gap-1.5">
+                          {st.src.startsWith('img:') && (
+                            <img src={stickerUrl(st.src.slice(4))} alt="" className="h-4 w-4 object-contain" />
+                          )}
+                          <span className="max-w-[110px] truncate">{label}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => del(st.id)}
+                          aria-label="Удалить стикер"
+                          className="grid h-5 w-5 place-items-center rounded-full bg-white/10 text-coral hover:bg-coral hover:text-ink"
+                        >
+                          <X size={11} />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             )}
           </div>
 

@@ -1,11 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Camera, Loader2, Plus, Trash2 } from 'lucide-react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { removeMedia, uploadMedia } from '../../../../lib/mediaStorage';
+import { plural } from '../../../shared/ui';
 import { loadBitmap, bmCache } from './assets';
 import { Capture, type Shot } from './Capture';
 import { Decorate, type Editable } from './Decorate';
 import { StripCanvas } from './StripCanvas';
+import { StripMetaEditor, extractWeatherCities, type BoothTrack } from './StripMetaEditor';
 import { SHOTS, THEMES, esc, parseStrips, uid, type Strip, type ThemeId } from './types';
 
 interface Props {
@@ -13,6 +15,8 @@ interface Props {
   /** Все строки таблицы settings (key → value), которые уже грузит AlbumTab. */
   cfg: Record<string, string>;
   sb: SupabaseClient;
+  /** Треки из MusicTab (pl.tracks), если переданы из AlbumTab. */
+  tracks?: BoothTrack[];
   reloadCfg: () => Promise<unknown>;
   /** roomSocket.broadcastSync('settings') — чтобы у партнёра всё обновилось сразу. */
   sync: () => void;
@@ -25,17 +29,29 @@ interface Props {
 type Shoot = { mode: 'new' } | { mode: 'reply'; strip: Strip; ghost: (ImageBitmap | null)[] };
 
 const chip = 'flex items-center gap-1.5 rounded-full px-3.5 py-2 text-sm ring-1 ring-white/15 active:scale-95 disabled:opacity-35';
-const field = 'w-full rounded-xl bg-black/30 px-3 py-2 text-base text-lilac outline-none ring-1 ring-white/15 focus:ring-gold/60';
 
-export function Booth({ me, cfg, sb, reloadCfg, sync, notify, toAlbum }: Props) {
+export function Booth({ me, cfg, sb, tracks, reloadCfg, sync, notify, toAlbum }: Props) {
   const strips = useMemo(() => parseStrips(cfg), [cfg]);
+  const homeCities = useMemo(() => extractWeatherCities(cfg), [cfg]);
   const [setup, setSetup] = useState(false);
   const [draft, setDraft] = useState<{ style: ThemeId; title: string; sub: string; song: string }>({
     style: 'classic',
     title: 'Мы',
-    sub: '4 кадра · 1 песня · 2 города',
+    sub: '4 кадра · 0 песен · 2 города',
     song: '',
   });
+
+  // Подставляем реальное число городов из HomeTab при открытии модалки
+  useEffect(() => {
+    const cnt = homeCities.length || 2;
+    const songCnt = draft.song.trim() ? 1 : 0;
+    setDraft((d) => ({
+      ...d,
+      sub: `4 кадра · ${songCnt} ${plural(songCnt, ['песня', 'песни', 'песен'])} · ${cnt} ${plural(cnt, ['город', 'города', 'городов'])}`,
+    }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [homeCities.join('|')]);
+
   const [shoot, setShoot] = useState<Shoot | null>(null);
   const [editId, setEditId] = useState<string | null>(null);
   const [busy, setBusy] = useState('');
@@ -46,7 +62,6 @@ export function Booth({ me, cfg, sb, reloadCfg, sync, notify, toAlbum }: Props) 
     setTimeout(() => setToast(''), 2600);
   };
 
-  /** Читаем свежую запись из базы, меняем и пишем обратно — чтобы не затереть правки партнёра. */
   const patchStrip = async (id: string, fn: (cur: Strip) => Strip) => {
     const key = 'booth:' + id;
     const { data } = await sb.from('settings').select('value').eq('key', key).maybeSingle();
@@ -71,14 +86,14 @@ export function Booth({ me, cfg, sb, reloadCfg, sync, notify, toAlbum }: Props) 
     const res = await Promise.allSettled(
       shots.map(async (s) => {
         const path = await uploadMedia(`booth/${me}/${uid()}.jpg`, s.blob, 'image/jpeg');
-        bmCache.set(path, s.bmp); // уже есть в памяти — повторно не качаем
+        bmCache.set(path, s.bmp);
         return path;
       }),
     );
     const ok = res.filter((r): r is PromiseFulfilledResult<string> => r.status === 'fulfilled').map((r) => r.value);
     const bad = res.find((r): r is PromiseRejectedResult => r.status === 'rejected');
     if (bad) {
-      await removeMedia(ok); // не оставляем наполовину загруженную ленту
+      await removeMedia(ok);
       ok.forEach((p) => bmCache.delete(p));
       throw bad.reason;
     }
@@ -182,8 +197,8 @@ export function Booth({ me, cfg, sb, reloadCfg, sync, notify, toAlbum }: Props) 
       )}
 
       {setup && (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4" onClick={() => setSetup(false)}>
-          <div className="grid w-full max-w-sm gap-3 rounded-3xl bg-[#1d1330] p-4 ring-1 ring-white/15" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/70 p-4" onClick={() => setSetup(false)}>
+          <div className="my-auto grid w-full max-w-sm gap-3 rounded-3xl bg-[#1d1330] p-4 ring-1 ring-white/15" onClick={(e) => e.stopPropagation()}>
             <p className="text-center font-hand text-2xl">Новая лента</p>
             <div className="flex flex-wrap justify-center gap-1.5">
               {THEMES.map((t) => (
@@ -193,9 +208,15 @@ export function Booth({ me, cfg, sb, reloadCfg, sync, notify, toAlbum }: Props) 
                 </button>
               ))}
             </div>
-            <input className={field} value={draft.title} maxLength={28} placeholder="Заголовок" onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
-            <input className={field} value={draft.sub} maxLength={48} placeholder="Подзаголовок" onChange={(e) => setDraft({ ...draft, sub: e.target.value })} />
-            <input className={field} value={draft.song} maxLength={44} placeholder="Песня (можно потом)" onChange={(e) => setDraft({ ...draft, song: e.target.value })} />
+            <StripMetaEditor
+              sb={sb}
+              cfg={cfg}
+              tracks={tracks}
+              title={draft.title}
+              sub={draft.sub}
+              song={draft.song}
+              onChange={(patch) => setDraft((d) => ({ ...d, ...patch }))}
+            />
             <p className="text-center text-xs text-lilac/60">Стиль, надписи и стикеры потом можно менять.</p>
             <button
               className="flex items-center justify-center gap-2 rounded-full bg-coral px-5 py-3 font-semibold text-ink active:scale-95"
@@ -224,6 +245,8 @@ export function Booth({ me, cfg, sb, reloadCfg, sync, notify, toAlbum }: Props) 
           key={editing.id}
           sb={sb}
           strip={editing}
+          cfg={cfg}
+          tracks={tracks}
           since={cfg.since}
           onSave={(v) => saveEdits(editing.id, v)}
           onAlbum={(f) => {

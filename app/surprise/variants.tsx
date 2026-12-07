@@ -256,6 +256,7 @@ export function HeartAct(p: HeartProps) {
 }
 
 /** Контур сердца «рисуется» линией, потом заливается и бьётся. */
+/** Контур сердца «рисуется» линией, потом заливается и бьётся. */
 function HeartDraw({ theme }: { theme: ThemeDef }) {
   const d = useMemo(() => {
     let s = '';
@@ -269,9 +270,41 @@ function HeartDraw({ theme }: { theme: ThemeDef }) {
   }, []);
   return (
     <div className="pointer-events-none absolute inset-x-0 top-[6%] flex h-[52%] items-center justify-center">
-      <motion.svg viewBox="-19 -15 38 34" className="h-full w-auto max-w-[80vw]" style={{ overflow: 'visible', filter: `drop-shadow(0 0 10px ${theme.accent})` }} animate={{ scale: [1, 1.05, 1] }} transition={{ delay: 3.4, repeat: Infinity, duration: 1.4 }}>
-        <motion.path d={d} fill={theme.accent} stroke={theme.accent} strokeWidth={0.7} strokeLinejoin="round" initial={{ pathLength: 0, fillOpacity: 0 }} animate={{ pathLength: 1, fillOpacity: 0.28 }} transition={{ pathLength: { duration: 2.4, ease: 'easeInOut' }, fillOpacity: { delay: 2.3, duration: 1 } }} />
-        <motion.path d={d} transform="scale(.78)" fill="none" stroke={theme.accent2} strokeWidth={0.5} strokeLinejoin="round" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ delay: 0.9, duration: 2.4, ease: 'easeInOut' }} />
+      <motion.svg
+        viewBox="-19 -15 38 34"
+        className="h-full w-auto max-w-[80vw]"
+        style={{ overflow: 'visible', filter: `drop-shadow(0 0 10px ${theme.accent})` }}
+        animate={{ scale: [1, 1.05, 1] }}
+        transition={{ delay: 3.4, repeat: Infinity, duration: 1.4 }}
+      >
+        <motion.path
+          d={d}
+          pathLength={1}
+          strokeDasharray={1}
+          fill={theme.accent}
+          stroke={theme.accent}
+          strokeWidth={0.7}
+          strokeLinejoin="round"
+          initial={{ strokeDashoffset: 1, fillOpacity: 0 }}
+          animate={{ strokeDashoffset: 0, fillOpacity: 0.28 }}
+          transition={{
+            strokeDashoffset: { duration: 2.4, ease: 'easeInOut' },
+            fillOpacity: { delay: 2.3, duration: 1 },
+          }}
+        />
+        <motion.path
+          d={d}
+          pathLength={1}
+          strokeDasharray={1}
+          transform="scale(.78)"
+          fill="none"
+          stroke={theme.accent2}
+          strokeWidth={0.5}
+          strokeLinejoin="round"
+          initial={{ strokeDashoffset: 1 }}
+          animate={{ strokeDashoffset: 0 }}
+          transition={{ delay: 0.9, duration: 2.4, ease: 'easeInOut' }}
+        />
       </motion.svg>
     </div>
   );

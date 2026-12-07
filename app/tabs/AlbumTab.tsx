@@ -3,18 +3,21 @@ import { ArrowLeft, BookOpen, Check, LayoutGrid, Loader2, Lock, Move, Plus, Rota
 import { esc, notifyPartner } from '../../lib/notify';
 import { sb } from '../../lib/supabase';
 import { fetchSettingsLight } from '../shared/settings';
+import { usePlayer } from '../extras';
 import { Media } from '../components/Media';
 import { roomSocket, useLive } from '../shared/hooks';
-import { type Photo, type PhotoReaction, type PhotoReactions } from '../shared/types';
+import { type Photo, type PhotoReaction, type PhotoReactions, type Song } from '../shared/types';
 import { card, inp } from '../shared/ui';
 import { prepare, urlCache } from '../shared/utils';
 import { Book } from './album/Book';
 import { PageSurface } from './album/PageSurface';
 import { Viewer } from './album/Viewer';
 import { Booth } from './album/booth/Booth';
+import { type BoothTrack } from './album/booth/StripMetaEditor';
 import { deriveKey, makeCheck, newSalt, openFile, sealFile, verify } from './album/vault';
 import { FRAME_STYLES, PAGE_AR, buildAlbumItems, clamp, defaultSlot, getPhotoStyle, rnd, type AddSlot, type FrameStyle, type LP, type Lay, type PerPage, type SurfaceEntry, useMobile } from './album/helpers';
 import { removeMedia, resolveUrls, uploadMedia } from '../../lib/mediaStorage';
+
 export const chip = 'flex items-center gap-1.5 rounded-full px-3.5 py-2 text-sm ring-1 ring-white/15 active:scale-95 disabled:opacity-35';
 
 function parseReactions(raw?: string): PhotoReactions {
@@ -39,7 +42,7 @@ function parseReactions(raw?: string): PhotoReactions {
   }
 }
 
-export function AlbumTab({ me }: { me: string }) {
+export function AlbumTab({ me, tracks }: { me: string; tracks?: BoothTrack[] }) {
   const [allPhotos, reload] = useLive<Photo[]>('photos', async () => {
     const { data } = await sb.from('photos').select('*').order('created_at', { ascending: true });
     const rows = (data || []) as Photo[];
@@ -49,6 +52,23 @@ export function AlbumTab({ me }: { me: string }) {
     return rows;
   }, []);
   const [cfg, reloadCfg] = useLive('settings', fetchSettingsLight, {} as Record<string, string>);
+  const [songs] = useLive<Song[]>('songs', async () => {
+    const { data } = await sb.from('songs').select('*').order('created_at', { ascending: true });
+    return (data || []) as Song[];
+  }, []);
+  const extraTracks = useMemo(
+    () =>
+      songs.map((s) => ({
+        id: 'db:' + s.id,
+        title: s.title || s.url,
+        src: s.url,
+        note: s.note || undefined,
+      })),
+    [songs],
+  );
+  const fallbackPl = usePlayer(extraTracks);
+  const boothTracks = tracks && tracks.length > 0 ? tracks : fallbackPl.tracks;
+
   const mobile = useMobile();
   const [book, setBook] = useState(true);
   const [g, setG] = useState(0);
@@ -484,6 +504,7 @@ export function AlbumTab({ me }: { me: string }) {
           me={me}
           cfg={cfg}
           sb={sb}
+          tracks={boothTracks}
           reloadCfg={reloadCfg}
           sync={() => roomSocket.broadcastSync('settings')}
           notify={notify}
