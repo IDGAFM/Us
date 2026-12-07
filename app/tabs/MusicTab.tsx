@@ -66,6 +66,8 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
   const [confirmDelPl, setConfirmDelPl] = useState<string | null>(null);
   const [toast, setToast] = useState('');
   const openedRef = useRef<HTMLDivElement>(null);
+  const sodRef = useRef<HTMLDivElement>(null);
+  const sodInputRef = useRef<HTMLInputElement>(null);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -200,6 +202,10 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
   const openSodPicker = (trackId: string, trackTitle: string) => {
     setSodDraft({ trackId, title: trackTitle });
     setSodNote(songOfDay?.trackId === trackId ? songOfDay.note || '' : '');
+    setTimeout(() => {
+      sodRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      sodInputRef.current?.focus({ preventScroll: true });
+    }, 60);
   };
 
   const saveSongOfDay = async () => {
@@ -967,31 +973,47 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
       <AnimatePresence>
         {sodDraft && (
           <motion.div
-            initial={{ opacity: 0, y: -8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
-            className={card + ' grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 ring-1 ring-gold/40'}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setSodDraft(null)}
+            className="fixed inset-0 z-[90] grid place-items-center bg-black/65 p-4 backdrop-blur-xs"
           >
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <p className="font-hand text-3xl text-gold">Песня дня</p>
-                <p className="truncate text-xs text-lilac/70">{sodDraft.title}</p>
+            <motion.div
+              ref={sodRef}
+              initial={{ opacity: 0, scale: 0.96, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 10 }}
+              onClick={(e) => e.stopPropagation()}
+              className={card + ' grid w-full max-w-md grid-cols-[minmax(0,1fr)] gap-3.5 ring-1 ring-gold/45'}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="font-hand text-3xl text-gold">Песня дня</p>
+                  <p className="truncate text-xs text-lilac/75">{sodDraft.title}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSodDraft(null)}
+                  className="shrink-0 rounded-full p-1 text-lilac/60 hover:text-lilac"
+                >
+                  <X size={18} />
+                </button>
               </div>
-              <button type="button" onClick={() => setSodDraft(null)} className="shrink-0 rounded-full p-1 text-lilac/60 hover:text-lilac">
-                <X size={18} />
+              <input
+                ref={sodInputRef}
+                autoFocus
+                className={inp + ' text-sm'}
+                maxLength={80}
+                placeholder="Короткая подпись: почему именно она сегодня? (необязательно)"
+                value={sodNote}
+                onChange={(e) => setSodNote(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && saveSongOfDay()}
+              />
+              <button type="button" className={btn} onClick={saveSongOfDay} disabled={sodBusy}>
+                {sodBusy ? 'Сохраняю…' : 'Закрепить на главной'}
               </button>
-            </div>
-            <input
-              className={inp + ' text-sm'}
-              maxLength={80}
-              placeholder="Короткая подпись: почему именно она сегодня? (необязательно)"
-              value={sodNote}
-              onChange={(e) => setSodNote(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && saveSongOfDay()}
-            />
-            <button type="button" className={btn} onClick={saveSongOfDay} disabled={sodBusy}>
-              {sodBusy ? 'Сохраняю…' : 'Закрепить на главной'}
-            </button>
+            </motion.div>
           </motion.div>
         )}
       </AnimatePresence>

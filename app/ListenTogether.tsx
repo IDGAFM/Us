@@ -6,13 +6,7 @@ import { sb } from '../lib/supabase';
 import type { Player } from './extras';
 import { roomSocket, useLive } from './shared/hooks';
 import { fetchSettingsLight } from './shared/settings';
-
-/* «Слушаем вместе».
-   Состояние сессии лежит в settings: key = "listen", value = JSON {trackId, by, playing, pos, at, v}:
-     pos — позиция в секундах на момент at (Date.now() автора), playing — идёт ли воспроизведение.
-   Ожидаемая позиция у партнёра = pos + (сейчас − at) / 1000, так что задержка доставки компенсируется сама.
-   Позиция синхронизируется только у треков-файлов (kind 'audio'). У YouTube/Spotify синхронизируется трек и пауза/play.
-   Компонент монтируется ОДИН раз рядом с pl.audio (на любой вкладке), он же рисует плавающую плашку. */
+import { Portal } from './Portal';
 
 interface Session {
   trackId: string;
@@ -53,7 +47,7 @@ export function ListenTogether({ me, pl }: { me: string; pl: Player }) {
   const joinedRef = useRef(joined);
   joinedRef.current = joined;
 
-  const applyingUntil = useRef(0); // пока идёт применение чужой команды, свои изменения не публикуем
+  const applyingUntil = useRef(0);
   const lastLocalChange = useRef(0);
   const lastApplied = useRef(0);
   const hadSession = useRef(false);
@@ -100,7 +94,6 @@ export function ListenTogether({ me, pl }: { me: string; pl: Player }) {
     if (p.track?.id !== s.trackId) p.playById(s.trackId);
     else if (s.playing !== p.playing) p.toggle();
 
-    // дожидаемся загрузки трека и доводим позицию и play/pause до нужных
     let tries = 0;
     pollTimer.current = setInterval(() => {
       tries++;
@@ -116,7 +109,7 @@ export function ListenTogether({ me, pl }: { me: string; pl: Player }) {
           }
           if (cur.playing !== q.playing) q.toggle();
         }
-        applyingUntil.current = Date.now() + 1500; // хвост после применения
+        applyingUntil.current = Date.now() + 1500;
       }
     }, 250);
   };
@@ -173,7 +166,6 @@ export function ListenTogether({ me, pl }: { me: string; pl: Player }) {
       if (!audio || p.buffering) return;
       const free = now >= applyingUntil.current;
 
-      // пользователь сам перемотал → шлём партнёру
       const jump = Math.abs(delta - (p.playing ? elapsed : 0));
       if (free && jump > 1.8) {
         lastLocalChange.current = now;
@@ -181,7 +173,6 @@ export function ListenTogether({ me, pl }: { me: string; pl: Player }) {
         return;
       }
 
-      // раз в 4 с подтягиваем себя к автору сессии, если разъехались
       const s = sessionRef.current;
       if (!s || s.by === me || !free || now - driftAt < 4000 || now - lastLocalChange.current < 3000) return;
       if (s.trackId !== p.track?.id) return;
@@ -227,7 +218,7 @@ export function ListenTogether({ me, pl }: { me: string; pl: Player }) {
     if (!s) return;
     lastApplied.current = s.v;
     setJoined(true);
-    applyRemote(s); // прямо внутри тапа, иначе iOS не даст запустить звук
+    applyRemote(s);
   };
   const resync = () => {
     const s = sessionRef.current;
@@ -288,9 +279,11 @@ export function ListenTogether({ me, pl }: { me: string; pl: Player }) {
 
   if (!body && !note) return null;
   return (
-    <div className="pointer-events-none fixed inset-x-0 z-[45] flex flex-col items-center gap-1.5" style={{ top: 'max(env(safe-area-inset-top), 8px)' }}>
-      {body}
-      {note && <span className="pointer-events-none rounded-full bg-black/80 px-3 py-1 text-xs text-lilac">{note}</span>}
-    </div>
+    <Portal>
+      <div className="pointer-events-none fixed inset-x-0 z-[95] flex flex-col items-center gap-1.5" style={{ top: 'max(env(safe-area-inset-top), 8px)' }}>
+        {body}
+        {note && <span className="pointer-events-none rounded-full bg-black/80 px-3 py-1 text-xs text-lilac">{note}</span>}
+      </div>
+    </Portal>
   );
 }

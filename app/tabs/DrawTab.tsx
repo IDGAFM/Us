@@ -58,6 +58,7 @@ const GRID_SIZES = [18, 48, 64, 128, 180, 220, 280, 360] as const;
 type GridRes = (typeof GRID_SIZES)[number];
 
 const MAX_DRAFTS = 8;
+const AUTO_FINISH_LIMIT = 3;
 
 const colorsFor = (size: number) => (size <= 18 ? 10 : size <= 48 ? 20 : size <= 64 ? 24 : 32);
 
@@ -583,7 +584,7 @@ async function pixelateImage(
   cropZoom = 1.3,
   sharp: SharpLevel = 'crisp'
 ): Promise<{ palette: string[]; target: number[] }> {
-    const img = new Image();
+  const img = new Image();
   let objUrl = '';
   try {
     // fetch с cache:'reload' игнорирует закэшированный ответ без CORS-заголовков
@@ -853,7 +854,6 @@ export function DrawTab({ me }: { me: string }) {
   const swipingRef = useRef(false);
   const panStartRef = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const prevProgressRef = useRef(-1);
 
   const showToast = (m: string) => {
     setToast(m);
@@ -1168,6 +1168,27 @@ export function DrawTab({ me }: { me: string }) {
     return changed;
   };
 
+  // Если у цвета после мазка осталось 1..3 незакрашенных клетки — докрашиваем их автоматически.
+  const autoFinishColor = (next: number[], colorIdx: number): number => {
+    const tgt = board.target;
+    const rem: number[] = [];
+    for (let i = 0; i < tgt.length; i++) {
+      if (tgt[i] === colorIdx && next[i] !== colorIdx) {
+        rem.push(i);
+        if (rem.length > AUTO_FINISH_LIMIT) return 0;
+      }
+    }
+    if (rem.length === 0) return 0;
+    for (const i of rem) next[i] = colorIdx;
+    return rem.length;
+  };
+
+  const notifyAutoFinished = (next: number[], colorIdx: number, count: number) => {
+    if (count <= 0) return;
+    const hasMore = next.some((v, i) => board.target[i] >= 0 && v !== board.target[i]);
+    if (hasMore) showToast(`✨ Последние ${count} кл. №${colorIdx + 1} докрасились сами`);
+  };
+
   const getBase = () => paintedRef.current ?? remotePainted;
 
   const floodFillFrom = (startIdx: number) => {
@@ -1199,7 +1220,11 @@ export function DrawTab({ me }: { me: string }) {
       if (c < N - 1) push(i + 1);
     }
     setActiveColorIdx(color);
-    if (changed) commitNow(next);
+    if (changed) {
+      const autoFilled = autoFinishColor(next, color);
+      commitNow(next);
+      notifyAutoFinished(next, color, autoFilled);
+    }
   };
 
   const onBoardPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -1227,7 +1252,11 @@ export function DrawTab({ me }: { me: string }) {
     lastCellRef.current = { row: cell.row, col: cell.col };
 
     const next = [...base];
-    if (paintInto(next, cell.row, cell.col, useColor)) commit(next);
+    if (paintInto(next, cell.row, cell.col, useColor)) {
+      const autoFilled = autoFinishColor(next, useColor);
+      commit(next);
+      notifyAutoFinished(next, useColor, autoFilled);
+    }
   };
 
   const onBoardPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -1262,7 +1291,11 @@ export function DrawTab({ me }: { me: string }) {
       if (paintInto(next, r, c, strokeColorRef.current)) changed = true;
     }
     lastCellRef.current = { row: cell.row, col: cell.col };
-    if (changed) commit(next);
+    if (changed) {
+      const autoFilled = autoFinishColor(next, strokeColorRef.current);
+      commit(next);
+      notifyAutoFinished(next, strokeColorRef.current, autoFilled);
+    }
   };
 
   const onBoardPointerUp = () => {
@@ -1408,6 +1441,7 @@ export function DrawTab({ me }: { me: string }) {
     setActiveColorIdx(color);
     resetLocal();
     setZoom(1);
+    setShowGrid(true);
     const { error } = await sb.from('settings').upsert([
       { key: 'pixel_art_board', value: serializeBoard(nb) },
       { key: 'pixel_art_progress', value: JSON.stringify({ id: nb.id, d: packDone(nb.painted, nb.target) }) },
@@ -1501,6 +1535,7 @@ export function DrawTab({ me }: { me: string }) {
       };
       if (nb.id !== boardRef.current.id) await stashCurrent();
       if (await activate(nb)) {
+        if (!fresh) setShowGrid(false);
         setMuseumSel(null);
         setMode('pixels');
         showToast(fresh ? 'Картина открыта для раскраски заново 🎨' : 'Картина открыта на холсте 🖼️');
@@ -1771,15 +1806,86 @@ export function DrawTab({ me }: { me: string }) {
   };
 
   const totalLeft = leftCounts.reduce((a, b) => a + b, 0);
-  const solvedCount = board.target.length - totalLeft;
-  const progressPct = Math.round((solvedCount / Math.max(1, board.target.length)) * 100);
+  const paintableTotal = useMemo(() => board.target.filter((v) => v >= 0).length, [board.target]);
+  const solvedCount = paintableTotal - totalLeft;
+  const isComplete = paintableTotal > 0 && totalLeft === 0;
+  const rawPct = Math.round((solvedCount / Math.max(1, paintableTotal)) * 100);
+  const progressPct = isComplete ? 100 : Math.min(99, rawPct);
   const activeLeftCount = leftCounts[activeColorIdx] ?? 0;
 
+  const alreadyInMuseum = useMemo(
+    () => museum.some((m) => (m.bid ? m.bid === board.id : m.title === board.title && m.size === board.size)),
+    [museum, board.id, board.title, board.size]
+  );
+
+  const [celebrating, setCelebrating] = useState(false);
+  const [celebrateKey, setCelebrateKey] = useState(0);
+  const prevBoardIdRef = useRef(board.id);
+  const prevCompleteRef = useRef(isComplete);
+  const celebrateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const confettiParticles = useMemo(() => {
+    const colors = ['#FFD58A', '#FF7A93', '#E6D8FF', '#6EE7B7', '#FFFFFF'];
+    const shapes = ['dot', 'star', 'heart'] as const;
+    return Array.from({ length: 34 }, (_, i) => {
+      const angle = (i / 34) * Math.PI * 2 + ((i % 3) - 1) * 0.18;
+      const dist = 65 + ((i * 37) % 115);
+      const tx = Math.round(Math.cos(angle) * dist);
+      const ty = Math.round(Math.sin(angle) * dist - 25 + ((i * 19) % 55));
+      return {
+        id: i,
+        color: colors[i % colors.length],
+        shape: shapes[i % shapes.length],
+        tx,
+        ty,
+        rot: ((i * 73) % 360) - 180,
+        delay: (i % 8) * 35,
+        dur: 1500 + ((i * 131) % 900),
+        size: 6 + (i % 5) * 1.5,
+      };
+    });
+  }, []);
+
+  const triggerCelebration = useCallback(() => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+    setTool('paint');
+    setShowGrid(false);
+    setCelebrateKey((k) => k + 1);
+    setCelebrating(true);
+    try {
+      navigator.vibrate?.([25, 45, 70]);
+    } catch {}
+    if (celebrateTimerRef.current) clearTimeout(celebrateTimerRef.current);
+    celebrateTimerRef.current = setTimeout(() => {
+      setCelebrating(false);
+      celebrateTimerRef.current = null;
+    }, 3600);
+  }, []);
+
   useEffect(() => {
-    const prev = prevProgressRef.current;
-    if (prev >= 0 && prev < 100 && progressPct === 100) showToast('Готово! Какая красота ✨');
-    prevProgressRef.current = progressPct;
-  }, [progressPct]);
+    return () => {
+      if (celebrateTimerRef.current) clearTimeout(celebrateTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (board.id !== prevBoardIdRef.current) {
+      prevBoardIdRef.current = board.id;
+      prevCompleteRef.current = isComplete;
+      setCelebrating(false);
+      if (celebrateTimerRef.current) {
+        clearTimeout(celebrateTimerRef.current);
+        celebrateTimerRef.current = null;
+      }
+      return;
+    }
+    if (!prevCompleteRef.current && isComplete) {
+      triggerCelebration();
+      showToast('✨ Картина закончена! Какая красота!');
+    }
+    prevCompleteRef.current = isComplete;
+  }, [board.id, isComplete, triggerCelebration]);
 
   const sharedDoodle = useMemo(
     () => parseSavedDoodle(cfg.doodle_shared || cfg.doodle_card),
@@ -2385,6 +2491,36 @@ export function DrawTab({ me }: { me: string }) {
 
       {mode === 'pixels' ? (
         <>
+          <style>{`
+            @keyframes k-sheen {
+              0% { transform: translateX(-135%) skewX(-22deg); opacity: 0; }
+              20% { opacity: 1; }
+              80% { opacity: 1; }
+              100% { transform: translateX(235%) skewX(-22deg); opacity: 0; }
+            }
+            @keyframes k-confetti {
+              0% {
+                transform: translate(-50%, -50%) scale(0.3) rotate(0deg);
+                opacity: 0;
+              }
+              15% {
+                opacity: 1;
+              }
+              75% {
+                opacity: 1;
+              }
+              100% {
+                transform: translate(calc(-50% + var(--tx)), calc(-50% + var(--ty) + 38px)) scale(1) rotate(var(--rot));
+                opacity: 0;
+              }
+            }
+            @keyframes k-finish-pop {
+              0% { transform: translateY(14px) scale(0.92); opacity: 0; }
+              65% { transform: translateY(-2px) scale(1.02); opacity: 1; }
+              100% { transform: translateY(0) scale(1); opacity: 1; }
+            }
+          `}</style>
+
           <section className={card + ' grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2.5 sm:gap-3'}>
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
@@ -2392,7 +2528,11 @@ export function DrawTab({ me }: { me: string }) {
                   {board.secret && progressPct < 85 ? '🕵️ Загаданное фото' : board.title}
                 </h2>
                 <p className="text-xs text-lilac/60">
-                  Готово: {progressPct}% · {board.size}×{board.size} пикс.
+                  {isComplete ? (
+                    <span className="font-medium text-gold">✨ Картина закончена · 100% · {board.size}×{board.size} пикс.</span>
+                  ) : (
+                    <>Готово: {progressPct}% · {board.size}×{board.size} пикс.</>
+                  )}
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
@@ -2415,14 +2555,16 @@ export function DrawTab({ me }: { me: string }) {
                 >
                   <RotateCcw size={15} />
                 </button>
-                <button
-                  type="button"
-                  onClick={() => commitNow([...board.target])}
-                  title="Открыть полностью"
-                  className="rounded-full px-3 py-1.5 text-xs text-gold ring-1 ring-gold/40 hover:bg-gold/10"
-                >
-                  Открыть
-                </button>
+                {!isComplete && (
+                  <button
+                    type="button"
+                    onClick={() => commitNow([...board.target])}
+                    title="Открыть полностью"
+                    className="rounded-full px-3 py-1.5 text-xs text-gold ring-1 ring-gold/40 hover:bg-gold/10"
+                  >
+                    Открыть
+                  </button>
+                )}
               </div>
             </div>
 
@@ -2534,18 +2676,92 @@ export function DrawTab({ me }: { me: string }) {
             </div>
 
             <div className="flex w-full min-w-0 justify-center">
-              <canvas
-                ref={boardCanvasRef}
-                onPointerDown={onBoardPointerDown}
-                onPointerMove={onBoardPointerMove}
-                onPointerUp={onBoardPointerUp}
-                onPointerCancel={onBoardPointerUp}
-                onPointerLeave={onBoardPointerLeave}
-                style={{ touchAction: 'none', imageRendering: 'pixelated' }}
-                className={`mx-auto block aspect-square w-full max-w-[min(100%,40dvh)] rounded-2xl bg-[#140D20] ring-1 ring-white/15 select-none sm:max-w-[460px] ${
-                  tool === 'pan' && zoom > 1 ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'
+              <div
+                className={`relative mx-auto aspect-square w-full max-w-[min(100%,40dvh)] overflow-hidden rounded-2xl bg-[#140D20] transition-shadow duration-700 sm:max-w-[460px] ${
+                  isComplete
+                    ? 'ring-2 ring-gold/65 shadow-[0_0_26px_rgba(255,213,138,0.22)]'
+                    : 'ring-1 ring-white/15'
                 }`}
-              />
+              >
+                <canvas
+                  ref={boardCanvasRef}
+                  onPointerDown={onBoardPointerDown}
+                  onPointerMove={onBoardPointerMove}
+                  onPointerUp={onBoardPointerUp}
+                  onPointerCancel={onBoardPointerUp}
+                  onPointerLeave={onBoardPointerLeave}
+                  style={{ touchAction: 'none', imageRendering: 'pixelated' }}
+                  className={`block h-full w-full select-none ${
+                    tool === 'pan' && zoom > 1 ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'
+                  }`}
+                />
+
+                {celebrating && (
+                  <div key={celebrateKey} className="pointer-events-none absolute inset-0 overflow-hidden">
+                    <div
+                      style={{
+                        background:
+                          'linear-gradient(115deg, transparent 25%, rgba(255, 213, 138, 0.42) 50%, transparent 75%)',
+                        animation: 'k-sheen 1.15s cubic-bezier(0.22, 1, 0.36, 1) forwards',
+                      }}
+                      className="absolute inset-y-0 left-0 w-2/3"
+                    />
+
+                    {confettiParticles.map((p) => (
+                      <span
+                        key={p.id}
+                        style={
+                          {
+                            '--tx': `${p.tx}px`,
+                            '--ty': `${p.ty}px`,
+                            '--rot': `${p.rot}deg`,
+                            color: p.color,
+                            fontSize: `${p.size * 1.6}px`,
+                            animation: `k-confetti ${p.dur}ms cubic-bezier(0.16, 1, 0.3, 1) ${p.delay}ms forwards`,
+                          } as React.CSSProperties
+                        }
+                        className="absolute left-1/2 top-1/2 select-none leading-none drop-shadow-[0_0_6px_rgba(255,213,138,0.5)]"
+                      >
+                        {p.shape === 'heart' ? '♥' : p.shape === 'star' ? '✦' : '●'}
+                      </span>
+                    ))}
+
+                    <div
+                      style={{ animation: 'k-finish-pop 0.48s cubic-bezier(0.22, 1, 0.36, 1) forwards' }}
+                      className="pointer-events-auto absolute inset-x-3 bottom-3 flex items-center justify-between gap-2 rounded-2xl bg-[#1A1128]/90 px-3.5 py-2.5 ring-1 ring-gold/50 backdrop-blur-md shadow-xl"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate font-hand text-xl leading-tight text-gold">✨ Картина закончена!</p>
+                        <p className="truncate text-[11px] text-lilac/75">
+                          Все {paintableTotal} клеток на месте
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={museumBusy}
+                          onClick={() => {
+                            setCelebrating(false);
+                            void saveToMuseum();
+                          }}
+                          className="flex items-center gap-1 rounded-full bg-gold px-3 py-1.5 text-xs font-semibold text-ink active:scale-95 disabled:opacity-50"
+                        >
+                          <Landmark size={13} />
+                          <span>{alreadyInMuseum ? 'Обновить' : 'В музей'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCelebrating(false)}
+                          aria-label="Закрыть"
+                          className="rounded-full p-1 text-lilac/60 hover:text-lilac"
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
@@ -2565,16 +2781,26 @@ export function DrawTab({ me }: { me: string }) {
                 <Share2 size={14} />
                 <span>Поделиться</span>
               </button>
-              {progressPct === 100 && (
-                <button
-                  type="button"
-                  disabled={museumBusy}
-                  onClick={saveToMuseum}
-                  className="flex items-center gap-1.5 rounded-full bg-gold px-3.5 py-2 font-semibold text-ink ring-1 ring-gold disabled:opacity-50"
-                >
-                  <Landmark size={14} />
-                  <span>{museumBusy ? 'Кладу…' : 'В музей'}</span>
-                </button>
+              {isComplete && (
+                <>
+                  <button
+                    type="button"
+                    disabled={museumBusy}
+                    onClick={saveToMuseum}
+                    className="flex items-center gap-1.5 rounded-full bg-gold px-3.5 py-2 font-semibold text-ink ring-1 ring-gold disabled:opacity-50"
+                  >
+                    <Landmark size={14} />
+                    <span>{museumBusy ? 'Кладу…' : alreadyInMuseum ? 'Обновить в музее' : 'В музей'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={triggerCelebration}
+                    title="Повторить анимацию завершения"
+                    className="rounded-full p-2 text-gold ring-1 ring-gold/40 hover:bg-gold/10 active:scale-95"
+                  >
+                    <Sparkles size={14} />
+                  </button>
+                </>
               )}
             </div>
           </section>

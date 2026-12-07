@@ -6,6 +6,7 @@ import { Home, Image as Img, Loader2, LogOut, Music, Paintbrush, Smile } from 'l
 import { type Session } from '@supabase/supabase-js';
 import { sb } from '../lib/supabase';
 import { MiniPlayer, Surprise, usePlayer, type ExtraTrack } from './extras';
+import { ListenTogether } from './ListenTogether';
 import { Login } from './components/Login';
 import { useLive } from './shared/hooks';
 import { type Song, type Tab } from './shared/types';
@@ -13,14 +14,11 @@ import { sourceBadge, urlCache } from './shared/utils';
 import { isStoredRef, resolveUrls, storedKey } from '../lib/mediaStorage';
 import { HomeTab } from './tabs/HomeTab';
 
-// Остальные вкладки грузятся отдельными кусками JS (DrawTab один — ~2300 строк),
-// поэтому стартовый бандл на телефоне заметно меньше. После запуска докачиваем их в фоне.
 const tabLoading = () => (
   <div className="grid place-items-center py-16">
     <Loader2 className="animate-spin text-coral" />
   </div>
 );
-// После нового деплоя старый кусок JS может исчезнуть с хостинга — тогда один раз перезагружаем страницу
 const chunk = <T,>(f: () => Promise<T>) =>
   f().catch((e) => {
     try {
@@ -46,7 +44,6 @@ export default function App() {
   const [songs, reloadSongs] = useLive<Song[]>('songs', async () => {
     const { data } = await sb.from('songs').select('*').order('created_at', { ascending: true });
     const rows = (data || []) as Song[];
-    // `b2:<key>` (новые) и `storage:<path>` (старые, Supabase) подписываются одним вызовом
     const need = rows.filter((r) => isStoredRef(r.url)).map((r) => storedKey(r.url)).filter((k) => !urlCache.has(k));
     if (need.length) await resolveUrls(need).catch(() => {});
     rows.forEach((r) => {
@@ -72,7 +69,6 @@ export default function App() {
   const pl = usePlayer(extraTracks, tab === 'music');
 
   useEffect(() => {
-    // Если сессия не ответила за 7 секунд — показываем кнопки «Перезагрузить / Сбросить вход»
     const watchdog = setTimeout(() => setStuck(true), 7000);
     sb.auth
       .getSession()
@@ -98,7 +94,6 @@ export default function App() {
     location.reload();
   };
 
-  // Когда приложение открылось и браузер свободен — докачиваем остальные вкладки в фоне
   useEffect(() => {
     if (!ready) return undefined;
     const warm = () => {
@@ -189,6 +184,7 @@ export default function App() {
         {tab === 'draw' && <DrawTab me={s.user.id} />}
       </main>
 
+      <ListenTogether me={s.user.id} pl={pl} />
       {pl.audio}
       {tab !== 'music' && <MiniPlayer pl={pl} />}
       {surpriseKey > 0 && <Surprise key={surpriseKey} pl={pl} onClose={() => setSurpriseKey(0)} />}
