@@ -84,7 +84,7 @@ export type DayInfo = {
   predicted: boolean;
 };
 
-/** Фаза для любой даты. null — если данных нет (до первых месячных или при задержке в будущем). */
+/** Фаза для любой даты. null — если данных нет (до первых месячных). */
 export function phaseOn(date: string, periods: Period[], stats: Stats, today: string): DayInfo | null {
   const sorted = [...periods].sort((a, b) => a.start_date.localeCompare(b.start_date));
   if (!sorted.length || date < sorted[0].start_date) return null;
@@ -104,10 +104,11 @@ export function phaseOn(date: string, periods: Period[], stats: Stats, today: st
     len = stats.cycleLen;
     const diff = diffDays(date, cs);
     if (date > today) {
-      const late = diffDays(today, cs) + 1 > len;
-      if (late) return null;
-      const n = Math.floor(diff / len);
-      cs = addDays(cs, n * len);
+      // при задержке считаем, что месячные могут начаться уже завтра, и строим прогноз от этой даты
+      const late = addDays(cs, len) <= today;
+      const base = late ? addDays(today, 1) : cs;
+      const n = late ? Math.floor(diffDays(date, base) / len) : Math.floor(diff / len);
+      cs = addDays(base, n * len);
       predicted = true;
     }
   }

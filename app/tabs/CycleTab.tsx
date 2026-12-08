@@ -298,6 +298,40 @@ function DaySheet({
   );
 }
 
+/* ───────── отметки партнёра (только просмотр) ───────── */
+function LogView({ date, log, today }: { date: string; log?: CycleLog; today: string }) {
+  const name = (list: readonly (readonly [string, string])[], v: string) => list.find(([k]) => k === v)?.[1] ?? v;
+  const rows: [string, string][] = [];
+  if (log) {
+    if (log.flow) rows.push(['Поток', name(FLOW, log.flow)]);
+    if (log.discharge) rows.push(['Выделения', name(DISCHARGE, log.discharge)]);
+    if (log.symptoms?.length) rows.push(['Самочувствие', log.symptoms.join(', ')]);
+    if (log.mood) rows.push(['Настроение', log.mood]);
+    if (log.sex?.length) rows.push(['Близость', log.sex.map((v) => name(SEX, v)).join(', ')]);
+    if (log.libido) rows.push(['Либидо', name(LIBIDO, log.libido)]);
+    if (log.pill) rows.push(['Таблетка', 'Принята']);
+    if (log.note) rows.push(['Заметка', log.note]);
+  }
+  return (
+    <div className={card}>
+      <div className="mb-2 text-sm font-semibold">Её отметки · {date === today ? 'сегодня' : fmt(date)}</div>
+      {rows.length ? (
+        <div className="grid gap-1.5">
+          {rows.map(([k, v]) => (
+            <div key={k} className="flex justify-between gap-4 text-sm">
+              <span className="shrink-0 text-lilac/55">{k}</span>
+              <span className="min-w-0 break-words text-right">{v}</span>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="text-sm text-lilac/55">В этот день отметок нет.</p>
+      )}
+      <p className="mt-3 text-[11px] text-lilac/40">Нажми на день в календаре. Точка означает, что отметка есть.</p>
+    </div>
+  );
+}
+
 /* ───────── кнопки заботы ───────── */
 function Chips({ items, me, title, defaultOpen = false }: { items: { emoji: string; text: string }[]; me: string; title: string; defaultOpen?: boolean }) {
   const [sent, setSent] = useState<string | null>(null);
@@ -431,6 +465,7 @@ export function CycleTab({ me }: { me: string }) {
   const [sheet, setSheet] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [backfill, setBackfill] = useState(false);
+  const [peek, setPeek] = useState<string | null>(null);
 
   const [settingsAll, reloadS] = useLive<CycleSettings[]>('cycle_settings', async () => {
     const { data } = await sb.from('cycle_settings').select('*');
@@ -616,7 +651,9 @@ export function CycleTab({ me }: { me: string }) {
         <Chips items={CARE_CHIPS} me={me} title="Отправить заботу" />
       )}
 
-      <Calendar periods={periods} stats={stats} logs={logMap} today={today} onPick={isMe ? setSheet : undefined} />
+      <Calendar periods={periods} stats={stats} logs={logMap} today={today} onPick={isMe ? setSheet : setPeek} />
+
+      {!isMe && <LogView date={peek ?? today} log={logMap.get(peek ?? today)} today={today} />}
 
       {isMe && (
         <>
