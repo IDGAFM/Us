@@ -2,7 +2,7 @@
 import dynamic from 'next/dynamic';
 import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Home, Image as Img, Loader2, LogOut, Music, Paintbrush, Smile } from 'lucide-react';
+import { Flower2, Home, Image as Img, Loader2, LogOut, Music, Paintbrush, Smile } from 'lucide-react';
 import { type Session } from '@supabase/supabase-js';
 import { sb } from '../lib/supabase';
 import { MiniPlayer, Surprise, usePlayer, type ExtraTrack } from './extras';
@@ -32,6 +32,7 @@ const chunk = <T,>(f: () => Promise<T>) =>
 const AlbumTab = dynamic(() => chunk(() => import('./tabs/AlbumTab')).then((m) => m.AlbumTab), { ssr: false, loading: tabLoading });
 const DrawTab = dynamic(() => chunk(() => import('./tabs/DrawTab')).then((m) => m.DrawTab), { ssr: false, loading: tabLoading });
 const MoodTab = dynamic(() => chunk(() => import('./tabs/MoodTab')).then((m) => m.MoodTab), { ssr: false, loading: tabLoading });
+const CycleTab = dynamic(() => chunk(() => import('./tabs/CycleTab')).then((m) => m.CycleTab), { ssr: false, loading: tabLoading });
 const MusicTab = dynamic(() => chunk(() => import('./tabs/MusicTab')).then((m) => m.MusicTab), { ssr: false, loading: tabLoading });
 
 export default function App() {
@@ -101,6 +102,7 @@ export default function App() {
       void import('./tabs/AlbumTab');
       void import('./tabs/MoodTab');
       void import('./tabs/DrawTab');
+      void import('./tabs/CycleTab');
     };
     const w = window as Window & { requestIdleCallback?: (cb: () => void) => number };
     if (w.requestIdleCallback) {
@@ -146,6 +148,7 @@ export default function App() {
     ['home', Home, 'Мы'],
     ['album', Img, 'Альбом'],
     ['mood', Smile, 'Чувства'],
+    ['cycle', Flower2, 'Цикл'],
     ['music', Music, 'Музыка'],
     ['draw', Paintbrush, 'Холст'],
   ] as const;
@@ -178,6 +181,7 @@ export default function App() {
         )}
         {tab === 'album' && <AlbumTab me={s.user.id} />}
         {tab === 'mood' && <MoodTab me={s.user.id} />}
+        {tab === 'cycle' && <CycleTab me={s.user.id} />}
         {tab === 'music' && (
           <MusicTab me={s.user.id} pl={pl} songs={songs} reloadSongs={reloadSongs} />
         )}
@@ -189,18 +193,23 @@ export default function App() {
       {tab !== 'music' && <MiniPlayer pl={pl} />}
       {surpriseKey > 0 && <Surprise key={surpriseKey} pl={pl} onClose={() => setSurpriseKey(0)} />}
 
+      <div
+        aria-hidden
+        className="pointer-events-none fixed inset-x-0 bottom-0 z-40 bg-gradient-to-t from-ink via-ink/80 to-transparent"
+        style={{ height: 'calc(5.5rem + env(safe-area-inset-bottom))' }}
+      />
       <nav
         className="fixed inset-x-0 z-50 flex justify-center px-3"
         style={{ bottom: 'calc(0.75rem + env(safe-area-inset-bottom))' }}
       >
-        <div className="flex max-w-full gap-1 rounded-full bg-ink/85 p-1.5 ring-1 ring-white/10 backdrop-blur-xl">
+        <div className="flex max-w-full gap-0.5 rounded-full bg-ink p-1 shadow-lg shadow-black/40 ring-1 ring-white/10">
           {tabs.map(([id, Ic, name]) => (
             <button
               key={id}
               type="button"
               onClick={() => setTab(id)}
               aria-label={name}
-              className="relative shrink-0 rounded-full px-2.5 py-2 text-xs sm:px-3.5 sm:py-2.5 sm:text-sm"
+              className="relative shrink-0 rounded-full px-3 py-2 text-xs sm:px-3.5 sm:py-2.5 sm:text-sm"
             >
               {tab === id && (
                 <motion.span
@@ -211,7 +220,7 @@ export default function App() {
               )}
               <span
                 className={`relative z-10 flex items-center gap-1.5 ${
-                  tab === id ? 'font-semibold text-ink' : 'text-lilac/70'
+                  tab === id ? 'font-semibold text-ink' : 'text-lilac/55'
                 }`}
               >
                 <Ic size={18} />
