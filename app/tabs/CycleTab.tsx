@@ -417,7 +417,17 @@ export function CycleTab({ me }: { me: string }) {
   const [ready, setReady] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [view, setView] = useState<'me' | 'partner'>('me');
-  const [wantPartner, setWantPartner] = useState(false);
+  const partnerKey = `us_cycle_partner:${me}`;
+  const [wantPartner, setWantPartnerState] = useState(() => {
+    try { return localStorage.getItem(partnerKey) === '1'; } catch { return false; }
+  });
+  const setWantPartner = (v: boolean) => {
+    setWantPartnerState(v);
+    try {
+      if (v) localStorage.setItem(partnerKey, '1');
+      else localStorage.removeItem(partnerKey);
+    } catch {}
+  };
   const [sheet, setSheet] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [backfill, setBackfill] = useState(false);

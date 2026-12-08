@@ -199,35 +199,36 @@ export default function App() {
         style={{ height: 'calc(5.5rem + env(safe-area-inset-bottom))' }}
       />
       <nav
-        className="fixed inset-x-0 z-50 flex justify-center px-3"
+        className="fixed inset-x-0 z-50 flex justify-center px-4"
         style={{ bottom: 'calc(0.75rem + env(safe-area-inset-bottom))' }}
       >
-        <div className="flex max-w-full gap-0.5 rounded-full bg-ink p-1 shadow-lg shadow-black/40 ring-1 ring-white/10">
-          {tabs.map(([id, Ic, name]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setTab(id)}
-              aria-label={name}
-              className="relative shrink-0 rounded-full px-3 py-2 text-xs sm:px-3.5 sm:py-2.5 sm:text-sm"
-            >
-              {tab === id && (
-                <motion.span
-                  layoutId="pill"
-                  className="absolute inset-0 rounded-full bg-coral"
-                  transition={{ type: 'spring', stiffness: 400, damping: 32 }}
-                />
-              )}
-              <span
-                className={`relative z-10 flex items-center gap-1.5 ${
-                  tab === id ? 'font-semibold text-ink' : 'text-lilac/55'
-                }`}
+        <div className="grid w-full max-w-sm grid-cols-6 rounded-[1.75rem] bg-ink/70 p-1.5 ring-1 ring-white/10 backdrop-blur-xl">
+          {tabs.map(([id, Ic, name]) => {
+            const on = tab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setTab(id)}
+                aria-label={name}
+                aria-current={on ? 'page' : undefined}
+                className="relative grid h-12 place-items-center transition active:scale-90"
               >
-                <Ic size={18} />
-                {tab === id && name}
-              </span>
-            </button>
-          ))}
+                {on && (
+                  <motion.span
+                    layoutId="pill"
+                    className="absolute inset-0 rounded-[1.4rem] bg-coral/15"
+                    transition={{ type: 'spring', stiffness: 400, damping: 32 }}
+                  />
+                )}
+                <Ic
+                  size={22}
+                  strokeWidth={on ? 2.25 : 1.6}
+                  className={`relative transition-colors ${on ? 'text-coral' : 'text-lilac/45'}`}
+                />
+              </button>
+            );
+          })}
         </div>
       </nav>
     </>
