@@ -177,7 +177,12 @@ function Calendar({
               onClick={() => onPick?.(d)}
               className={`relative grid aspect-square place-items-center rounded-xl text-sm tabular-nums ${isToday ? 'ring-2 ring-coral' : ''}`}
               style={{
-                background: color ? `${color}${info?.predicted ? '1F' : '40'}` : 'transparent',
+                // овуляция входит в фертильное окно, поэтому этот день двухцветный
+                background: !color
+                  ? 'transparent'
+                  : info?.phase === 'ovulation'
+                    ? `linear-gradient(135deg, ${PHASE_META.fertile.color}${info.predicted ? '33' : '66'} 50%, ${color}${info.predicted ? '33' : '66'} 50%)`
+                    : `${color}${info?.predicted ? '1F' : '40'}`,
                 border: info?.predicted ? `1px dashed ${color}88` : '1px solid transparent',
                 opacity: disabled && d > today && !info ? 0.5 : 1,
               }}
