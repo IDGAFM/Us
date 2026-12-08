@@ -46,11 +46,32 @@ export type Stats = {
   regular: boolean;
   samples: number;
   lastStart: string | null;
+  curLen?: number; // длина текущего цикла, уточнённая по отметкам
 };
 
 const avg = (a: number[]) => Math.round(a.reduce((x, y) => x + y, 0) / a.length);
 
-/** Средняя длина цикла по последним 6 валидным циклам (18–60 дней), иначе значение из настроек. */
+const median = (a: number[]) => {
+  const s = [...a].sort((x, y) => x - y);
+  const m = Math.floor(s.length / 2);
+  return Math.round(s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2);
+};
+
+/**
+ * Уточняет текущий цикл по отметкам: последний день тягучих выделений берём за овуляцию,
+ * месячные ожидаем примерно через 14 дней после неё.
+ */
+export function withSigns(stats: Stats, logs: Pick<CycleLog, 'day' | 'discharge'>[], today: string): Stats {
+  const start = stats.lastStart;
+  if (!start) return stats;
+  const days = logs
+    .filter((l) => l.discharge === 'stretchy' && l.day >= start && l.day <= today)
+    .map((l) => diffDays(l.day, start) + 1)
+    .filter((n) => n >= Math.max(8, stats.periodLen + 2) && n <= 46);
+  return days.length ? { ...stats, curLen: Math.max(...days) + 14 } : stats;
+}
+
+/** Длина цикла по последним 6 валидным циклам (18–60 дней), иначе значение из настроек. */
 export function computeStats(periods: Period[], s: Pick<CycleSettings, 'cycle_len' | 'period_len'>): Stats {
   const starts = periods.map((p) => p.start_date).sort();
   const gaps: number[] = [];
@@ -67,7 +88,7 @@ export function computeStats(periods: Period[], s: Pick<CycleSettings, 'cycle_le
     .slice(-6);
   const spread = recent.length >= 3 ? Math.max(...recent) - Math.min(...recent) : 0;
   return {
-    cycleLen: recent.length ? avg(recent) : s.cycle_len,
+    cycleLen: recent.length ? median(recent) : s.cycle_len,
     periodLen: lens.length ? avg(lens) : s.period_len,
     spread,
     regular: spread <= 7,
@@ -101,14 +122,16 @@ export function phaseOn(date: string, periods: Period[], stats: Stats, today: st
   if (next) {
     len = diffDays(next.start_date, cs);
   } else {
-    len = stats.cycleLen;
-    const diff = diffDays(date, cs);
+    len = stats.curLen ?? stats.cycleLen;
     if (date > today) {
       // при задержке считаем, что месячные могут начаться уже завтра, и строим прогноз от этой даты
-      const late = addDays(cs, len) <= today;
-      const base = late ? addDays(today, 1) : cs;
-      const n = late ? Math.floor(diffDays(date, base) / len) : Math.floor(diff / len);
-      cs = addDays(base, n * len);
+      const expected = addDays(cs, len);
+      const base = expected <= today ? addDays(today, 1) : expected;
+      if (expected <= today || date >= base) {
+        // следующие циклы считаем уже по обычной длине
+        len = stats.cycleLen;
+        cs = addDays(base, Math.floor(diffDays(date, base) / len) * len);
+      }
       predicted = true;
     }
   }
@@ -147,13 +170,14 @@ export type Next = {
 export function nextInfo(stats: Stats, today: string): Next {
   if (!stats.lastStart)
     return { lastStart: null, nextStart: null, daysTo: null, lateBy: 0, ovulationDate: null, fertileFrom: null, fertileTo: null };
-  const nextStart = addDays(stats.lastStart, stats.cycleLen);
+  const curLen = stats.curLen ?? stats.cycleLen;
+  const nextStart = addDays(stats.lastStart, curLen);
   // если уже прошли ожидаемую дату — показываем задержку, а не «следующий» цикл
   const daysTo = diffDays(nextStart, today);
   const ovul = Math.max(stats.periodLen + 2, stats.cycleLen - 14);
-  let ovulationDate = addDays(stats.lastStart, ovul - 1);
+  let ovulationDate = addDays(stats.lastStart, Math.max(stats.periodLen + 2, curLen - 14) - 1);
   // окно уже прошло — показываем окно следующего цикла
-  if (daysTo > 0 && addDays(ovulationDate, 1) < today) ovulationDate = addDays(ovulationDate, stats.cycleLen);
+  if (daysTo > 0 && addDays(ovulationDate, 1) < today) ovulationDate = addDays(nextStart, ovul - 1);
   return {
     lastStart: stats.lastStart,
     nextStart,

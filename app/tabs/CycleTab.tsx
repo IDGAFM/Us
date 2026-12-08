@@ -16,6 +16,7 @@ import {
   parse,
   phaseOn,
   todayIso,
+  withSigns,
   type CycleLog,
   type CycleSettings,
   type DayInfo,
@@ -493,7 +494,10 @@ export function CycleTab({ me }: { me: string }) {
 
   const subject = showing === 'partner' ? theirs : mine;
   const periods = useMemo(() => periodsAll.filter((p) => p.user_id === subject?.user_id), [periodsAll, subject?.user_id]);
-  const stats = useMemo(() => computeStats(periods, subject || { cycle_len: 28, period_len: 5 }), [periods, subject]);
+  const stats = useMemo(
+    () => withSigns(computeStats(periods, subject || { cycle_len: 28, period_len: 5 }), logsAll.filter((l) => l.user_id === subject?.user_id), today),
+    [periods, subject, logsAll, today],
+  );
   const info = useMemo(() => phaseOn(today, periods, stats, today), [periods, stats, today]);
   const next = useMemo(() => nextInfo(stats, today), [stats, today]);
   const logMap = useMemo(() => new Map(logsAll.filter((l) => l.user_id === subject?.user_id).map((l) => [l.day, l])), [logsAll, subject?.user_id]);
@@ -617,6 +621,9 @@ export function CycleTab({ me }: { me: string }) {
             <span className="rounded-full px-3 py-1 text-sm" style={{ background: `${meta.color}33`, color: meta.color }}>{meta.emoji} {meta.label}</span>
             {tips && <p className="mx-auto mt-2 max-w-xs text-xs text-lilac/65">{tips.feel}</p>}
           </div>
+        )}
+        {stats.curLen && (
+          <p className="mt-3 text-center text-xs text-lilac/55">Прогноз уточнён по отметке «Тягучие» выделения.</p>
         )}
         {next.lateBy > 2 && isMe && (
           <p className="mt-3 rounded-2xl bg-[#FFC857]/15 p-3 text-xs text-[#FFD98A]">Задержка уже {next.lateBy} дн. Если была близость без защиты — можно сделать тест, а при регулярных сбоях обратиться к врачу.</p>
