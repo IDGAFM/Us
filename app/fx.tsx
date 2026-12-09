@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useId, useMemo, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react';
 import { useReducedMotion } from 'framer-motion';
 import type { FxKind } from '../lib/surprise';
 
@@ -31,7 +31,7 @@ const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 const css = (o: Record<string, string | number>) => o as CSSProperties;
 const cnt = (n: number, loop?: boolean) => Math.max(3, Math.round(n * (loop ? 0.5 : 1)));
 /** В режиме фона частицы сразу «в пути» (отрицательная задержка), в разовом эффекте появляются по очереди. */
-const dl = (d: number, loop?: boolean) => (loop ? -rnd(0, d) : rnd(0, 3.5));
+const dl = (d: number, loop?: boolean) => (loop ? -rnd(0, d) : rnd(-d * 0.6, 1.2));
 
 const CSS = `
 .lf{position:fixed;inset:0;z-index:70;pointer-events:none;overflow:hidden;contain:strict}
@@ -183,11 +183,11 @@ function Hearts({ loop, onDone }: P) {
 
 /* ───── 2. Шарики-сердечки на ниточках ───── */
 function Balloons({ loop, onDone }: P) {
-  const items = useMemo(() => Array.from({ length: cnt(16, loop) }, (_, i) => { const d = rnd(9, 15); return { x: rnd(2, 92), s: rnd(34, 64), d, w: dl(d, loop), c: PINKS[i % PINKS.length], sd: rnd(2.2, 4) }; }), [loop]);
+  const items = useMemo(() => Array.from({ length: cnt(16, loop) }, (_, i) => { const d = rnd(9, 15); return { x: rnd(2, 92), s: rnd(34, 64), d, w: dl(d, loop), c: PINKS[i % PINKS.length], sd: rnd(2.2, 4), dx: rnd(-30, 30) }; }), [loop]);
   return (
     <Shell loop={loop} onDone={onDone}>
       {items.map((b, i) => (
-        <Mover key={i} kind="rise" x={b.x} d={b.d} w={b.w} dx={rnd(-30, 30)} o={loop ? 0.45 : 1} sw={10} sd={b.sd}>
+        <Mover key={i} kind="rise" x={b.x} d={b.d} w={b.w} dx={b.dx} o={loop ? 0.45 : 1} sw={10} sd={b.sd}>
           <svg width={b.s} height={b.s * 2.4} viewBox="0 0 24 58" style={{ overflow: 'visible', transformOrigin: '50% 100%', filter: `drop-shadow(0 0 ${b.s / 5}px ${b.c}88) drop-shadow(0 ${b.s / 14}px ${b.s / 10}px rgba(60,0,40,.3))`, animation: `lf-swing ${b.sd}s ease-in-out ${b.w}s infinite alternate` }}>
             <HeartShape fill={b.c} />
             <path d="M10.5 21.2h3l-1.5 2.6z" fill={b.c} />
@@ -201,11 +201,11 @@ function Balloons({ loop, onDone }: P) {
 
 /* ───── 3. Лепестки роз, кувыркаются в 3D ───── */
 function Petals({ loop, onDone }: P) {
-  const items = useMemo(() => Array.from({ length: cnt(34, loop) }, (_, i) => { const d = rnd(6, 11); return { x: rnd(0, 98), s: rnd(14, 28), d, w: dl(d, loop), tum: rnd(3, 6), c: ['#FF5C84', '#E0446E', '#FF8FAB', '#C9304F'][i % 4] }; }), [loop]);
+  const items = useMemo(() => Array.from({ length: cnt(34, loop) }, (_, i) => { const d = rnd(6, 11); return { x: rnd(0, 98), s: rnd(14, 28), d, w: dl(d, loop), tum: rnd(3, 6), dx: rnd(-120, 120), sd: rnd(2, 3.5), rot: rnd(-200, 200), c: ['#FF5C84', '#E0446E', '#FF8FAB', '#C9304F'][i % 4] }; }), [loop]);
   return (
     <Shell loop={loop} onDone={onDone}>
       {items.map((p, i) => (
-        <Mover key={i} kind="fall" x={p.x} d={p.d} w={p.w} dx={rnd(-120, 120)} o={loop ? 0.5 : 0.95} sw={30} sd={rnd(2, 3.5)} rot={rnd(-200, 200)}>
+        <Mover key={i} kind="fall" x={p.x} d={p.d} w={p.w} dx={p.dx} o={loop ? 0.5 : 0.95} sw={30} sd={p.sd} rot={p.rot}>
           <span style={{ display: 'block', perspective: 400 }}>
             <span style={{ display: 'block', width: p.s, height: p.s * 1.25, background: `radial-gradient(circle at 30% 25%, #fff6, ${p.c} 55%, ${p.c}cc)`, borderRadius: '70% 0 70% 0', boxShadow: `inset -2px -3px 6px rgba(70,0,30,.35), inset 1px 1px 3px #fff5, 0 0 8px ${p.c}66`, filter: i % 5 === 0 ? 'blur(1.2px)' : undefined, animation: `lf-tumble ${p.tum}s linear ${p.w}s infinite` }} />
           </span>
@@ -317,11 +317,11 @@ const LANTERN_PALS = [
 ];
 
 function Lanterns({ loop, onDone }: P) {
-  const items = useMemo(() => Array.from({ length: cnt(14, loop) }, (_, i) => { const d = rnd(14, 22); return { x: rnd(3, 92), s: rnd(30, 58), d, w: dl(d, loop), pal: LANTERN_PALS[i % LANTERN_PALS.length], tilt: rnd(-6, 6), flick: rnd(0.9, 1.7) }; }), [loop]);
+  const items = useMemo(() => Array.from({ length: cnt(14, loop) }, (_, i) => { const d = rnd(14, 22); return { x: rnd(3, 92), s: rnd(30, 58), d, w: dl(d, loop), pal: LANTERN_PALS[i % LANTERN_PALS.length], tilt: rnd(-6, 6), flick: rnd(0.9, 1.7), dx: rnd(-50, 50), sd: rnd(3, 5) }; }), [loop]);
   return (
     <Shell loop={loop} onDone={onDone} dim>
       {items.map((l, i) => (
-        <Mover key={i} kind="rise" x={l.x} d={l.d} w={l.w} dx={rnd(-50, 50)} o={loop ? 0.6 : 1} sw={12} sd={rnd(3, 5)}>
+        <Mover key={i} kind="rise" x={l.x} d={l.d} w={l.w} dx={l.dx} o={loop ? 0.6 : 1} sw={12} sd={l.sd}>
           <Lantern s={l.s} pal={l.pal} tilt={l.tilt} flick={l.flick} />
         </Mover>
       ))}
@@ -333,14 +333,19 @@ function Lanterns({ loop, onDone }: P) {
 function Butterfly({ s: sz, c, f }: { s: number; c: string[]; f: number }) {
   const id = useId().replace(/:/g, '');
   return (
-    <svg width={sz} height={sz * 0.75} viewBox="0 0 40 30" style={{ filter: `drop-shadow(0 0 7px ${c[0]}99)`, overflow: 'visible' }}>
+    <svg width={sz} height={sz * 0.75} viewBox="0 0 40 30" style={{ overflow: 'visible' }}>
       <defs>
+        <radialGradient id={`${id}glow`}>
+          <stop offset="0" stopColor={c[0]} stopOpacity=".45" />
+          <stop offset="1" stopColor={c[0]} stopOpacity="0" />
+        </radialGradient>
         <radialGradient id={`${id}w`} cx="50%" cy="85%" r="95%">
           <stop offset="0" stopColor={c[1]} />
           <stop offset=".55" stopColor={c[0]} />
           <stop offset="1" stopColor={c[0]} stopOpacity=".7" />
         </radialGradient>
       </defs>
+      <ellipse cx="20" cy="15" rx="26" ry="20" fill={`url(#${id}glow)`} />
       <g style={{ transformOrigin: '20px 15px', animation: `lf-flap ${f}s ease-in-out infinite` }}>
         <path d="M20 15C14 1 1 1 3 12c1 8 9 12 17 4z" fill={`url(#${id}w)`} stroke="#fff" strokeOpacity=".35" strokeWidth=".5" />
         <path d="M20 15C26 1 39 1 37 12c-1 8-9 12-17 4z" fill={`url(#${id}w)`} stroke="#fff" strokeOpacity=".35" strokeWidth=".5" />
@@ -359,7 +364,7 @@ function Butterfly({ s: sz, c, f }: { s: number; c: string[]; f: number }) {
 }
 
 function Butterflies({ loop, onDone }: P) {
-  const items = useMemo(() => Array.from({ length: cnt(11, loop) }, (_, i) => { const d = rnd(11, 18); return { d, w: loop ? -rnd(0, d) : rnd(0, 4), y0: `${rnd(10, 80)}vh`, y1: `${rnd(5, 85)}vh`, y2: `${rnd(5, 85)}vh`, s: rnd(30, 58), c: [['#FF7A93', '#FFD58A'], ['#B8A4FF', '#FF9FDC'], ['#8EC5FF', '#EADCFF'], ['#FFD58A', '#FF7A93']][i % 4], f: rnd(0.28, 0.45), bob: rnd(1.5, 2.6) }; }), [loop]);
+  const items = useMemo(() => Array.from({ length: cnt(11, loop) }, (_, i) => { const d = rnd(11, 18); return { d, w: dl(d, loop), y0: `${rnd(10, 80)}vh`, y1: `${rnd(5, 85)}vh`, y2: `${rnd(5, 85)}vh`, s: rnd(30, 58), c: [['#FF7A93', '#FFD58A'], ['#B8A4FF', '#FF9FDC'], ['#8EC5FF', '#EADCFF'], ['#FFD58A', '#FF7A93']][i % 4], f: rnd(0.28, 0.45), bob: rnd(1.5, 2.6) }; }), [loop]);
   return (
     <Shell loop={loop} onDone={onDone} ms={12000}>
       {items.map((b, i) => (
@@ -505,11 +510,11 @@ function Bubble({ s, c, heart, interactive }: { s: number; c: string; heart: boo
 }
 
 function Bubbles({ loop, onDone }: P) {
-  const items = useMemo(() => Array.from({ length: cnt(24, loop) }, (_, i) => { const d = rnd(8, 15); return { x: rnd(2, 94), s: rnd(26, 72), d, w: dl(d, loop), heart: i % 3 === 0, c: ['#FF9FDC', '#9FD4FF', '#FFE29F'][i % 3] }; }), [loop]);
+  const items = useMemo(() => Array.from({ length: cnt(24, loop) }, (_, i) => { const d = rnd(8, 15); return { x: rnd(2, 94), s: rnd(26, 72), d, w: dl(d, loop), heart: i % 3 === 0, dx: rnd(-40, 40), sd: rnd(2.5, 4.5), c: ['#FF9FDC', '#9FD4FF', '#FFE29F'][i % 3] }; }), [loop]);
   return (
     <Shell loop={loop} onDone={onDone}>
       {items.map((b, i) => (
-        <Mover key={i} kind="rise" x={b.x} d={b.d} w={b.w} dx={rnd(-40, 40)} o={loop ? 0.55 : 1} sw={18} sd={rnd(2.5, 4.5)}>
+        <Mover key={i} kind="rise" x={b.x} d={b.d} w={b.w} dx={b.dx} o={loop ? 0.55 : 1} sw={18} sd={b.sd}>
           <Bubble s={b.s} c={b.c} heart={b.heart} interactive={!loop} />
         </Mover>
       ))}
@@ -519,11 +524,11 @@ function Bubbles({ loop, onDone }: P) {
 
 /* ───── 12. Звездопад ───── */
 function Stars({ loop, onDone }: P) {
-  const items = useMemo(() => Array.from({ length: cnt(30, loop) }, (_, i) => { const d = rnd(3.8, 6.5); return { x: rnd(0, 100), s: rnd(14, 34), d, w: dl(d, loop), dx: rnd(-60, 60), spin: rnd(3, 7), glow: ['#FFD58A', '#FFB3C7', '#CFE4FF'][i % 3] }; }), [loop]);
+  const items = useMemo(() => Array.from({ length: cnt(30, loop) }, (_, i) => { const d = rnd(3.8, 6.5); return { x: rnd(0, 100), s: rnd(14, 34), d, w: dl(d, loop), dx: rnd(-60, 60), spin: rnd(3, 7), sd: rnd(1.5, 3), glow: ['#FFD58A', '#FFB3C7', '#CFE4FF'][i % 3] }; }), [loop]);
   return (
     <Shell loop={loop} onDone={onDone}>
       {items.map((s, i) => (
-        <Mover key={i} kind="fall" x={s.x} d={s.d} w={s.w} dx={s.dx} o={loop ? 0.5 : 1} sw={8} sd={rnd(1.5, 3)}>
+        <Mover key={i} kind="fall" x={s.x} d={s.d} w={s.w} dx={s.dx} o={loop ? 0.5 : 1} sw={8} sd={s.sd}>
           <span style={{ display: 'block', animation: `lf-spin ${s.spin}s linear infinite` }}>
             <Star size={s.s} glow={s.glow} />
           </span>
@@ -535,13 +540,13 @@ function Stars({ loop, onDone }: P) {
 
 /* ───── 13. Конфетти (с 3D-переворотами) ───── */
 function Confetti({ loop, onDone }: P) {
-  const items = useMemo(() => Array.from({ length: cnt(60, loop) }, (_, i) => { const d = rnd(3.5, 6); return { x: rnd(0, 100), w: rnd(6, 12), h: rnd(10, 18), d, dl: dl(d, loop), dx: rnd(-90, 90), rot: rnd(360, 900) * (i % 2 ? 1 : -1), c: COLORS[i % COLORS.length], round: i % 4 === 0 }; }), [loop]);
+  const items = useMemo(() => Array.from({ length: cnt(60, loop) }, (_, i) => { const d = rnd(3.5, 6); return { x: rnd(0, 100), w: rnd(6, 12), h: rnd(10, 18), d, dl: dl(d, loop), dx: rnd(-90, 90), rot: rnd(360, 900) * (i % 2 ? 1 : -1), sd: rnd(1, 2), flip: rnd(0.8, 1.8), c: COLORS[i % COLORS.length], round: i % 4 === 0 }; }), [loop]);
   return (
     <Shell loop={loop} onDone={onDone}>
       {items.map((p, i) => (
-        <Mover key={i} kind="fall" x={p.x} d={p.d} w={p.dl} dx={p.dx} o={loop ? 0.6 : 1} sw={10} sd={rnd(1, 2)} rot={p.rot}>
+        <Mover key={i} kind="fall" x={p.x} d={p.d} w={p.dl} dx={p.dx} o={loop ? 0.6 : 1} sw={10} sd={p.sd} rot={p.rot}>
           <span style={{ display: 'block', perspective: 300 }}>
-            <span style={{ display: 'block', width: p.w, height: p.round ? p.w : p.h, background: p.c, borderRadius: p.round ? '50%' : 2, animation: `lf-flip ${rnd(0.8, 1.8)}s linear infinite` }} />
+            <span style={{ display: 'block', width: p.w, height: p.round ? p.w : p.h, background: p.c, borderRadius: p.round ? '50%' : 2, animation: `lf-flip ${p.flip}s linear infinite` }} />
           </span>
         </Mover>
       ))}
@@ -587,14 +592,19 @@ function Fireworks({ loop, onDone }: P) {
   );
 }
 
+/** Эффекты мемоизированы: родитель (HomeTab) перерисовывается каждую секунду из-за часов, и без memo частицы дёргались. */
+const M = (c: ComponentType<P>) => memo(c) as unknown as ComponentType<P>;
 const MAP: Record<FxKind, ComponentType<P>> = {
-  rain: Hearts, balloons: Balloons, petals: Petals, fireflies: Fireflies, aurora: Aurora, lanterns: Lanterns,
-  butterflies: Butterflies, heartbeat: Heartbeat, constellation: Constellation, meteors: Meteors,
-  bubbles: Bubbles, stars: Stars, confetti: Confetti, fireworks: Fireworks,
+  rain: M(Hearts), balloons: M(Balloons), petals: M(Petals), fireflies: M(Fireflies), aurora: M(Aurora), lanterns: M(Lanterns),
+  butterflies: M(Butterflies), heartbeat: M(Heartbeat), constellation: M(Constellation), meteors: M(Meteors),
+  bubbles: M(Bubbles), stars: M(Stars), confetti: M(Confetti), fireworks: M(Fireworks),
 };
 
 /** Анимация на весь экран. Без `loop` играет разово и вызывает onDone; с `loop` — тихий бесконечный фон внутри родителя. */
 export function FxLayer({ kind, onDone, loop }: { kind: FxKind; onDone?: () => void; loop?: boolean }) {
-  const C = MAP[kind] ?? Hearts;
-  return <C loop={loop} onDone={onDone} />;
+  const C = MAP[kind] ?? MAP.rain;
+  const cb = useRef(onDone);
+  cb.current = onDone;
+  const stableDone = useCallback(() => cb.current?.(), []);
+  return <C loop={loop} onDone={stableDone} />;
 }
