@@ -11,7 +11,7 @@ import { type SongRatingsMap, type VibeMap } from '../shared/types';
 import { btn, card, inp, plural } from '../shared/ui';
 import { ymd } from '../shared/utils';
 import { signUrl } from '../../lib/mediaStorage';
-import { FxLayer, FX_LIST, fxNotify, pickFx } from '../fx';
+import { FxLayer, FX_LIST, pickFx } from '../fx';
 import { SCENARIO_BY_ID, setPendingSurprise, type FxKind } from '../../lib/surprise';
 import { DistanceWeather } from './DistanceWeather';
 import { LettersCard } from './LettersCard';
@@ -635,7 +635,6 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
           onClick={() => {
             const kind = fxPref === 'random' ? pickFx() : fxPref;
             setFx({ kind, key: Date.now() });
-            notifyPartner(me, `💗 <b>Тебе отправили ${fxNotify(kind)}!</b>`);
           }}
         >
           💗 Сердечки

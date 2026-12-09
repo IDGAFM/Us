@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useMemo, useRef, type ComponentType, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react';
 import { useReducedMotion } from 'framer-motion';
 import type { FxKind } from '../lib/surprise';
 
@@ -26,6 +26,7 @@ export const fxNotify = (k: FxKind) => FX_LIST.find((f) => f.id === k)?.notify |
 const COLORS = ['#FF7A93', '#FFD58A', '#EADCFF', '#7CE0C3', '#8EC5FF', '#FFB3C7'];
 const PINKS = ['#FF7A93', '#FF5C84', '#FFB3C7', '#FFD58A', '#EADCFF', '#C9A4FF'];
 const HEART = 'M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z';
+const STAR = 'M12 2L14.76 9L22.27 9.46L16.47 14.25L18.35 21.54L12 17.5L5.65 21.54L7.53 14.25L1.73 9.46L9.24 9z';
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 const css = (o: Record<string, string | number>) => o as CSSProperties;
 const cnt = (n: number, loop?: boolean) => Math.max(3, Math.round(n * (loop ? 0.5 : 1)));
@@ -38,6 +39,11 @@ const CSS = `
 .lf.once{animation:lf-life var(--T) ease forwards}
 .lf-dim{position:absolute;inset:0;background:radial-gradient(120% 90% at 50% 40%,rgba(10,5,30,.35),rgba(10,5,30,.7))}
 .lf i{position:absolute;display:block;font-style:normal;will-change:transform}
+.lf .lf-hit{pointer-events:auto;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+@keyframes lf-pop{0%{transform:scale(1);opacity:1}25%{transform:scale(1.25);opacity:1}100%{transform:scale(1.7);opacity:0}}
+@keyframes lf-drop{0%{transform:translate(0,0) scale(1);opacity:1}100%{transform:translate(var(--px),var(--py)) scale(.2);opacity:0}}
+@keyframes lf-ringpop{0%{transform:scale(.6);opacity:.9}100%{transform:scale(2.1);opacity:0}}
+@keyframes lf-flick{0%,100%{transform:scale(1) translateY(0);opacity:.95}30%{transform:scale(1.12,.9) translateY(1px);opacity:.8}60%{transform:scale(.92,1.1) translateY(-1px);opacity:1}}
 .lf b{position:relative;display:block;font-weight:400}
 @keyframes lf-life{0%{opacity:0}8%{opacity:1}88%{opacity:1}100%{opacity:0}}
 @keyframes lf-rise{0%{transform:translate3d(0,0,0);opacity:0}8%{opacity:var(--o,1)}85%{opacity:var(--o,1)}100%{transform:translate3d(var(--dx,0),-125vh,0);opacity:0}}
@@ -61,6 +67,11 @@ const CSS = `
 @keyframes lf-burst{0%{transform:translate(0,0) scale(.5);opacity:0}2%{opacity:1}16%{transform:translate(var(--dx),var(--dy)) scale(1);opacity:1}32%{transform:translate(var(--dx),calc(var(--dy) + 60px)) scale(.4);opacity:0}100%{transform:translate(var(--dx),calc(var(--dy) + 60px)) scale(.4);opacity:0}}
 @keyframes lf-flip{from{transform:rotateX(0)}to{transform:rotateX(720deg)}}
 @keyframes lf-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
+@keyframes lf-float{0%{transform:translate3d(0,0,0) scale(.2) rotate(var(--r0,0deg));opacity:0}10%{transform:translate3d(calc(var(--dx,0px)*.1),-13vh,0) scale(1.14) rotate(calc(var(--r0,0deg)*.6));opacity:var(--o,1)}18%{transform:translate3d(calc(var(--dx,0px)*.18),-23vh,0) scale(1) rotate(calc(var(--r0,0deg)*.3))}85%{opacity:var(--o,1)}100%{transform:translate3d(var(--dx,0px),-125vh,0) scale(.85) rotate(var(--r1,0deg));opacity:0}}
+@keyframes lf-spin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
+@keyframes lf-curtain{0%{transform:skewX(-16deg) scaleY(.65);opacity:.15}100%{transform:skewX(16deg) scaleY(1.2);opacity:.7}}
+@keyframes lf-flash{0%{transform:scale(.3);opacity:0}2%{opacity:.95}10%{transform:scale(3.4);opacity:0}100%{transform:scale(3.4);opacity:0}}
+@keyframes lf-rocket{0%{transform:translateY(var(--ry));opacity:0}3%{opacity:1}15%{transform:translateY(0);opacity:1}16%{transform:translateY(0);opacity:0}100%{transform:translateY(0);opacity:0}}
 @media (prefers-reduced-motion:reduce){.lf *{animation:none!important}}
 `;
 
@@ -97,22 +108,75 @@ function Mover({ kind, x, d, w, dx = 0, o = 1, sw = 14, sd = 3, rot = 180, child
   );
 }
 
+/** Сердце с объёмом: подсветка сверху-слева, затемнённый край, блик. Рисуется внутри <svg viewBox="0 0 24 24">. */
+function HeartShape({ fill }: { fill: string }) {
+  const id = useId().replace(/:/g, '');
+  return (
+    <>
+      <defs>
+        <radialGradient id={`${id}h`} cx="32%" cy="26%" r="78%">
+          <stop offset="0" stopColor="#fff" stopOpacity=".8" />
+          <stop offset=".3" stopColor="#fff" stopOpacity=".14" />
+          <stop offset=".62" stopColor="#000" stopOpacity="0" />
+          <stop offset="1" stopColor="#3a0020" stopOpacity=".5" />
+        </radialGradient>
+      </defs>
+      <path d={HEART} fill={fill} />
+      <path d={HEART} fill={`url(#${id}h)`} />
+      <ellipse cx="7.4" cy="7.6" rx="2.4" ry="1.25" transform="rotate(-38 7.4 7.6)" fill="#fff" fillOpacity=".75" />
+      <circle cx="10.6" cy="5.6" r=".55" fill="#fff" fillOpacity=".7" />
+    </>
+  );
+}
+
 const Heart = ({ size, fill, glow }: { size: number; fill: string; glow?: boolean }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" style={{ filter: glow ? `drop-shadow(0 0 ${size / 3}px ${fill})` : undefined }}>
-    <path d={HEART} fill={fill} />
+  <svg width={size} height={size} viewBox="0 0 24 24" style={{ overflow: 'visible', filter: glow ? `drop-shadow(0 0 ${size / 4}px ${fill}cc) drop-shadow(0 ${size / 12}px ${size / 8}px rgba(60,0,40,.35))` : undefined }}>
+    <HeartShape fill={fill} />
   </svg>
 );
 
-/* ───── 1. Сердечки ───── */
+const Star = ({ size, glow = '#FFD58A' }: { size: number; glow?: string }) => {
+  const id = useId().replace(/:/g, '');
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" style={{ overflow: 'visible', filter: `drop-shadow(0 0 ${size / 3}px ${glow}) drop-shadow(0 0 ${size}px ${glow}88)` }}>
+      <defs>
+        <linearGradient id={`${id}s`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#FFF6D6" />
+          <stop offset=".5" stopColor="#FFD58A" />
+          <stop offset="1" stopColor="#FF9F6B" />
+        </linearGradient>
+      </defs>
+      <path d={STAR} fill={`url(#${id}s)`} stroke="#FFE9B0" strokeWidth="1.6" strokeLinejoin="round" />
+      <path d="M12 2L14.76 9L12 12.8z" fill="#fff" fillOpacity=".45" />
+    </svg>
+  );
+};
+
+/* ───── 1. Сердечки: слои глубины, объём, пружинистое появление, лёгкое покачивание и «биение» ───── */
 function Hearts({ loop, onDone }: P) {
-  const items = useMemo(() => Array.from({ length: cnt(28, loop) }, (_, i) => { const d = rnd(6, 11); return { x: rnd(2, 96), s: rnd(16, 48), d, w: dl(d, loop), dx: rnd(-40, 40), c: PINKS[i % PINKS.length] }; }), [loop]);
+  const items = useMemo(
+    () =>
+      Array.from({ length: cnt(32, loop) }, (_, i) => {
+        const z = Math.random(); // 0 — далеко, 1 — близко
+        const d = rnd(8, 13) - z * 3.5;
+        return { x: rnd(2, 96), z, s: 14 + z * z * 46, d, w: dl(d, loop), dx: rnd(-70, 70), c: PINKS[i % PINKS.length], r0: rnd(-28, 28), r1: rnd(-45, 45), beat: rnd(1.1, 1.8), sd: rnd(2, 4), sw: 8 + z * 16 };
+      }).sort((p, q) => p.z - q.z),
+    [loop],
+  );
   return (
     <Shell loop={loop} onDone={onDone}>
-      {items.map((h, i) => (
-        <Mover key={i} kind="rise" x={h.x} d={h.d} w={h.w} dx={h.dx} o={loop ? 0.35 : 0.95} sd={rnd(2, 4)}>
-          <Heart size={h.s} fill={h.c} glow />
-        </Mover>
-      ))}
+      {items.map((h, i) => {
+        const far = h.z < 0.3;
+        return (
+          <i key={i} style={css({ left: `${h.x}%`, bottom: -100, '--dx': `${h.dx}px`, '--o': loop ? 0.35 : 0.5 + h.z * 0.5, '--r0': `${h.r0}deg`, '--r1': `${h.r1}deg`, animation: `lf-float ${h.d}s linear ${h.w}s infinite` })}>
+            <b style={css({ '--sw': `${h.sw}px`, animation: `lf-sway ${h.sd}s ease-in-out ${h.w}s infinite alternate` })}>
+              <span style={{ display: 'block', filter: far ? `blur(${(1 - h.z / 0.3) * 1.8}px)` : undefined, animation: `lf-beat ${h.beat}s ease-in-out ${h.w}s infinite` }}>
+                <Heart size={h.s} fill={h.c} glow={!far} />
+              </span>
+            </b>
+          </i>
+        );
+      })}
     </Shell>
   );
 }
@@ -124,9 +188,8 @@ function Balloons({ loop, onDone }: P) {
     <Shell loop={loop} onDone={onDone}>
       {items.map((b, i) => (
         <Mover key={i} kind="rise" x={b.x} d={b.d} w={b.w} dx={rnd(-30, 30)} o={loop ? 0.45 : 1} sw={10} sd={b.sd}>
-          <svg width={b.s} height={b.s * 2.4} viewBox="0 0 24 58" style={{ transformOrigin: '50% 100%', animation: `lf-swing ${b.sd}s ease-in-out ${b.w}s infinite alternate` }}>
-            <path d={HEART} fill={b.c} />
-            <path d="M6 7.5c.6-1.8 2-2.8 3.6-2.8" stroke="#fff" strokeOpacity=".55" strokeWidth="1.3" strokeLinecap="round" fill="none" />
+          <svg width={b.s} height={b.s * 2.4} viewBox="0 0 24 58" style={{ overflow: 'visible', transformOrigin: '50% 100%', filter: `drop-shadow(0 0 ${b.s / 5}px ${b.c}88) drop-shadow(0 ${b.s / 14}px ${b.s / 10}px rgba(60,0,40,.3))`, animation: `lf-swing ${b.sd}s ease-in-out ${b.w}s infinite alternate` }}>
+            <HeartShape fill={b.c} />
             <path d="M10.5 21.2h3l-1.5 2.6z" fill={b.c} />
             <path d="M12 24c-4 7 4 14 0 22s-2 11 0 12" stroke="#fff" strokeOpacity=".55" strokeWidth=".6" fill="none" />
           </svg>
@@ -144,7 +207,7 @@ function Petals({ loop, onDone }: P) {
       {items.map((p, i) => (
         <Mover key={i} kind="fall" x={p.x} d={p.d} w={p.w} dx={rnd(-120, 120)} o={loop ? 0.5 : 0.95} sw={30} sd={rnd(2, 3.5)} rot={rnd(-200, 200)}>
           <span style={{ display: 'block', perspective: 400 }}>
-            <span style={{ display: 'block', width: p.s, height: p.s * 1.25, background: `radial-gradient(circle at 30% 25%, #fff6, ${p.c} 55%, ${p.c}cc)`, borderRadius: '70% 0 70% 0', boxShadow: `0 0 8px ${p.c}66`, animation: `lf-tumble ${p.tum}s linear ${p.w}s infinite` }} />
+            <span style={{ display: 'block', width: p.s, height: p.s * 1.25, background: `radial-gradient(circle at 30% 25%, #fff6, ${p.c} 55%, ${p.c}cc)`, borderRadius: '70% 0 70% 0', boxShadow: `inset -2px -3px 6px rgba(70,0,30,.35), inset 1px 1px 3px #fff5, 0 0 8px ${p.c}66`, filter: i % 5 === 0 ? 'blur(1.2px)' : undefined, animation: `lf-tumble ${p.tum}s linear ${p.w}s infinite` }} />
           </span>
         </Mover>
       ))}
@@ -170,10 +233,14 @@ function Fireflies({ loop, onDone }: P) {
 function Aurora({ loop, onDone }: P) {
   const bands = useMemo(() => [['#FF7AB8', 8, 7], ['#8E6BFF', 22, 9], ['#4FF3D0', 38, 11], ['#FFD58A', 52, 8]].map(([c, t, d]) => ({ c: c as string, t: t as number, d: d as number })), []);
   const sparks = useMemo(() => Array.from({ length: cnt(40, loop) }, () => ({ x: rnd(0, 100), y: rnd(0, 70), s: rnd(1, 3), d: rnd(2, 5), w: rnd(-5, 0) })), [loop]);
+  const curtains = useMemo(() => Array.from({ length: cnt(9, loop) }, (_, i) => ({ x: rnd(-4, 92), w: rnd(8, 18), t: rnd(2, 22), h: rnd(38, 62), d: rnd(5, 9), dl: rnd(-8, 0), c: ['#4FF3D0', '#8E6BFF', '#FF7AB8', '#7CE0C3'][i % 4] })), [loop]);
   return (
     <Shell loop={loop} onDone={onDone} dim>
+      {curtains.map((c, i) => (
+        <i key={`c${i}`} style={{ left: `${c.x}%`, top: `${c.t}%`, width: `${c.w}vw`, height: `${c.h}%`, background: `linear-gradient(to top, transparent, ${c.c} 45%, ${c.c}55 75%, transparent)`, filter: 'blur(14px)', mixBlendMode: 'screen', transformOrigin: '50% 100%', animation: `lf-curtain ${c.d}s ease-in-out ${c.dl}s infinite alternate` }} />
+      ))}
       {bands.map((b, i) => (
-        <i key={i} style={{ left: '-10%', top: `${b.t}%`, width: '120%', height: '44%', background: `radial-gradient(closest-side, ${b.c}, transparent)`, mixBlendMode: 'screen', animation: `lf-aur ${b.d}s ease-in-out ${-i * 2}s infinite alternate` }} />
+        <i key={i} style={{ left: '-10%', top: `${b.t}%`, width: '120%', height: '44%', background: `radial-gradient(closest-side, ${b.c}, transparent)`, filter: 'blur(26px)', mixBlendMode: 'screen', animation: `lf-aur ${b.d}s ease-in-out ${-i * 2}s infinite alternate` }} />
       ))}
       {sparks.map((s, i) => (
         <i key={i} style={{ left: `${s.x}%`, top: `${s.y}%`, width: s.s, height: s.s, borderRadius: '50%', background: '#fff', animation: `lf-twinkle ${s.d}s ease-in-out ${s.w}s infinite` }} />
@@ -183,38 +250,122 @@ function Aurora({ loop, onDone }: P) {
 }
 
 /* ───── 6. Небесные фонарики ───── */
+/** Объёмный бумажный фонарик: цилиндрическая шейдинг-заливка, рёбра каркаса, светящееся отверстие с язычком пламени, сердце просвечивает сквозь бумагу. */
+function Lantern({ s, pal, tilt, flick }: { s: number; pal: string[]; tilt: number; flick: number }) {
+  const id = useId().replace(/:/g, '');
+  const [mid, light, dark] = pal;
+  return (
+    <svg width={s} height={s * 1.35} viewBox="0 0 40 54" style={{ overflow: 'visible', transformOrigin: '50% 30%', transform: `rotate(${tilt}deg)`, filter: `drop-shadow(0 0 ${s / 2.2}px ${mid}cc) drop-shadow(0 ${s / 12}px ${s / 8}px rgba(40,10,30,.45))` }}>
+      <defs>
+        <linearGradient id={`${id}b`} x1="0" x2="1" y1="0" y2="0">
+          <stop offset="0" stopColor={dark} />
+          <stop offset=".22" stopColor={mid} />
+          <stop offset=".5" stopColor={light} />
+          <stop offset=".78" stopColor={mid} />
+          <stop offset="1" stopColor={dark} />
+        </linearGradient>
+        <radialGradient id={`${id}g`} cx="50%" cy="100%" r="85%">
+          <stop offset="0" stopColor="#fffbe0" stopOpacity=".95" />
+          <stop offset=".45" stopColor="#ffe08a" stopOpacity=".5" />
+          <stop offset="1" stopColor={mid} stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id={`${id}o`} cx="50%" cy="50%" r="50%">
+          <stop offset="0" stopColor="#fff" />
+          <stop offset=".5" stopColor="#ffe9a8" />
+          <stop offset="1" stopColor="#ff9f4a" />
+        </radialGradient>
+        <linearGradient id={`${id}t`} x1="0" x2="1" y1="0" y2="0">
+          <stop offset="0" stopColor={dark} />
+          <stop offset=".5" stopColor={mid} />
+          <stop offset="1" stopColor={dark} />
+        </linearGradient>
+      </defs>
+      {/* ореол */}
+      <ellipse cx="20" cy="30" rx="26" ry="30" fill={mid} fillOpacity=".12" />
+      {/* корпус */}
+      <path d="M9 7C3 18 2 33 6 45H34C38 33 37 18 31 7Z" fill={`url(#${id}b)`} />
+      {/* свет изнутри */}
+      <path d="M9 7C3 18 2 33 6 45H34C38 33 37 18 31 7Z" fill={`url(#${id}g)`} />
+      {/* рёбра каркаса */}
+      <path d="M14.5 7C10 18 9 33 11.5 45M20 7V45M25.5 7C30 18 31 33 28.5 45" stroke={dark} strokeOpacity=".28" strokeWidth=".6" fill="none" />
+      <path d="M5.2 25C14 27.2 26 27.2 34.8 25" stroke={dark} strokeOpacity=".18" strokeWidth=".5" fill="none" />
+      {/* сердце, просвечивающее сквозь бумагу */}
+      <g transform="translate(12.5 17.5) scale(.62)">
+        <path d={HEART} fill="#d4264f" fillOpacity=".55" />
+        <path d={HEART} fill="none" stroke="#fff" strokeOpacity=".35" strokeWidth=".7" />
+      </g>
+      {/* блик слева */}
+      <path d="M9.5 9C6 19 5.5 31 8 42" stroke="#fff" strokeOpacity=".4" strokeWidth="1.6" strokeLinecap="round" fill="none" />
+      {/* верхний обод */}
+      <ellipse cx="20" cy="7" rx="11.2" ry="2.6" fill={`url(#${id}t)`} />
+      <ellipse cx="20" cy="6.6" rx="8.6" ry="1.5" fill="#fff" fillOpacity=".22" />
+      {/* нижнее светящееся отверстие */}
+      <ellipse cx="20" cy="45" rx="14.2" ry="3.5" fill={dark} />
+      <ellipse cx="20" cy="44.7" rx="12" ry="2.7" fill={`url(#${id}o)`} />
+      <g style={{ transformOrigin: '20px 46px', animation: `lf-flick ${flick}s ease-in-out infinite` }}>
+        <path d="M20 37C23 41.5 22.4 45 20 46.5C17.6 45 17 41.5 20 37Z" fill="#fff4c2" />
+        <path d="M20 40.5C21.4 43 21.2 45 20 45.8C18.8 45 18.6 43 20 40.5Z" fill="#ffb347" />
+      </g>
+    </svg>
+  );
+}
+
+const LANTERN_PALS = [
+  ['#FFA94D', '#FFE2A0', '#B8431F'],
+  ['#FF8A7A', '#FFD3C2', '#A8324A'],
+  ['#FFC15E', '#FFF1C4', '#B5611F'],
+];
+
 function Lanterns({ loop, onDone }: P) {
-  const items = useMemo(() => Array.from({ length: cnt(14, loop) }, (_, i) => { const d = rnd(14, 22); return { x: rnd(3, 92), s: rnd(28, 50), d, w: dl(d, loop), c: ['#FFD58A', '#FFAB76', '#FF9FB8'][i % 3] }; }), [loop]);
+  const items = useMemo(() => Array.from({ length: cnt(14, loop) }, (_, i) => { const d = rnd(14, 22); return { x: rnd(3, 92), s: rnd(30, 58), d, w: dl(d, loop), pal: LANTERN_PALS[i % LANTERN_PALS.length], tilt: rnd(-6, 6), flick: rnd(0.9, 1.7) }; }), [loop]);
   return (
     <Shell loop={loop} onDone={onDone} dim>
       {items.map((l, i) => (
         <Mover key={i} kind="rise" x={l.x} d={l.d} w={l.w} dx={rnd(-50, 50)} o={loop ? 0.6 : 1} sw={12} sd={rnd(3, 5)}>
-          <span style={{ display: 'block', filter: `drop-shadow(0 0 ${l.s / 2}px ${l.c})` }}>
-            <span style={{ display: 'grid', placeItems: 'center', width: l.s, height: l.s * 1.25, background: `radial-gradient(ellipse at 50% 85%, #fff8d6 0%, ${l.c} 45%, #c2573a 100%)`, clipPath: 'polygon(12% 0,88% 0,100% 100%,0 100%)', fontSize: l.s * 0.36, color: '#8a1f3d', animation: `lf-pulse ${rnd(1.6, 3)}s ease-in-out infinite` }}>♥</span>
-          </span>
+          <Lantern s={l.s} pal={l.pal} tilt={l.tilt} flick={l.flick} />
         </Mover>
       ))}
     </Shell>
   );
 }
 
-/* ───── 7. Бабочки ───── */
+/* ───── 7. Бабочки: градиентные крылья с прожилками, нижняя пара, полёт с покачиванием ───── */
+function Butterfly({ s: sz, c, f }: { s: number; c: string[]; f: number }) {
+  const id = useId().replace(/:/g, '');
+  return (
+    <svg width={sz} height={sz * 0.75} viewBox="0 0 40 30" style={{ filter: `drop-shadow(0 0 7px ${c[0]}99)`, overflow: 'visible' }}>
+      <defs>
+        <radialGradient id={`${id}w`} cx="50%" cy="85%" r="95%">
+          <stop offset="0" stopColor={c[1]} />
+          <stop offset=".55" stopColor={c[0]} />
+          <stop offset="1" stopColor={c[0]} stopOpacity=".7" />
+        </radialGradient>
+      </defs>
+      <g style={{ transformOrigin: '20px 15px', animation: `lf-flap ${f}s ease-in-out infinite` }}>
+        <path d="M20 15C14 1 1 1 3 12c1 8 9 12 17 4z" fill={`url(#${id}w)`} stroke="#fff" strokeOpacity=".35" strokeWidth=".5" />
+        <path d="M20 15C26 1 39 1 37 12c-1 8-9 12-17 4z" fill={`url(#${id}w)`} stroke="#fff" strokeOpacity=".35" strokeWidth=".5" />
+        <path d="M20 16C14 17 6 19 8 26c4 3 10-3 12-9z" fill={`url(#${id}w)`} fillOpacity=".9" />
+        <path d="M20 16C26 17 34 19 32 26c-4 3-10-3-12-9z" fill={`url(#${id}w)`} fillOpacity=".9" />
+        <path d="M20 15L7 6M20 15L5 13M20 15L9 22M20 15L33 6M20 15L35 13M20 15L31 22" stroke="#fff" strokeOpacity=".3" strokeWidth=".4" fill="none" />
+        <circle cx="10" cy="9" r="2.4" fill="#fff" fillOpacity=".55" />
+        <circle cx="30" cy="9" r="2.4" fill="#fff" fillOpacity=".55" />
+        <circle cx="10" cy="9" r="1.1" fill={c[1]} />
+        <circle cx="30" cy="9" r="1.1" fill={c[1]} />
+      </g>
+      <rect x="19" y="8" width="2" height="15" rx="1" fill="#2a1a3f" />
+      <path d="M20 8c-1-3-3-5-5-5.5M20 8c1-3 3-5 5-5.5" stroke="#2a1a3f" strokeWidth=".7" strokeLinecap="round" fill="none" />
+    </svg>
+  );
+}
+
 function Butterflies({ loop, onDone }: P) {
-  const items = useMemo(() => Array.from({ length: cnt(11, loop) }, (_, i) => { const d = rnd(11, 18); return { d, w: loop ? -rnd(0, d) : rnd(0, 4), y0: `${rnd(10, 80)}vh`, y1: `${rnd(5, 85)}vh`, y2: `${rnd(5, 85)}vh`, s: rnd(30, 56), c: [['#FF7A93', '#FFD58A'], ['#B8A4FF', '#FF9FDC'], ['#8EC5FF', '#EADCFF'], ['#FFD58A', '#FF7A93']][i % 4], f: rnd(0.28, 0.45) }; }), [loop]);
+  const items = useMemo(() => Array.from({ length: cnt(11, loop) }, (_, i) => { const d = rnd(11, 18); return { d, w: loop ? -rnd(0, d) : rnd(0, 4), y0: `${rnd(10, 80)}vh`, y1: `${rnd(5, 85)}vh`, y2: `${rnd(5, 85)}vh`, s: rnd(30, 58), c: [['#FF7A93', '#FFD58A'], ['#B8A4FF', '#FF9FDC'], ['#8EC5FF', '#EADCFF'], ['#FFD58A', '#FF7A93']][i % 4], f: rnd(0.28, 0.45), bob: rnd(1.5, 2.6) }; }), [loop]);
   return (
     <Shell loop={loop} onDone={onDone} ms={12000}>
       {items.map((b, i) => (
         <i key={i} style={css({ left: 0, top: 0, '--y0': b.y0, '--y1': b.y1, '--y2': b.y2, opacity: loop ? 0.6 : 1, animation: `lf-fly ${b.d}s ease-in-out ${b.w}s infinite` })}>
-          <b style={{ animation: `lf-bob ${rnd(1.5, 2.6)}s ease-in-out infinite alternate` }}>
-            <svg width={b.s} height={b.s * 0.75} viewBox="0 0 40 30" style={{ filter: `drop-shadow(0 0 6px ${b.c[0]}99)`, overflow: 'visible' }}>
-              <g style={{ transformOrigin: '20px 15px', animation: `lf-flap ${b.f}s ease-in-out infinite` }}>
-                <path d="M20 15C14 1 1 1 3 12c1 8 9 12 17 4z" fill={b.c[0]} />
-                <path d="M20 15C26 1 39 1 37 12c-1 8-9 12-17 4z" fill={b.c[0]} />
-                <circle cx="10" cy="10" r="3" fill={b.c[1]} />
-                <circle cx="30" cy="10" r="3" fill={b.c[1]} />
-              </g>
-              <rect x="19" y="8" width="2" height="15" rx="1" fill="#2a1a3f" />
-            </svg>
+          <b style={{ animation: `lf-bob ${b.bob}s ease-in-out infinite alternate` }}>
+            <Butterfly s={b.s} c={b.c} f={b.f} />
           </b>
         </i>
       ))}
@@ -292,7 +443,9 @@ function Meteors({ loop, onDone }: P) {
       ))}
       {items.map((m, i) => (
         <i key={i} style={{ left: `${m.x}%`, top: `${m.y}%`, transform: `rotate(${m.a}deg)` }}>
-          <b style={{ width: m.len, height: 2.5, borderRadius: 3, background: `linear-gradient(90deg, transparent, ${m.c})`, boxShadow: `0 0 10px 2px ${m.c}88`, animation: `lf-shoot ${m.d}s ease-in ${m.w}s infinite` }} />
+          <b style={{ width: m.len, height: 3, borderRadius: 3, background: `linear-gradient(90deg, transparent, ${m.c}66 60%, ${m.c})`, boxShadow: `0 0 10px 2px ${m.c}88`, animation: `lf-shoot ${m.d}s ease-in ${m.w}s infinite` }}>
+            <span style={{ position: 'absolute', right: -3, top: '50%', width: 7, height: 7, marginTop: -3.5, borderRadius: '50%', background: '#fff', boxShadow: `0 0 8px 3px ${m.c}, 0 0 24px 7px ${m.c}88` }} />
+          </b>
         </i>
       ))}
     </Shell>
@@ -300,15 +453,64 @@ function Meteors({ loop, onDone }: P) {
 }
 
 /* ───── 11. Пузырьки с сердечками ───── */
+/** Пузырёк: по тапу лопается — плёнка расширяется и тает, расходится кольцо и разлетаются брызги (из сердечного пузыря вылетает сердечко). */
+function Bubble({ s, c, heart, interactive }: { s: number; c: string; heart: boolean; interactive: boolean }) {
+  const [popped, setPopped] = useState(false);
+  const [gone, setGone] = useState(false);
+  useEffect(() => {
+    if (!popped) return;
+    const t = setTimeout(() => setGone(true), 750);
+    return () => clearTimeout(t);
+  }, [popped]);
+  const drops = useMemo(
+    () =>
+      Array.from({ length: 10 }, (_, i) => {
+        const a = (Math.PI * 2 * i) / 10 + rnd(-0.3, 0.3);
+        const r = s * rnd(0.6, 1.1);
+        return { px: Math.cos(a) * r, py: Math.sin(a) * r + 8, sz: rnd(2, 5) };
+      }),
+    [s],
+  );
+  if (gone) return null;
+  const pop = () => {
+    if (popped) return;
+    try { navigator.vibrate?.(10); } catch {}
+    setPopped(true);
+  };
+  const sphere: CSSProperties = {
+    display: 'grid', placeItems: 'center', width: s, height: s, borderRadius: '50%',
+    background: `radial-gradient(circle at 30% 28%, #fffd 0, #fff2 22%, transparent 40%), radial-gradient(circle at 60% 70%, ${c}55, transparent 60%), radial-gradient(circle, transparent 55%, ${c}66 100%)`,
+    boxShadow: `inset 0 0 ${s / 4}px #fff6, 0 0 ${s / 3}px ${c}55`, fontSize: s * 0.38, color: '#FF5C84',
+  };
+  return (
+    <span
+      className={interactive && !popped ? 'lf-hit' : undefined}
+      onPointerDown={interactive ? pop : undefined}
+      style={{ display: 'block', position: 'relative', padding: 6, margin: -6 }}
+    >
+      <span style={popped ? { ...sphere, animation: 'lf-pop .28s ease-out forwards' } : sphere}>{heart && !popped ? '♥' : ''}</span>
+      {popped && (
+        <>
+          <span style={{ position: 'absolute', inset: 6, borderRadius: '50%', border: `2px solid ${c}`, boxShadow: `0 0 8px ${c}`, animation: 'lf-ringpop .45s ease-out forwards' }} />
+          {drops.map((d, k) => (
+            <span key={k} style={css({ position: 'absolute', left: '50%', top: '50%', width: d.sz, height: d.sz, marginLeft: -d.sz / 2, marginTop: -d.sz / 2, borderRadius: '50%', background: `radial-gradient(circle at 35% 30%, #fff, ${c})`, '--px': `${d.px}px`, '--py': `${d.py}px`, animation: 'lf-drop .6s cubic-bezier(.2,.7,.3,1) forwards' })} />
+          ))}
+          {heart && (
+            <span style={css({ position: 'absolute', left: '50%', top: '50%', marginLeft: -s * 0.2, marginTop: -s * 0.25, fontSize: s * 0.4, lineHeight: 1, color: '#FF5C84', '--px': '0px', '--py': `${-s * 1.1}px`, animation: 'lf-drop .75s ease-out forwards' })}>♥</span>
+          )}
+        </>
+      )}
+    </span>
+  );
+}
+
 function Bubbles({ loop, onDone }: P) {
-  const items = useMemo(() => Array.from({ length: cnt(24, loop) }, (_, i) => { const d = rnd(8, 15); return { x: rnd(2, 94), s: rnd(22, 70), d, w: dl(d, loop), heart: i % 3 === 0, c: ['#FF9FDC', '#9FD4FF', '#FFE29F'][i % 3] }; }), [loop]);
+  const items = useMemo(() => Array.from({ length: cnt(24, loop) }, (_, i) => { const d = rnd(8, 15); return { x: rnd(2, 94), s: rnd(26, 72), d, w: dl(d, loop), heart: i % 3 === 0, c: ['#FF9FDC', '#9FD4FF', '#FFE29F'][i % 3] }; }), [loop]);
   return (
     <Shell loop={loop} onDone={onDone}>
       {items.map((b, i) => (
         <Mover key={i} kind="rise" x={b.x} d={b.d} w={b.w} dx={rnd(-40, 40)} o={loop ? 0.55 : 1} sw={18} sd={rnd(2.5, 4.5)}>
-          <span style={{ display: 'grid', placeItems: 'center', width: b.s, height: b.s, borderRadius: '50%', background: `radial-gradient(circle at 30% 28%, #fffd 0, #fff2 22%, transparent 40%), radial-gradient(circle at 60% 70%, ${b.c}55, transparent 60%), radial-gradient(circle, transparent 55%, ${b.c}66 100%)`, boxShadow: `inset 0 0 ${b.s / 4}px #fff6, 0 0 ${b.s / 3}px ${b.c}55`, fontSize: b.s * 0.38, color: '#FF5C84' }}>
-            {b.heart ? '♥' : ''}
-          </span>
+          <Bubble s={b.s} c={b.c} heart={b.heart} interactive={!loop} />
         </Mover>
       ))}
     </Shell>
@@ -317,12 +519,14 @@ function Bubbles({ loop, onDone }: P) {
 
 /* ───── 12. Звездопад ───── */
 function Stars({ loop, onDone }: P) {
-  const items = useMemo(() => Array.from({ length: cnt(30, loop) }, (_, i) => { const d = rnd(3.8, 6.5); return { x: rnd(0, 100), s: rnd(16, 34), d, w: dl(d, loop), dx: rnd(-60, 60), g: i % 3 === 0 ? '✨' : '⭐' }; }), [loop]);
+  const items = useMemo(() => Array.from({ length: cnt(30, loop) }, (_, i) => { const d = rnd(3.8, 6.5); return { x: rnd(0, 100), s: rnd(14, 34), d, w: dl(d, loop), dx: rnd(-60, 60), spin: rnd(3, 7), glow: ['#FFD58A', '#FFB3C7', '#CFE4FF'][i % 3] }; }), [loop]);
   return (
     <Shell loop={loop} onDone={onDone}>
       {items.map((s, i) => (
         <Mover key={i} kind="fall" x={s.x} d={s.d} w={s.w} dx={s.dx} o={loop ? 0.5 : 1} sw={8} sd={rnd(1.5, 3)}>
-          <span style={{ fontSize: s.s, filter: 'drop-shadow(0 0 8px rgba(255,213,138,.8))' }}>{s.g}</span>
+          <span style={{ display: 'block', animation: `lf-spin ${s.spin}s linear infinite` }}>
+            <Star size={s.s} glow={s.glow} />
+          </span>
         </Mover>
       ))}
     </Shell>
@@ -368,8 +572,14 @@ function Fireworks({ loop, onDone }: P) {
     <Shell loop={loop} onDone={onDone} ms={9000} dim>
       {bursts.map((b, bi) => (
         <div key={bi} style={{ position: 'absolute', left: `${b.x}%`, top: `${b.y}%` }}>
-          {b.parts.map((p, i) => (
-            <i key={i} style={css({ width: p.s, height: p.s, borderRadius: '50%', background: b.c, boxShadow: `0 0 10px ${b.c}`, '--dx': `${p.dx}px`, '--dy': `${p.dy}px`, opacity: 0, animation: `lf-burst 5.4s cubic-bezier(.15,.8,.3,1) ${b.w}s infinite` })} />
+          <i style={css({ left: -1.5, top: 0, width: 3, height: 22, borderRadius: 3, background: 'linear-gradient(to top, transparent, #fff)', boxShadow: `0 0 10px 2px ${b.c}`, '--ry': `${100 - b.y}vh`, opacity: 0, animation: `lf-rocket 5.4s cubic-bezier(.3,.6,.4,1) ${b.w - 0.864}s infinite` })} />
+          <i style={{ left: -30, top: -30, width: 60, height: 60, borderRadius: '50%', background: `radial-gradient(circle, #fff 0%, ${b.c}99 35%, transparent 70%)`, opacity: 0, animation: `lf-flash 5.4s ease-out ${b.w}s infinite` }} />
+          {[0, 1].map((layer) => (
+            <div key={layer} style={{ position: 'absolute', opacity: layer ? 0.45 : 1 }}>
+              {b.parts.map((p, i) => (
+                <i key={i} style={css({ width: layer ? p.s * 0.65 : p.s, height: layer ? p.s * 0.65 : p.s, borderRadius: '50%', background: layer ? b.c : `radial-gradient(circle, #fff 0%, ${b.c} 60%)`, boxShadow: `0 0 ${layer ? 6 : 12}px ${layer ? 1 : 2}px ${b.c}`, '--dx': `${p.dx * (layer ? 0.97 : 1)}px`, '--dy': `${p.dy * (layer ? 0.97 : 1)}px`, opacity: 0, animation: `lf-burst 5.4s cubic-bezier(.15,.8,.3,1) ${b.w + (layer ? 0.11 : 0)}s infinite` })} />
+              ))}
+            </div>
           ))}
         </div>
       ))}
