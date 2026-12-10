@@ -238,6 +238,8 @@ export function MusicTab({
   const isDeckPlaying = !!(deckTrack && pl.track?.id === deckTrack.id && pl.playing);
   const deckCover = deckTrack ? coverSrc(deckTrack.cover) : undefined;
 
+  const deckCount = pl.queue?.tracks.length ?? pl.tracks.length;
+
   const toggleDeckPlay = () => {
     if (!deckTrack) return;
     try {
@@ -255,6 +257,12 @@ export function MusicTab({
     try {
       navigator.vibrate?.(12);
     } catch {}
+    // Если что-то уже играет — переключаем через плеер: он сам учитывает очередь плейлиста
+    if (pl.track) {
+      if (dir === 1) pl.next();
+      else pl.prev();
+      return;
+    }
     const curId = deckTrack?.id;
     const idx = curId ? pl.tracks.findIndex((t) => t.id === curId) : -1;
     const nextIdx = idx === -1 ? 0 : (idx + dir + pl.tracks.length) % pl.tracks.length;
@@ -262,11 +270,14 @@ export function MusicTab({
   };
 
   const playRandomTrack = () => {
-    if (pl.tracks.length === 0) return;
-    const pool = deckTrack && pl.tracks.length > 1 ? pl.tracks.filter((t) => t.id !== deckTrack.id) : pl.tracks;
+    // Внутри плейлиста случайный трек берём из плейлиста и не сбрасываем очередь
+    const source = pl.queue?.tracks ?? pl.tracks;
+    if (source.length === 0) return;
+    const pool = deckTrack && source.length > 1 ? source.filter((t) => t.id !== deckTrack.id) : source;
     const picked = pool[Math.floor(Math.random() * pool.length)];
     if (!picked) return;
-    pl.playById(picked.id);
+    if (pl.queue) pl.playById(picked.id, pl.queue.tracks.map((t) => t.id), pl.queue.name);
+    else pl.playById(picked.id);
     showToast(`🎲 Включили: ${picked.title}`);
   };
 
@@ -792,7 +803,7 @@ export function MusicTab({
                 <button
                   type="button"
                   onClick={() => stepDeckTrack(-1)}
-                  disabled={pl.tracks.length < 2}
+                  disabled={deckCount < 2}
                   aria-label="Предыдущий трек"
                   className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white/8 text-lilac ring-1 ring-white/15 outline-none transition hover:bg-white/15 active:scale-90 disabled:opacity-35"
                 >
@@ -820,7 +831,7 @@ export function MusicTab({
                 <button
                   type="button"
                   onClick={() => stepDeckTrack(1)}
-                  disabled={pl.tracks.length < 2}
+                  disabled={deckCount < 2}
                   aria-label="Следующий трек"
                   className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white/8 text-lilac ring-1 ring-white/15 outline-none transition hover:bg-white/15 active:scale-90 disabled:opacity-35"
                 >
@@ -830,7 +841,7 @@ export function MusicTab({
                 <button
                   type="button"
                   onClick={playRandomTrack}
-                  disabled={pl.tracks.length < 2}
+                  disabled={deckCount < 2}
                   title="Случайная пластинка"
                   aria-label="Случайная пластинка"
                   className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white/8 text-gold ring-1 ring-white/15 outline-none transition hover:bg-white/15 active:scale-90 disabled:opacity-35"

@@ -117,8 +117,17 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
   const [buffering, setBuffering] = useState(false);
   const retried = useRef<string | null>(null);
   const [time, setTime] = useState({ cur: 0, dur: 0 });
-  const [queue, setQueue] = useState<{ ids: string[]; name: string } | null>(null);
+  const [queue, setQueueState] = useState<{ ids: string[]; name: string } | null>(null);
   const queueIds = queue?.ids ?? null;
+  // Рефы обновляются СИНХРОННО, не дожидаясь ре-рендера React.
+  // В фоне (заблокированный экран) рендер может задерживаться, и кнопки «далее/назад»
+  // на локскрине брали устаревший activeId/очередь — из-за этого трек не переключался.
+  const queueRef = useRef<{ ids: string[]; name: string } | null>(null);
+  const activeIdRef = useRef<string | null>(null);
+  const setQueue = (q: { ids: string[]; name: string } | null) => {
+    queueRef.current = q;
+    setQueueState(q);
+  };
 
   const [urlsVer, bumpUrls] = useState(0);
   useEffect(() => {
@@ -164,6 +173,37 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
 
   const trackRef = useRef(track);
   trackRef.current = track;
+  const tracksRef = useRef(tracks);
+  tracksRef.current = tracks;
+
+  // Актуальный список для переключения: очередь плейлиста, если она есть, иначе все треки
+  const getList = (): UnifiedTrack[] => {
+    const all = tracksRef.current;
+    const ids = queueRef.current?.ids;
+    if (!ids) return all;
+    const byId = new Map(all.map((t) => [t.id, t]));
+    const q = ids.map((id) => byId.get(id)).filter((t): t is UnifiedTrack => !!t);
+    return q.length ? q : all;
+  };
+
+  const updateMediaMeta = (t: UnifiedTrack) => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    const img = coverSrc(t.cover);
+    const absImg = img ? new URL(img, location.href).href : '';
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: t.title,
+        artist: t.note || 'Наш плейлист ♥',
+        album: queueRef.current?.name || 'Мы',
+        artwork: absImg
+          ? [
+              { src: absImg, sizes: '256x256', type: guessImgMime(absImg) },
+              { src: absImg, sizes: '512x512', type: guessImgMime(absImg) },
+            ]
+          : [],
+      });
+    } catch {}
+  };
 
   const warmYtId = useMemo(() => tracks.find((t) => t.kind === 'youtube')?.embedId ?? null, [tracks]);
   useEffect(() => {
@@ -210,8 +250,11 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
     }
 
     kindRef.current = target.kind;
+    activeIdRef.current = target.id;
     setActiveId(target.id);
     setTime({ cur: 0, dur: 0 });
+    // Сразу обновляем локскрин, не дожидаясь рендера
+    updateMediaMeta(target);
 
     if (target.kind === 'audio') {
       if (ytTimer.current) clearTimeout(ytTimer.current);
@@ -256,15 +299,21 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
   };
 
   const step = (dir: 1 | -1) => {
-    if (!list.length) return;
-    const cur = activeId ? list.findIndex((t) => t.id === activeId) : -1;
+    const queueList = getList();
+    if (!queueList.length) return;
+    const curId = activeIdRef.current;
+    const cur = curId ? queueList.findIndex((t) => t.id === curId) : -1;
     const start = cur >= 0 ? cur : dir === 1 ? -1 : 0;
-    for (let k = 1; k <= list.length; k++) {
-      const cand = (((start + dir * k) % list.length) + list.length) % list.length;
-      if (list[cand].kind !== 'external') {
-        loadTrack(list[cand]);
-        return;
-      }
+    // В фоне YouTube/Spotify не запустятся, а переход на них выключает <audio>
+    // и iOS убирает управление с локскрина. Поэтому в фоне берём только аудио.
+    const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    for (let k = 1; k <= queueList.length; k++) {
+      const cand = (((start + dir * k) % queueList.length) + queueList.length) % queueList.length;
+      const t = queueList[cand];
+      if (t.kind === 'external') continue;
+      if (hidden && t.kind !== 'audio') continue;
+      loadTrack(t);
+      return;
     }
   };
 
@@ -401,23 +450,9 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
   // Обновляем метаданные и playbackState при смене трека или паузе/плее
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator) || !track) return;
-    const ms = navigator.mediaSession;
-    const img = coverSrc(track.cover);
-    const absImg = img ? new URL(img, location.href).href : '';
-
+    updateMediaMeta(track);
     try {
-      ms.metadata = new MediaMetadata({
-        title: track.title,
-        artist: track.note || 'Наш плейлист ♥',
-        album: queue?.name || 'Мы',
-        artwork: absImg
-          ? [
-              { src: absImg, sizes: '256x256', type: guessImgMime(absImg) },
-              { src: absImg, sizes: '512x512', type: guessImgMime(absImg) },
-            ]
-          : [],
-      });
-      ms.playbackState = playing ? 'playing' : 'paused';
+      navigator.mediaSession.playbackState = playing ? 'playing' : 'paused';
     } catch {}
   }, [track?.id, playing, queue?.name]); // eslint-disable-line
 
@@ -439,6 +474,7 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
   const clear = () => {
     if (ytTimer.current) clearTimeout(ytTimer.current);
     kindRef.current = null;
+    activeIdRef.current = null;
     if (ytReady.current) sendYt('pauseVideo');
     stopAudio();
     setActiveId(null);
