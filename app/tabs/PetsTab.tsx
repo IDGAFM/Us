@@ -22,6 +22,7 @@ import { esc, notifyPartner } from '../../lib/notify';
 import { roomSocket, useNow } from '../shared/hooks';
 import { card } from '../shared/ui';
 import { Portal, useScrollLock } from '../Portal';
+import { PageGuide } from './PageGuide';
 
 interface Props {
   me: string;
@@ -2589,6 +2590,8 @@ export function PetsTab({ me, cfg, reload }: Props) {
           @keyframes pet-blink { 0%,94%,100%{transform:scaleY(1)} 97%{transform:scaleY(0.08)} }
         `}</style>
 
+        <PageGuide page="petStart" />
+
         <div className="text-center">
           <p className="font-hand text-3xl text-coral">🐾 Наш питомец</p>
           <p className="mt-0.5 text-xs text-lilac/65">
@@ -2704,6 +2707,8 @@ export function PetsTab({ me, cfg, reload }: Props) {
             100% { transform: translateY(-58px) scale(1.2); opacity: 0; }
           }
         `}</style>
+
+        <PageGuide page="petStart" />
 
         <div className="text-center">
           <p className="font-hand text-3xl text-coral">🥚 {pet.name}</p>
@@ -2873,6 +2878,9 @@ export function PetsTab({ me, cfg, reload }: Props) {
           100% { transform: translateY(112vh) rotate(360deg); opacity: 0.9; }
         }
       `}</style>
+
+      {/* не перекрываем праздничные окна («Вылупился!», новый уровень) */}
+      {!celebrate && !release && <PageGuide page="pets" />}
 
       {/* Шапка: имя + уровень дружбы + настройки */}
       <div className="flex items-center justify-between gap-2">

@@ -6,7 +6,7 @@ import { Portal, useScrollLock } from '../Portal';
 
 type Anim = 'tap' | 'double' | 'paint' | 'drag' | 'rotate' | 'pinch' | 'send' | 'rec' | 'spin' | 'slide';
 type Step = { anim: Anim; icon: string; title: string; text: string };
-export type GuidePage = 'home' | 'album' | 'mood' | 'music' | 'draw' | 'cycle' | 'cyclePartner';
+export type GuidePage = 'home' | 'album' | 'mood' | 'music' | 'draw' | 'cycle' | 'cyclePartner' | 'petStart' | 'pets';
 
 /* Тексты гида. Поменялась функция на вкладке — поправь шаг здесь. */
 const GUIDES: Record<GuidePage, { title: string; steps: Step[] }> = {
@@ -77,6 +77,23 @@ const GUIDES: Record<GuidePage, { title: string; steps: Step[] }> = {
       { anim: 'spin', icon: '🌸', title: 'Фаза сегодня', text: 'Кольцо показывает день цикла, ниже подсказка, как поддержать.' },
       { anim: 'tap', icon: '👀', title: 'Её отметки', text: 'Нажми на день в календаре. Точка или сердечко значит, что там есть запись. Только просмотр.' },
       { anim: 'send', icon: '🍫', title: 'Отправить заботу', text: 'Один тап по кнопке, и ей придёт уведомление.' },
+    ],
+  },
+  petStart: {
+    title: 'Питомец',
+    steps: [
+      { anim: 'tap', icon: '🐾', title: 'Выберите малыша', text: 'Вид, окрас и имя. Питомец общий: один на двоих.' },
+      { anim: 'double', icon: '🥚', title: 'Грейте яйцо', text: 'Яйцо созревает час. Каждое касание приближает рождение, вдвоём вдвое быстрее.' },
+    ],
+  },
+  pets: {
+    title: 'Питомец',
+    steps: [
+      { anim: 'tap', icon: '🫶', title: 'Забота', text: '«Погладить», «Покормить», «Спать». Следите за сытостью, счастьем и бодростью.' },
+      { anim: 'send', icon: '💞', title: 'Обнимите вдвоём', text: 'Нажмите «Обнять» оба почти одновременно, и будет большой бонус.' },
+      { anim: 'spin', icon: '🎮', title: 'Четыре игры', text: '«Поиграть»: поймай игрушку, стаканчики, мемори и ниндзя-вкусняшки.' },
+      { anim: 'slide', icon: '🎁', title: 'Задания дня', text: 'Общие на двоих: погладить, покормить, поиграть. Если заботитесь оба, награда больше.' },
+      { anim: 'tap', icon: '🎀', title: 'Уровни и внешность', text: 'Растёт привязанность и открываются аксессуары. Имя и внешний вид меняются кнопкой наверху.' },
     ],
   },
 };
