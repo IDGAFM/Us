@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Check,
+  Crosshair,
   Download,
   Eraser,
   Eye,
   EyeOff,
+  FlipHorizontal2,
   Grid3X3,
   Hand,
   Image as ImageIcon,
   Landmark,
   PaintBucket,
   Paintbrush,
+  Pipette,
   Play,
   RefreshCw,
   RotateCcw,
@@ -17,6 +21,7 @@ import {
   Sparkles,
   Square,
   Trash2,
+  Upload,
   User,
   Users,
   Wand2,
@@ -51,14 +56,13 @@ type DraftMeta = {
   secret: boolean;
 };
 
-const ZOOMS = [1, 2, 3, 4, 6, 8] as const;
-type ZoomLevel = (typeof ZOOMS)[number];
+const ZOOMS = [1, 1.5, 2, 3, 4, 6, 8] as const;
 
 const GRID_SIZES = [18, 48, 64, 128, 180, 220, 280, 360] as const;
 type GridRes = (typeof GRID_SIZES)[number];
 
 const MAX_DRAFTS = 8;
-const AUTO_FINISH_LIMIT = 3;
+const AUTO_FINISH_LIMIT = 15;
 
 const colorsFor = (size: number) => (size <= 18 ? 10 : size <= 48 ? 20 : size <= 64 ? 24 : 32);
 
@@ -293,8 +297,18 @@ function decodePadCells(pal: string[], encoded: string, size: number): (string |
   return out;
 }
 
-// Прогресс хранится как битовая маска «клетка закрашена» (painted[i] всегда равен target[i] или -1).
-// 220×220 = ~8 КБ вместо ~100 КБ, и пишется отдельно от самой картины.
+function mergePadThreeWay(
+  base: (string | null)[] | null,
+  local: (string | null)[],
+  remote: (string | null)[]
+): (string | null)[] {
+  if (remote.length !== local.length) return local;
+  if (!base || base.length !== local.length) {
+    return local.map((v, i) => v ?? remote[i]);
+  }
+  return local.map((v, i) => (v === base[i] && remote[i] !== base[i] ? remote[i] : v));
+}
+
 function packDone(painted: number[], target: number[]): string {
   const bytes = new Uint8Array((target.length + 7) >> 3);
   for (let i = 0; i < target.length; i++) {
@@ -366,8 +380,6 @@ function normalizeBoard(o: any): PixelBoard | null {
   };
 }
 
-// Без painted — «статичная» часть (пишется только при создании картины).
-// С painted — полный черновик.
 function serializeBoard(b: PixelBoard, painted?: number[]): string {
   const base: Record<string, unknown> = {
     v: 3,
@@ -587,7 +599,6 @@ async function pixelateImage(
   const img = new Image();
   let objUrl = '';
   try {
-    // fetch с cache:'reload' игнорирует закэшированный ответ без CORS-заголовков
     const r = await fetch(url, { mode: 'cors', cache: 'reload' });
     if (!r.ok) throw new Error('fetch ' + r.status);
     objUrl = URL.createObjectURL(await r.blob());
@@ -787,8 +798,6 @@ async function pixelateImage(
 }
 
 export function DrawTab({ me }: { me: string }) {
-  // Лёгкие строки: каракули, музей (метаданные), метаданные черновиков.
-  // Тяжёлые данные картины и прогресса грузятся отдельно и только по своим событиям.
   const [cfg, reloadCfg] = useLive('settings', async () => {
     const { data } = await sb
       .from('settings')
@@ -802,8 +811,6 @@ export function DrawTab({ me }: { me: string }) {
     return (data?.value as string) || '';
   }, '' as string);
 
-  // 'pixel_progress' в shared/hooks.ts будится и обычными событиями БД по таблице settings,
-  // поэтому прогресс партнёра приходит даже если broadcast потерялся.
   const [progRaw, reloadProg] = useLive('pixel_progress', async () => {
     const { data } = await sb.from('settings').select('value').eq('key', 'pixel_art_progress').maybeSingle();
     return (data?.value as string) || '';
@@ -829,36 +836,63 @@ export function DrawTab({ me }: { me: string }) {
   const [, bumpUrls] = useState(0);
   const [genBusy, setGenBusy] = useState(false);
   const [toast, setToast] = useState('');
+  const [confirmHeaderAction, setConfirmHeaderAction] = useState<'reset' | 'reveal' | null>(null);
+  const customPhotoInputRef = useRef<HTMLInputElement>(null);
 
   const [timelapseActive, setTimelapseActive] = useState(false);
   const [timelapsePct, setTimelapsePct] = useState(0);
   const timelapseCanvasRef = useRef<HTMLCanvasElement>(null);
   const timelapseRafRef = useRef<number | null>(null);
 
-  const [zoom, setZoom] = useState<ZoomLevel>(1);
+  const [zoom, setZoom] = useState<number>(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [tool, setTool] = useState<'paint' | 'pan' | 'fill'>('paint');
   const [brushRadius, setBrushRadius] = useState<number>(1);
   const [showGrid, setShowGrid] = useState(true);
   const [hover, setHover] = useState<{ row: number; col: number } | null>(null);
+  const [locateHighlight, setLocateHighlight] = useState<{ row: number; col: number } | null>(null);
   const [pxSize, setPxSize] = useState(800);
 
   const boardCanvasRef = useRef<HTMLCanvasElement>(null);
   const [localPainted, setLocalPainted] = useState<number[] | null>(null);
   const paintedRef = useRef<number[] | null>(null);
   const pendingRef = useRef(false);
-  // true → следующее сохранение пишет прогресс «как есть» (сброс), без слияния с базой
   const replaceRef = useRef(false);
   const strokeColorRef = useRef(0);
   const lastCellRef = useRef<{ row: number; col: number } | null>(null);
   const swipingRef = useRef(false);
   const panStartRef = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
+  const activePointersRef = useRef(new Map< number, { x: number; y: number } >());
+  const pinchRef = useRef<{
+    dist: number;
+    nx: number;
+    ny: number;
+    zoom: number;
+    pan: { x: number; y: number };
+  } | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  const panRef = useRef(pan);
+  panRef.current = pan;
 
   const showToast = (m: string) => {
     setToast(m);
     setTimeout(() => setToast((c) => (c === m ? '' : c)), 2800);
   };
+
+  useEffect(() => {
+    if (!confirmHeaderAction) return;
+    const t = setTimeout(() => setConfirmHeaderAction(null), 3000);
+    return () => clearTimeout(t);
+  }, [confirmHeaderAction]);
+
+  useEffect(() => {
+    if (!locateHighlight) return;
+    const t = setTimeout(() => setLocateHighlight(null), 1600);
+    return () => clearTimeout(t);
+  }, [locateHighlight]);
 
   const board = useMemo<PixelBoard>(() => {
     try {
@@ -871,8 +905,6 @@ export function DrawTab({ me }: { me: string }) {
   const boardRef = useRef(board);
   boardRef.current = board;
 
-  // Закрашенные клетки из строки прогресса (если она относится к этой картине),
-  // иначе — то, что лежит в самой картине (старый формат / пустая).
   const remotePainted = useMemo<number[]>(() => {
     try {
       const o = JSON.parse(progRaw || '');
@@ -881,7 +913,6 @@ export function DrawTab({ me }: { me: string }) {
     return board.painted;
   }, [progRaw, board]);
 
-  // Партнёр сменил картину: в прогрессе уже другой id — подтягиваем саму картину.
   useEffect(() => {
     try {
       const o = JSON.parse(progRaw || '');
@@ -897,7 +928,7 @@ export function DrawTab({ me }: { me: string }) {
   }, [boardRaw, progRaw]);
 
   useEffect(() => {
-    if (zoom === 1) {
+    if (zoom <= 1) {
       setPan({ x: 0, y: 0 });
       setTool((t) => (t === 'pan' ? 'paint' : t));
     } else {
@@ -912,9 +943,12 @@ export function DrawTab({ me }: { me: string }) {
   const effectivePainted = localPainted ?? remotePainted;
 
   const changeZoom = (dir: 1 | -1) => {
-    const i = ZOOMS.indexOf(zoom);
-    const nz = ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, i + dir))];
-    if (nz === zoom) return;
+    let idx = 0;
+    for (let i = 0; i < ZOOMS.length; i++) {
+      if (ZOOMS[i] <= zoom + 0.01) idx = i;
+    }
+    const nz = ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, idx + dir))];
+    if (Math.abs(nz - zoom) < 0.01) return;
     const cx = pan.x + 0.5 / zoom;
     const cy = pan.y + 0.5 / zoom;
     const maxPan = 1 - 1 / nz;
@@ -933,6 +967,60 @@ export function DrawTab({ me }: { me: string }) {
     }
     return arr;
   }, [board, effectivePainted]);
+
+  const sortedPaletteIndices = useMemo(() => {
+    const unfinished: number[] = [];
+    const finished: number[] = [];
+    for (let i = 0; i < board.palette.length; i++) {
+      if ((leftCounts[i] ?? 0) > 0) unfinished.push(i);
+      else finished.push(i);
+    }
+    return [...unfinished, ...finished];
+  }, [board.palette.length, leftCounts]);
+
+  // Автопереход на следующий незакрашенный цвет, когда текущий полностью готов
+  useEffect(() => {
+    if (leftCounts.length === 0) return;
+    if ((leftCounts[activeColorIdx] ?? 0) > 0) return;
+    const nextIdx =
+      leftCounts.findIndex((c, i) => i > activeColorIdx && c > 0) !== -1
+        ? leftCounts.findIndex((c, i) => i > activeColorIdx && c > 0)
+        : leftCounts.findIndex((c) => c > 0);
+    if (nextIdx !== -1 && nextIdx !== activeColorIdx) {
+      setActiveColorIdx(nextIdx);
+    }
+  }, [leftCounts, activeColorIdx]);
+
+  const locateNextCell = (colorIdx: number) => {
+    const N = board.size;
+    const cx = (pan.x + 0.5 / zoom) * N;
+    const cy = (pan.y + 0.5 / zoom) * N;
+    let bestRow = -1;
+    let bestCol = -1;
+    let bestDist = Infinity;
+
+    for (let i = 0; i < board.target.length; i++) {
+      if (board.target[i] !== colorIdx || effectivePainted[i] === colorIdx) continue;
+      const r = (i / N) | 0;
+      const c = i % N;
+      const d = (r + 0.5 - cy) ** 2 + (c + 0.5 - cx) ** 2;
+      if (d < bestDist) {
+        bestDist = d;
+        bestRow = r;
+        bestCol = c;
+      }
+    }
+
+    if (bestRow < 0) return;
+    const targetZoom = Math.max(zoom, N >= 128 ? 6 : N >= 48 ? 4 : 3);
+    const maxPan = 1 - 1 / targetZoom;
+    setZoom(targetZoom);
+    setPan({
+      x: Math.max(0, Math.min(maxPan, (bestCol + 0.5) / N - 0.5 / targetZoom)),
+      y: Math.max(0, Math.min(maxPan, (bestRow + 0.5) / N - 0.5 / targetZoom)),
+    });
+    setLocateHighlight({ row: bestRow, col: bestCol });
+  };
 
   useEffect(() => {
     if (mode !== 'pixels') return;
@@ -1055,6 +1143,17 @@ export function DrawTab({ me }: { me: string }) {
       }
     }
 
+    if (locateHighlight) {
+      const lx0 = ex(locateHighlight.col);
+      const ly0 = ey(locateHighlight.row);
+      const lx1 = ex(locateHighlight.col + 1);
+      const ly1 = ey(locateHighlight.row + 1);
+      const pad = Math.max(4, Math.round(4 * k));
+      ctx.lineWidth = Math.max(3, Math.round(2.5 * k));
+      ctx.strokeStyle = '#FFD58A';
+      ctx.strokeRect(lx0 - pad, ly0 - pad, lx1 - lx0 + pad * 2, ly1 - ly0 + pad * 2);
+    }
+
     if (hover && tool !== 'pan') {
       const hr = tool === 'fill' ? 0 : brushRadius;
       const hx0 = ex(hover.col - hr);
@@ -1065,11 +1164,8 @@ export function DrawTab({ me }: { me: string }) {
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
       ctx.strokeRect(hx0 + 1, hy0 + 1, hx1 - hx0 - 2, hy1 - hy0 - 2);
     }
-  }, [mode, board, effectivePainted, activeColorIdx, zoom, pan, pxSize, showGrid, hover, tool, brushRadius]);
+  }, [mode, board, effectivePainted, activeColorIdx, zoom, pan, pxSize, showGrid, hover, locateHighlight, tool, brushRadius]);
 
-  // Пишем только прогресс (~8 КБ), а не всю картину целиком.
-  // merge=true: перед записью добавляем клетки, которые партнёр успел закрасить (чтобы не затереть их).
-  // merge=false: сброс — пишем ровно то, что у нас.
   const saveProgress = async (b: PixelBoard, painted: number[], merge = true) => {
     let out = painted;
     if (merge) {
@@ -1080,9 +1176,7 @@ export function DrawTab({ me }: { me: string }) {
           const remote = unpackDone(o.d, b.target);
           out = painted.map((v, i) => (v >= 0 ? v : remote[i]));
         }
-      } catch {
-        /* пишем локальное значение */
-      }
+      } catch {}
     }
     const { error } = await sb
       .from('settings')
@@ -1105,6 +1199,15 @@ export function DrawTab({ me }: { me: string }) {
       replaceRef.current = false;
     }
   };
+
+  const flushNowRef = useRef(flushNow);
+  flushNowRef.current = flushNow;
+
+  useEffect(() => {
+    return () => {
+      void flushNowRef.current();
+    };
+  }, []);
 
   const commit = (next: number[]) => {
     paintedRef.current = next;
@@ -1168,7 +1271,6 @@ export function DrawTab({ me }: { me: string }) {
     return changed;
   };
 
-  // Если у цвета после мазка осталось 1..3 незакрашенных клетки — докрашиваем их автоматически.
   const autoFinishColor = (next: number[], colorIdx: number): number => {
     const tgt = board.target;
     const rem: number[] = [];
@@ -1229,6 +1331,32 @@ export function DrawTab({ me }: { me: string }) {
 
   const onBoardPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
+    activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    // Жест двумя пальцами: зум и перемещение холста без смены инструмента
+    if (activePointersRef.current.size === 2) {
+      swipingRef.current = false;
+      panStartRef.current = null;
+      lastCellRef.current = null;
+      void flushNow();
+
+      const pts = Array.from(activePointersRef.current.values());
+      const rect = e.currentTarget.getBoundingClientRect();
+      const dist = Math.max(1, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+      const nx = ((pts[0].x + pts[1].x) / 2 - rect.left) / rect.width;
+      const ny = ((pts[0].y + pts[1].y) / 2 - rect.top) / rect.height;
+      pinchRef.current = {
+        dist,
+        nx,
+        ny,
+        zoom: zoomRef.current,
+        pan: { ...panRef.current },
+      };
+      return;
+    }
+
+    if (activePointersRef.current.size > 2) return;
+
     if (tool === 'pan' && zoom > 1) {
       panStartRef.current = { x: e.clientX, y: e.clientY, px: pan.x, py: pan.y };
       return;
@@ -1260,6 +1388,32 @@ export function DrawTab({ me }: { me: string }) {
   };
 
   const onBoardPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (activePointersRef.current.has(e.pointerId)) {
+      activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+
+    if (activePointersRef.current.size === 2 && pinchRef.current) {
+      const pts = Array.from(activePointersRef.current.values());
+      const rect = e.currentTarget.getBoundingClientRect();
+      const dist = Math.max(1, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+      const nx = ((pts[0].x + pts[1].x) / 2 - rect.left) / rect.width;
+      const ny = ((pts[0].y + pts[1].y) / 2 - rect.top) / rect.height;
+
+      const start = pinchRef.current;
+      const rawZoom = start.zoom * (dist / start.dist);
+      const nz = Math.max(1, Math.min(8, Number(rawZoom.toFixed(2))));
+      const bx = start.pan.x + start.nx / start.zoom;
+      const by = start.pan.y + start.ny / start.zoom;
+      const maxPan = 1 - 1 / nz;
+
+      setZoom(nz);
+      setPan({
+        x: Math.max(0, Math.min(maxPan, bx - nx / nz)),
+        y: Math.max(0, Math.min(maxPan, by - ny / nz)),
+      });
+      return;
+    }
+
     if (panStartRef.current && zoom > 1) {
       const rect = e.currentTarget.getBoundingClientRect();
       const dx = ((e.clientX - panStartRef.current.x) / rect.width) / zoom;
@@ -1298,7 +1452,11 @@ export function DrawTab({ me }: { me: string }) {
     }
   };
 
-  const onBoardPointerUp = () => {
+  const onBoardPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    activePointersRef.current.delete(e.pointerId);
+    if (activePointersRef.current.size < 2) {
+      pinchRef.current = null;
+    }
     swipingRef.current = false;
     panStartRef.current = null;
     lastCellRef.current = null;
@@ -1366,7 +1524,6 @@ export function DrawTab({ me }: { me: string }) {
     return out.sort((a, b) => (b.at || '').localeCompare(a.at || ''));
   }, [cfg]);
 
-  // Метаданные черновиков (крошечные). Сами данные грузятся только при открытии.
   const drafts = useMemo(() => {
     const out: (DraftMeta & { key: string })[] = [];
     for (const [k, v] of Object.entries(cfg as Record<string, string>)) {
@@ -1400,13 +1557,10 @@ export function DrawTab({ me }: { me: string }) {
     }
   };
 
-  // Сохраняем текущую картину вместе с прогрессом, чтобы к ней можно было вернуться.
   const stashCurrent = async () => {
     await flushNow();
     const b = boardRef.current;
     const painted = getBase();
-    // Пустую картину пропускаем, только если черновика ещё нет.
-    // Если он есть (например, после сброса) — перезаписываем его пустым прогрессом.
     if (!painted.some((v) => v >= 0) && !cfg[`pixel_dm_${b.id}`]) return;
     const meta: DraftMeta = {
       id: b.id,
@@ -1424,7 +1578,6 @@ export function DrawTab({ me }: { me: string }) {
       showToast('Не удалось сохранить черновик: ' + error.message);
       return;
     }
-    // Лимит на число черновиков, чтобы не раздувать бесплатную базу.
     const stale = drafts.filter((d) => d.id !== b.id).slice(MAX_DRAFTS - 1);
     if (stale.length) {
       await sb
@@ -1436,7 +1589,6 @@ export function DrawTab({ me }: { me: string }) {
     roomSocket.broadcastSync('settings');
   };
 
-  // Делает картину текущей: статичная часть + прогресс одним запросом.
   const activate = async (nb: PixelBoard, color = 0): Promise<boolean> => {
     setActiveColorIdx(color);
     resetLocal();
@@ -1456,7 +1608,6 @@ export function DrawTab({ me }: { me: string }) {
     return true;
   };
 
-  // Открыть шаблон / черновик: сначала сохраняем текущее, потом подхватываем сохранённый прогресс.
   const openBoard = async (id: string, fallback: PixelBoard | null, color = 0) => {
     if (genBusy || id === boardRef.current.id) return;
     setGenBusy(true);
@@ -1479,7 +1630,6 @@ export function DrawTab({ me }: { me: string }) {
     roomSocket.broadcastSync('settings');
   };
 
-  // Восстановление картины из PNG музея (без потерь: цвета и номера по яркости).
   const boardFromMuseumPng = async (m: MuseumItem): Promise<PixelBoard> => {
     const data = await downloadMedia(m.path);
     const bmp = await createImageBitmap(data, { colorSpaceConversion: 'none' });
@@ -1572,6 +1722,10 @@ export function DrawTab({ me }: { me: string }) {
   useEffect(() => {
     stopTimelapse();
   }, [museumSel, stopTimelapse]);
+
+  useEffect(() => {
+    return () => stopTimelapse();
+  }, [stopTimelapse]);
 
   const startTimelapse = async (m: MuseumItem) => {
     if (timelapseActive) {
@@ -1673,7 +1827,6 @@ export function DrawTab({ me }: { me: string }) {
         m.bid ? m.bid === b.id : m.title === b.title && m.size === b.size
       );
       const id = existing?.id ?? Date.now().toString(36);
-      // новая картина (и старая из Supabase) уходит в B2; уже лежащая в B2 перезаписывается по тому же ключу
       const oldPath = existing?.path;
       const path = await uploadMedia(oldPath?.startsWith('b2:') ? oldPath.slice(3) : `museum/${id}.png`, blob, 'image/png');
       urlCache.delete(path);
@@ -1689,7 +1842,7 @@ export function DrawTab({ me }: { me: string }) {
       };
       const { error } = await sb.from('settings').upsert({ key: `museum_${id}`, value: JSON.stringify(meta) });
       if (error) throw error;
-      if (oldPath && !oldPath.startsWith('b2:')) void removeMedia([oldPath]); // старая копия в Supabase больше не нужна
+      if (oldPath && !oldPath.startsWith('b2:')) void removeMedia([oldPath]);
       await reloadCfg();
       roomSocket.broadcastSync('settings');
       notifyPartner(me, `🖼️ <b>Новая картина в музее:</b> ${esc(b.title)} (${b.size}×${b.size})`);
@@ -1750,13 +1903,16 @@ export function DrawTab({ me }: { me: string }) {
     showToast('Убрано из музея');
   };
 
-  // ID картины = фото + размер сетки + кроп + резкость. Тот же набор → тот же ID → подхватится прогресс.
   const photoBoardId = (p: Photo) =>
     `ph_${p.id}_${gridRes}_${String(cropZoom).replace('.', 'p')}_${sharp}`.replace(/[^A-Za-z0-9_-]/g, '-');
 
-  const startFromPhoto = async (p: Photo) => {
-    if (!p.url || genBusy) return;
-    const id = photoBoardId(p);
+  const startFromSource = async (
+    id: string,
+    sourceUrl: string,
+    boardTitle: string,
+    notifyLabel: string
+  ) => {
+    if (genBusy) return;
     if (id === boardRef.current.id) {
       showToast('Эта картина уже на холсте');
       return;
@@ -1772,10 +1928,9 @@ export function DrawTab({ me }: { me: string }) {
       }
       const resumed = !!nb;
 
-      const boardTitle = p.caption ? `📸 ${p.caption}` : `📸 Наше фото (${gridRes}×${gridRes})`;
       if (!nb) {
         showToast(`Считаю ${gridRes}×${gridRes}… для больших сеток это пара секунд`);
-        const { palette, target } = await pixelateImage(p.url, gridRes, colorsFor(gridRes), cropZoom, sharp);
+        const { palette, target } = await pixelateImage(sourceUrl, gridRes, colorsFor(gridRes), cropZoom, sharp);
         nb = {
           id,
           title: boardTitle,
@@ -1794,7 +1949,7 @@ export function DrawTab({ me }: { me: string }) {
       } else {
         notifyPartner(
           me,
-          `🧩 <b>Новая картина по номерам:</b> ${secretMode ? '🕵️ Загаданное фото' : esc(boardTitle)} (${gridRes}×${gridRes})`
+          `🧩 <b>Новая картина по номерам:</b> ${secretMode ? '🕵️ Загаданное фото' : esc(notifyLabel)} (${gridRes}×${gridRes})`
         );
         showToast(`HD-картина ${gridRes}×${gridRes} готова! 🎨`);
       }
@@ -1802,6 +1957,30 @@ export function DrawTab({ me }: { me: string }) {
       showToast('Не удалось превратить фото в пиксели');
     } finally {
       setGenBusy(false);
+    }
+  };
+
+  const startFromPhoto = (p: Photo) => {
+    if (!p.url) return;
+    const title = p.caption ? `📸 ${p.caption}` : `📸 Наше фото (${gridRes}×${gridRes})`;
+    void startFromSource(photoBoardId(p), p.url, title, title);
+  };
+
+  const handleLocalFilePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const cleanName = file.name.replace(/\.[^.]+$/, '').slice(0, 28) || 'Фото';
+    const id = `loc_${cleanName}_${file.size}_${gridRes}_${String(cropZoom).replace('.', 'p')}_${sharp}`.replace(
+      /[^A-Za-z0-9_-]/g,
+      '-'
+    );
+    const title = `📱 ${cleanName}`;
+    const objUrl = URL.createObjectURL(file);
+    try {
+      await startFromSource(id, objUrl, title, title);
+    } finally {
+      URL.revokeObjectURL(objUrl);
     }
   };
 
@@ -1917,16 +2096,19 @@ export function DrawTab({ me }: { me: string }) {
   const [freeEraser, setFreeEraser] = useState(false);
   const [freeCanUndo, setFreeCanUndo] = useState(false);
   const freeHistoryRef = useRef<ImageData[]>([]);
+  const freeInitializedRef = useRef(false);
 
   const [doodleKind, setDoodleKind] = useState<'free' | 'pixel'>('pixel');
   const [padSize, setPadSize] = useState<PadSize>(16);
   const [padCells, setPadCells] = useState<(string | null)[]>(() => Array(16 * 16).fill(null));
   const [padColor, setPadColor] = useState(PIXEL_PALETTE[4]);
-  const [padTool, setPadTool] = useState<'pencil' | 'eraser' | 'fill'>('pencil');
+  const [padTool, setPadTool] = useState<'pencil' | 'eraser' | 'fill' | 'eyedropper'>('pencil');
+  const [padMirror, setPadMirror] = useState(false);
   const [padPx, setPadPx] = useState(720);
   const [padCanUndo, setPadCanUndo] = useState(false);
   const padCanvasRef = useRef<HTMLCanvasElement>(null);
   const padCellsRef = useRef<(string | null)[]>(Array(16 * 16).fill(null));
+  const basePadCellsRef = useRef<(string | null)[] | null>(null);
   const padHistoryRef = useRef<(string | null)[][]>([]);
   const padDrawingRef = useRef(false);
   const padLastRef = useRef<{ row: number; col: number } | null>(null);
@@ -1944,6 +2126,7 @@ export function DrawTab({ me }: { me: string }) {
     const ctx = c.getContext('2d')!;
     ctx.fillStyle = '#1A1128';
     ctx.fillRect(0, 0, c.width, c.height);
+    freeInitializedRef.current = true;
   };
 
   const setPad = (next: (string | null)[]) => {
@@ -1951,8 +2134,9 @@ export function DrawTab({ me }: { me: string }) {
     setPadCells(next);
   };
 
-  const renderPad = useCallback((scale: number) => {
+  const renderPad = useCallback((scale: number, cellsOverride?: (string | null)[]) => {
     const N = padSizeRef.current;
+    const source = cellsOverride ?? padCellsRef.current;
     const c = document.createElement('canvas');
     c.width = N * scale;
     c.height = N * scale;
@@ -1960,7 +2144,7 @@ export function DrawTab({ me }: { me: string }) {
     ctx.imageSmoothingEnabled = false;
     ctx.fillStyle = '#1A1128';
     ctx.fillRect(0, 0, c.width, c.height);
-    padCellsRef.current.forEach((v, i) => {
+    source.forEach((v, i) => {
       if (!v) return;
       ctx.fillStyle = v;
       ctx.fillRect((i % N) * scale, Math.floor(i / N) * scale, scale, scale);
@@ -1973,13 +2157,32 @@ export function DrawTab({ me }: { me: string }) {
       const kind = doodleKindRef.current;
       const curPadSize = padSizeRef.current;
       let canvas: HTMLCanvasElement;
+      let mergedPad = padCellsRef.current;
 
       if (kind === 'pixel') {
-        if (!padCellsRef.current.some(Boolean)) {
+        if (target === 'shared' && silent) {
+          try {
+            const { data } = await sb.from('settings').select('value').eq('key', 'doodle_shared').maybeSingle();
+            const remote = parseSavedDoodle((data?.value as string) || '');
+            if (
+              remote &&
+              remote.kind === 'pixel' &&
+              Number(remote.padSize) === curPadSize &&
+              Array.isArray(remote.pal) &&
+              typeof remote.cells === 'string'
+            ) {
+              const remoteCells = decodePadCells(remote.pal, remote.cells, curPadSize);
+              mergedPad = mergePadThreeWay(basePadCellsRef.current, padCellsRef.current, remoteCells);
+              setPad(mergedPad);
+            }
+          } catch {}
+        }
+
+        if (!mergedPad.some(Boolean)) {
           if (!silent) showToast('Сначала нарисуй что-нибудь 🙂');
           return;
         }
-        canvas = renderPad(Math.max(8, Math.floor(360 / curPadSize)));
+        canvas = renderPad(Math.max(8, Math.floor(360 / curPadSize)), mergedPad);
       } else {
         const c = canvasRef.current;
         if (!c) return;
@@ -2005,7 +2208,7 @@ export function DrawTab({ me }: { me: string }) {
         const ext = blob.type === 'image/webp' ? 'webp' : 'png';
         const baseName = target === 'mine' ? `doodle/user_${me}` : 'doodle/shared';
         const path = `${baseName}.${ext}`;
-        const pixelMeta = kind === 'pixel' ? { padSize: curPadSize, ...encodePadCells(padCellsRef.current) } : {};
+        const pixelMeta = kind === 'pixel' ? { padSize: curPadSize, ...encodePadCells(mergedPad) } : {};
 
         let payload: string;
         let stored: string | null = null;
@@ -2022,6 +2225,7 @@ export function DrawTab({ me }: { me: string }) {
 
         const dbKey = target === 'mine' ? `doodle_user:${me}` : 'doodle_shared';
         lastLoadedDoodleKeyRef.current = `${target}:${updatedAt}`;
+        if (kind === 'pixel') basePadCellsRef.current = [...mergedPad];
         const { error } = await sb.from('settings').upsert({ key: dbKey, value: payload });
         if (error) {
           if (!silent) showToast('Не отправилось: ' + error.message);
@@ -2073,7 +2277,9 @@ export function DrawTab({ me }: { me: string }) {
 
       if (!targetDoodle) {
         const curSz = padSizeRef.current;
-        setPad(Array(curSz * curSz).fill(null));
+        const empty = Array(curSz * curSz).fill(null);
+        setPad(empty);
+        basePadCellsRef.current = [...empty];
         padHistoryRef.current = [];
         setPadCanUndo(false);
         clearCanvas();
@@ -2093,6 +2299,7 @@ export function DrawTab({ me }: { me: string }) {
         setDoodleKind('pixel');
         setPadSize(validSz);
         setPad(decoded);
+        basePadCellsRef.current = [...decoded];
         padHistoryRef.current = [];
         setPadCanUndo(false);
         if (toastMsg) showToast(toastMsg);
@@ -2116,6 +2323,7 @@ export function DrawTab({ me }: { me: string }) {
           setDoodleKind('pixel');
           setPadSize(validSz);
           setPad(sampled);
+          basePadCellsRef.current = [...sampled];
           padHistoryRef.current = [];
           setPadCanUndo(false);
           if (toastMsg) showToast(toastMsg);
@@ -2128,6 +2336,7 @@ export function DrawTab({ me }: { me: string }) {
         ctx.fillStyle = '#1A1128';
         ctx.fillRect(0, 0, c.width, c.height);
         ctx.drawImage(img, 0, 0, c.width, c.height);
+        freeInitializedRef.current = true;
         setDoodleKind('free');
         freeHistoryRef.current = [];
         setFreeCanUndo(false);
@@ -2176,15 +2385,20 @@ export function DrawTab({ me }: { me: string }) {
 
   const switchDoodleKind = (nextKind: 'free' | 'pixel') => {
     if (nextKind === doodleKind) return;
-    if (nextKind === 'free' && padCellsRef.current.some(Boolean)) {
+    if (nextKind === 'free') {
       const c = canvasRef.current;
       if (c) {
-        const pxCanvas = renderPad(Math.max(8, Math.floor(c.width / padSizeRef.current)));
-        const ctx = c.getContext('2d')!;
-        ctx.imageSmoothingEnabled = false;
-        ctx.fillStyle = '#1A1128';
-        ctx.fillRect(0, 0, c.width, c.height);
-        ctx.drawImage(pxCanvas, 0, 0, c.width, c.height);
+        if (padCellsRef.current.some(Boolean)) {
+          const pxCanvas = renderPad(Math.max(8, Math.floor(c.width / padSizeRef.current)));
+          const ctx = c.getContext('2d')!;
+          ctx.imageSmoothingEnabled = false;
+          ctx.fillStyle = '#1A1128';
+          ctx.fillRect(0, 0, c.width, c.height);
+          ctx.drawImage(pxCanvas, 0, 0, c.width, c.height);
+          freeInitializedRef.current = true;
+        } else if (!freeInitializedRef.current) {
+          clearCanvas();
+        }
       }
     }
     setDoodleKind(nextKind);
@@ -2211,6 +2425,7 @@ export function DrawTab({ me }: { me: string }) {
 
   const onDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
+    if (!freeInitializedRef.current) clearCanvas();
     drawingRef.current = true;
     const ctx = e.currentTarget.getContext('2d')!;
     freeHistoryRef.current.push(ctx.getImageData(0, 0, e.currentTarget.width, e.currentTarget.height));
@@ -2276,7 +2491,9 @@ export function DrawTab({ me }: { me: string }) {
     padHistoryRef.current = [];
     setPadCanUndo(false);
     setPadSize(n);
-    setPad(Array(n * n).fill(null));
+    const empty = Array(n * n).fill(null);
+    basePadCellsRef.current = [...empty];
+    setPad(empty);
   };
 
   const padCellAt = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -2289,10 +2506,21 @@ export function DrawTab({ me }: { me: string }) {
 
   const padApply = (next: (string | null)[], row: number, col: number) => {
     const v = padTool === 'eraser' ? null : padColor;
+    let changed = false;
     const i = row * padSize + col;
-    if (next[i] === v) return false;
-    next[i] = v;
-    return true;
+    if (next[i] !== v) {
+      next[i] = v;
+      changed = true;
+    }
+    if (padMirror) {
+      const mCol = padSize - 1 - col;
+      const mi = row * padSize + mCol;
+      if (next[mi] !== v) {
+        next[mi] = v;
+        changed = true;
+      }
+    }
+    return changed;
   };
 
   const padFloodFill = (start: number) => {
@@ -2327,6 +2555,19 @@ export function DrawTab({ me }: { me: string }) {
     e.currentTarget.setPointerCapture(e.pointerId);
     const cell = padCellAt(e);
     if (!cell) return;
+
+    if (padTool === 'eyedropper') {
+      const picked = padCellsRef.current[cell.row * padSize + cell.col];
+      if (picked) {
+        setPadColor(picked);
+        showToast(`Цвет ${picked.toUpperCase()} выбран`);
+      } else {
+        showToast('Пустая клетка — цвет не выбран');
+      }
+      setPadTool('pencil');
+      return;
+    }
+
     padPushHistory();
     if (padTool === 'fill') {
       padFloodFill(cell.row * padSize + cell.col);
@@ -2418,7 +2659,19 @@ export function DrawTab({ me }: { me: string }) {
         ctx.strokeRect(x0 + hair / 2, y0 + hair / 2, Math.max(0, w - hair), Math.max(0, h - hair));
       }
     }
-  }, [mode, padCells, padSize, padPx]);
+
+    if (padMirror) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 213, 138, 0.5)';
+      ctx.lineWidth = Math.max(1.5, Math.round(1.5 * k));
+      ctx.setLineDash([Math.round(5 * k), Math.round(4 * k)]);
+      ctx.beginPath();
+      ctx.moveTo(W / 2, 0);
+      ctx.lineTo(W / 2, W);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }, [mode, padCells, padSize, padPx, padMirror]);
 
   const clearFree = () => {
     const c = canvasRef.current;
@@ -2549,20 +2802,44 @@ export function DrawTab({ me }: { me: string }) {
                 )}
                 <button
                   type="button"
-                  onClick={() => commitNow(Array(board.target.length).fill(-1), true)}
+                  onClick={() => {
+                    if (confirmHeaderAction === 'reset') {
+                      setConfirmHeaderAction(null);
+                      commitNow(Array(board.target.length).fill(-1), true);
+                      showToast('Клетки очищены');
+                    } else {
+                      setConfirmHeaderAction('reset');
+                    }
+                  }}
                   title="Очистить клетки"
-                  className="rounded-full p-2 text-lilac/70 ring-1 ring-white/15 hover:text-lilac"
+                  className={`flex items-center gap-1 rounded-full text-xs ring-1 transition ${
+                    confirmHeaderAction === 'reset'
+                      ? 'bg-coral px-2.5 py-1.5 font-semibold text-ink ring-coral'
+                      : 'p-2 text-lilac/70 ring-white/15 hover:text-lilac'
+                  }`}
                 >
-                  <RotateCcw size={15} />
+                  <RotateCcw size={14} />
+                  {confirmHeaderAction === 'reset' && <span>Сбросить?</span>}
                 </button>
                 {!isComplete && (
                   <button
                     type="button"
-                    onClick={() => commitNow([...board.target])}
+                    onClick={() => {
+                      if (confirmHeaderAction === 'reveal') {
+                        setConfirmHeaderAction(null);
+                        commitNow([...board.target]);
+                      } else {
+                        setConfirmHeaderAction('reveal');
+                      }
+                    }}
                     title="Открыть полностью"
-                    className="rounded-full px-3 py-1.5 text-xs text-gold ring-1 ring-gold/40 hover:bg-gold/10"
+                    className={`rounded-full px-3 py-1.5 text-xs ring-1 transition ${
+                      confirmHeaderAction === 'reveal'
+                        ? 'bg-gold font-semibold text-ink ring-gold'
+                        : 'text-gold ring-gold/40 hover:bg-gold/10'
+                    }`}
                   >
-                    Открыть
+                    {confirmHeaderAction === 'reveal' ? 'Точно открыть?' : 'Открыть'}
                   </button>
                 )}
               </div>
@@ -2573,34 +2850,36 @@ export function DrawTab({ me }: { me: string }) {
                 <button
                   type="button"
                   onClick={() => changeZoom(-1)}
-                  disabled={zoom === 1}
+                  disabled={zoom <= 1}
                   className="rounded-full p-1.5 text-lilac/80 ring-1 ring-white/15 disabled:opacity-35"
                   title="Отдалить"
                 >
                   <ZoomOut size={14} />
                 </button>
-                <span className="w-7 text-center font-semibold text-gold">{zoom}×</span>
+                <span className="w-8 text-center font-semibold tabular-nums text-gold">
+                  {Number.isInteger(zoom) ? `${zoom}×` : `${zoom.toFixed(1)}×`}
+                </span>
                 <button
                   type="button"
                   onClick={() => changeZoom(1)}
-                  disabled={zoom === 8}
+                  disabled={zoom >= 8}
                   className="rounded-full p-1.5 text-lilac/80 ring-1 ring-white/15 disabled:opacity-35"
-                  title="Приблизить цифры"
+                  title="Приблизить цифры (или щипком двумя пальцами)"
                 >
                   <ZoomIn size={14} />
                 </button>
-                {zoom > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => setTool((t) => (t === 'pan' ? 'paint' : 'pan'))}
-                    className={`flex items-center gap-1 rounded-full px-2.5 py-1 font-medium ring-1 transition ${
-                      tool === 'pan' ? 'bg-gold text-ink font-semibold ring-gold' : 'text-lilac/80 ring-white/15'
-                    }`}
-                  >
-                    <Hand size={12} />
-                    <span>Двигать</span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  disabled={zoom <= 1}
+                  onClick={() => setTool((t) => (t === 'pan' ? 'paint' : 'pan'))}
+                  title="Двигать холст мышью (на телефоне можно двумя пальцами)"
+                  className={`flex items-center gap-1 rounded-full px-2.5 py-1 font-medium ring-1 transition disabled:opacity-35 ${
+                    tool === 'pan' && zoom > 1 ? 'bg-gold text-ink font-semibold ring-gold' : 'text-lilac/80 ring-white/15'
+                  }`}
+                >
+                  <Hand size={12} />
+                  <span className="hidden sm:inline">Двигать</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setTool((t) => (t === 'fill' ? 'paint' : 'fill'))}
@@ -2648,28 +2927,48 @@ export function DrawTab({ me }: { me: string }) {
             </div>
 
             <div className="grid min-w-0 grid-flow-col grid-rows-2 auto-cols-max gap-1.5 overflow-x-auto py-1 sm:flex sm:flex-wrap sm:overflow-visible">
-              {board.palette.map((hex, idx) => {
+              {sortedPaletteIndices.map((idx) => {
+                const hex = board.palette[idx];
                 const active = activeColorIdx === idx;
                 const leftCount = leftCounts[idx] ?? 0;
+                const done = leftCount === 0;
                 const light = isLightHex(hex);
                 return (
                   <button
                     key={idx}
                     type="button"
+                    title={
+                      done
+                        ? `№${idx + 1} готов`
+                        : active
+                          ? 'Нажми ещё раз, чтобы найти ближайшую клетку'
+                          : `Выбрать цвет №${idx + 1}`
+                    }
                     onClick={() => {
-                      setActiveColorIdx(idx);
+                      if (active && !done) {
+                        locateNextCell(idx);
+                      } else {
+                        setActiveColorIdx(idx);
+                      }
                       setTool((t) => (t === 'pan' ? 'paint' : t));
                     }}
                     className={`flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold transition active:scale-95 ${
-                      active ? 'ring-2 ring-white shadow-md' : 'opacity-85 ring-1 ring-white/20'
-                    } ${leftCount === 0 ? 'opacity-45' : ''}`}
+                      active ? 'ring-2 ring-white shadow-md' : 'opacity-90 ring-1 ring-white/20'
+                    } ${done ? 'opacity-40' : ''}`}
                     style={{
                       backgroundColor: hex,
                       color: light ? '#1A1128' : '#FFFFFF',
                     }}
                   >
                     <span>№{idx + 1}</span>
-                    <span className="opacity-80">({leftCount})</span>
+                    {done ? (
+                      <Check size={11} strokeWidth={3} />
+                    ) : (
+                      <>
+                        <span className="opacity-80">({leftCount})</span>
+                        {active && <Crosshair size={11} className="ml-0.5 opacity-85" />}
+                      </>
+                    )}
                   </button>
                 );
               })}
@@ -2856,93 +3155,119 @@ export function DrawTab({ me }: { me: string }) {
               </>
             )}
 
-            {photos.length > 0 && (
-              <>
-                <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                  <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-coral">
-                    <ImageIcon size={14} /> Сделать из нашего фото
-                  </p>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <div className="flex rounded-full bg-ink/65 p-0.5 text-[11px] ring-1 ring-white/15" title="Приближение центра фото">
-                      {([
-                        [1, 'Весь'],
-                        [1.35, 'Крупнее'],
-                        [1.75, 'Портрет'],
-                      ] as const).map(([zVal, zLbl]) => (
-                        <button
-                          key={zVal}
-                          type="button"
-                          onClick={() => setCropZoom(zVal)}
-                          className={`rounded-full px-2 py-0.5 font-medium transition ${
-                            cropZoom === zVal ? 'bg-gold text-ink font-semibold' : 'text-lilac/70'
-                          }`}
-                        >
-                          {zLbl}
-                        </button>
-                      ))}
-                    </div>
+            <div className="mt-2 grid gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-coral">
+                  <ImageIcon size={14} /> Сделать из фото
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setSecretMode((s) => !s)}
+                  className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] ring-1 transition ${
+                    secretMode ? 'bg-coral text-ink font-semibold ring-coral' : 'text-lilac/75 ring-white/15'
+                  }`}
+                >
+                  {secretMode ? <EyeOff size={12} /> : <Eye size={12} />}
+                  <span>{secretMode ? 'Угадайка' : 'Открыто'}</span>
+                </button>
+              </div>
 
-                    <div className="flex rounded-full bg-ink/65 p-0.5 text-[11px] ring-1 ring-white/15" title="Резкость при превращении фото">
-                      {([
-                        ['soft', 'Мягко'],
-                        ['crisp', 'Чётко'],
-                        ['max', 'Макс'],
-                      ] as const).map(([lv, lbl]) => (
-                        <button
-                          key={lv}
-                          type="button"
-                          onClick={() => setSharp(lv)}
-                          className={`rounded-full px-2 py-0.5 font-medium transition ${
-                            sharp === lv ? 'bg-coral text-ink font-semibold' : 'text-lilac/70'
-                          }`}
-                        >
-                          {lbl}
-                        </button>
-                      ))}
-                    </div>
-
-                    <div className="flex flex-wrap rounded-full bg-ink/65 p-0.5 text-[11px] ring-1 ring-white/15">
-                      {GRID_SIZES.map((sz) => (
-                        <button
-                          key={sz}
-                          type="button"
-                          onClick={() => setGridRes(sz)}
-                          className={`rounded-full px-2 py-0.5 font-medium transition ${
-                            gridRes === sz ? 'bg-lilac text-ink font-semibold' : 'text-lilac/70'
-                          }`}
-                        >
-                          {sz}×{sz}
-                        </button>
-                      ))}
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => setSecretMode((s) => !s)}
-                      className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] ring-1 transition ${
-                        secretMode ? 'bg-coral text-ink font-semibold ring-coral' : 'text-lilac/70 ring-white/15'
-                      }`}
-                    >
-                      {secretMode ? <EyeOff size={12} /> : <Eye size={12} />}
-                      <span>{secretMode ? 'Угадайка' : 'Открыто'}</span>
-                    </button>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px]">
+                <div className="flex items-center gap-1">
+                  <span className="text-lilac/50">Кадр:</span>
+                  <div className="flex rounded-full bg-ink/65 p-0.5 ring-1 ring-white/15">
+                    {([
+                      [1, 'Весь'],
+                      [1.35, 'Крупнее'],
+                      [1.75, 'Портрет'],
+                    ] as const).map(([zVal, zLbl]) => (
+                      <button
+                        key={zVal}
+                        type="button"
+                        onClick={() => setCropZoom(zVal)}
+                        className={`rounded-full px-2 py-0.5 font-medium transition ${
+                          cropZoom === zVal ? 'bg-gold text-ink font-semibold' : 'text-lilac/70'
+                        }`}
+                      >
+                        {zLbl}
+                      </button>
+                    ))}
                   </div>
                 </div>
-                <div className="flex min-w-0 gap-2 overflow-x-auto pb-1">
-                  {photos.map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      disabled={genBusy || !p.url}
-                      onClick={() => startFromPhoto(p)}
-                      className="group relative h-16 w-16 shrink-0 overflow-hidden rounded-2xl bg-ink ring-1 ring-white/15 transition hover:ring-gold disabled:opacity-40"
-                    >
-                      {p.url && <img src={p.url} alt="" className="h-full w-full object-cover transition group-hover:scale-105" />}
-                    </button>
-                  ))}
+
+                <div className="flex items-center gap-1">
+                  <span className="text-lilac/50">Резкость:</span>
+                  <div className="flex rounded-full bg-ink/65 p-0.5 ring-1 ring-white/15">
+                    {([
+                      ['soft', 'Мягко'],
+                      ['crisp', 'Чётко'],
+                      ['max', 'Макс'],
+                    ] as const).map(([lv, lbl]) => (
+                      <button
+                        key={lv}
+                        type="button"
+                        onClick={() => setSharp(lv)}
+                        className={`rounded-full px-2 py-0.5 font-medium transition ${
+                          sharp === lv ? 'bg-coral text-ink font-semibold' : 'text-lilac/70'
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </>
-            )}
+
+                <div className="flex flex-wrap items-center gap-1">
+                  <span className="text-lilac/50">Сетка:</span>
+                  <div className="flex flex-wrap rounded-full bg-ink/65 p-0.5 ring-1 ring-white/15">
+                    {GRID_SIZES.map((sz) => (
+                      <button
+                        key={sz}
+                        type="button"
+                        onClick={() => setGridRes(sz)}
+                        className={`rounded-full px-2 py-0.5 font-medium transition ${
+                          gridRes === sz ? 'bg-lilac text-ink font-semibold' : 'text-lilac/70'
+                        }`}
+                      >
+                        {sz}×{sz}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <input
+                ref={customPhotoInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleLocalFilePick}
+                className="hidden"
+              />
+
+              <div className="flex min-w-0 gap-2 overflow-x-auto pb-1">
+                <button
+                  type="button"
+                  disabled={genBusy}
+                  onClick={() => customPhotoInputRef.current?.click()}
+                  className="flex h-16 w-16 shrink-0 flex-col items-center justify-center gap-1 rounded-2xl border border-dashed border-gold/45 bg-ink/60 text-gold transition hover:border-gold hover:bg-gold/10 disabled:opacity-40"
+                >
+                  <Upload size={16} />
+                  <span className="text-[10px] font-semibold leading-none">С фото</span>
+                </button>
+
+                {photos.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    disabled={genBusy || !p.url}
+                    onClick={() => startFromPhoto(p)}
+                    className="group relative h-16 w-16 shrink-0 overflow-hidden rounded-2xl bg-ink ring-1 ring-white/15 transition hover:ring-gold disabled:opacity-40"
+                  >
+                    {p.url && <img src={p.url} alt="" className="h-full w-full object-cover transition group-hover:scale-105" />}
+                  </button>
+                ))}
+              </div>
+            </div>
           </section>
         </>
       ) : mode === 'museum' ? (
@@ -3001,7 +3326,7 @@ export function DrawTab({ me }: { me: string }) {
                     <h3 className="truncate font-hand text-2xl text-gold">{museumSel.title}</h3>
                     <p className="text-xs text-lilac/60">
                       {museumSel.size}×{museumSel.size} · {museumSel.colors} цв. · {fmtDate(museumSel.at)}
-                      {museumSel.by ? ` · ${museumSel.by}` : ''}
+                      {museumSel.by ? ` · ${museumSel.by === me ? 'Ты' : 'Партнёр'}` : ''}
                     </p>
                   </div>
                   <button
@@ -3217,11 +3542,12 @@ export function DrawTab({ me }: { me: string }) {
                 ))}
               </div>
 
-              <div className="flex items-center gap-1 text-xs">
+              <div className="flex flex-wrap items-center gap-1 text-xs">
                 {([
                   ['pencil', 'Карандаш', Paintbrush],
                   ['eraser', 'Ластик', Eraser],
                   ['fill', 'Заливка', PaintBucket],
+                  ['eyedropper', 'Пипетка', Pipette],
                 ] as const).map(([id, label, Icon]) => (
                   <button
                     key={id}
@@ -3236,6 +3562,17 @@ export function DrawTab({ me }: { me: string }) {
                     <span className="hidden sm:inline">{label}</span>
                   </button>
                 ))}
+                <button
+                  type="button"
+                  onClick={() => setPadMirror((m) => !m)}
+                  title="Зеркальная симметрия по горизонтали"
+                  className={`flex items-center gap-1 rounded-full px-2.5 py-1.5 font-medium ring-1 transition ${
+                    padMirror ? 'bg-gold text-ink font-semibold ring-gold' : 'text-lilac/80 ring-white/15'
+                  }`}
+                >
+                  <FlipHorizontal2 size={13} />
+                  <span className="hidden sm:inline">Зеркало</span>
+                </button>
                 <button
                   type="button"
                   onClick={padUndo}
@@ -3275,11 +3612,13 @@ export function DrawTab({ me }: { me: string }) {
                   type="button"
                   onClick={() => {
                     setPadColor(col);
-                    setPadTool((t) => (t === 'eraser' ? 'pencil' : t));
+                    setPadTool((t) => (t === 'eraser' || t === 'eyedropper' ? 'pencil' : t));
                   }}
                   style={{ backgroundColor: col }}
                   className={`h-7 w-7 rounded-lg transition ${
-                    padColor === col && padTool !== 'eraser' ? 'scale-110 ring-2 ring-white' : 'ring-1 ring-white/25'
+                    padColor === col && padTool !== 'eraser' && padTool !== 'eyedropper'
+                      ? 'scale-110 ring-2 ring-white'
+                      : 'ring-1 ring-white/25'
                   }`}
                 />
               ))}
@@ -3289,7 +3628,7 @@ export function DrawTab({ me }: { me: string }) {
                   value={padColor}
                   onChange={(e) => {
                     setPadColor(e.target.value);
-                    setPadTool((t) => (t === 'eraser' ? 'pencil' : t));
+                    setPadTool((t) => (t === 'eraser' || t === 'eyedropper' ? 'pencil' : t));
                   }}
                   className="h-10 w-10 cursor-pointer border-0 bg-transparent p-0"
                 />

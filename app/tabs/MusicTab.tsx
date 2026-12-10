@@ -1,6 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
-import { Check, Disc3, Headphones, Heart, ListMusic, Loader2, Music, Pencil, Play, Plus, Sparkles, Trash2, Trophy, Upload, X } from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import {
+  Check,
+  Disc3,
+  Headphones,
+  Heart,
+  ListMusic,
+  Loader2,
+  Music,
+  Pause,
+  Pencil,
+  Play,
+  Plus,
+  Shuffle,
+  SkipBack,
+  SkipForward,
+  Sparkles,
+  Trash2,
+  Trophy,
+  Upload,
+  X,
+} from 'lucide-react';
 import { esc, notifyPartner } from '../../lib/notify';
 import { sb } from '../../lib/supabase';
 import { fetchSettingsLight } from '../shared/settings';
@@ -12,6 +32,13 @@ import { prepareCover, urlCache } from '../shared/utils';
 import { isStoredRef, removeMedia, resolveUrls, storedKey, uploadMedia } from '../../lib/mediaStorage';
 
 const SONG_TAGS = ['🔥 В топ', '😭 До мурашек', '💃 На повтор', '🌙 Вайб', '💔 Скучаю'] as const;
+
+const SOD_QUICK_NOTES = [
+  'Думаю о тебе ♥',
+  'Наш вайб ✨',
+  'Послушай прямо сейчас 🎧',
+  'На репите 🔁',
+] as const;
 
 type NowPlayingPayload = {
   trackId: string;
@@ -25,21 +52,19 @@ const readSetting = async (key: string): Promise<string | undefined> => {
   return data?.value as string | undefined;
 };
 
-// Классы для вкладок (адаптивные, без переноса строк)
-const tabCls = (active: boolean, accent: 'lilac' | 'gold' = 'lilac') =>
-  `flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-[13px] transition sm:px-3.5 sm:text-sm ${
-    active
-      ? `${accent === 'gold' ? 'bg-gold' : 'bg-lilac'} font-semibold text-ink shadow-sm`
-      : 'text-lilac/75 hover:text-lilac'
-  }`;
-
-export function MusicTab({ me, pl, songs, reloadSongs }: {
+export function MusicTab({
+  me,
+  pl,
+  songs,
+  reloadSongs,
+}: {
   me: string;
   pl: ReturnType<typeof usePlayer>;
   songs: Song[];
   reloadSongs: () => void;
 }) {
   const [cfg, reloadCfg] = useLive('settings', fetchSettingsLight, {} as Record<string, string>);
+  const rm = useReducedMotion();
 
   const [sub, setSub] = useState<'all' | 'playlists' | 'top'>('all');
   const [adding, setAdding] = useState(false);
@@ -65,13 +90,21 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
 
   const [confirmDelPl, setConfirmDelPl] = useState<string | null>(null);
   const [toast, setToast] = useState('');
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const openedRef = useRef<HTMLDivElement>(null);
   const sodRef = useRef<HTMLDivElement>(null);
   const sodInputRef = useRef<HTMLInputElement>(null);
 
+  useEffect(() => {
+    return () => {
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+    };
+  }, []);
+
   const showToast = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 3200);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(''), 3200);
   };
 
   const ratings = useMemo<SongRatingsMap>(() => {
@@ -141,11 +174,18 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
   const nowPlaying = useMemo<NowPlayingPayload | null>(() => {
     try {
       const o = JSON.parse(cfg.now_playing || '');
-      return o && typeof o.trackId === 'string' && typeof o.by === 'string' ? o : null;
+      if (!o || typeof o.trackId !== 'string' || typeof o.by !== 'string') return null;
+      if (o.updatedAt && Date.now() - new Date(o.updatedAt).getTime() > 6 * 3600 * 1000) return null;
+      return o;
     } catch {
       return null;
     }
   }, [cfg.now_playing]);
+
+  const partnerLiveTrack = useMemo(() => {
+    if (!nowPlaying || nowPlaying.by === me) return null;
+    return pl.tracks.find((t) => t.id === nowPlaying.trackId) ?? null;
+  }, [nowPlaying, me, pl.tracks]);
 
   const toggleNowPlaying = async (trackId: string) => {
     if (npBusy) return;
@@ -175,20 +215,9 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
       roomSocket.broadcastSync('settings');
       const tr = pl.tracks.find((x) => x.id === trackId);
       notifyPartner(me, `🎧 <b>Сейчас играет:</b> ${esc(tr?.title || 'трек')}`);
-      showToast('Показано на главной: «Сейчас играет у меня» 🎧');
+      showToast('Показано на пластинке: «Сейчас играет у меня» 🎧');
     }
   };
-
-  const topTracks = useMemo(() => {
-    return pl.tracks
-      .map((t) => {
-        const entries = Object.values(ratings[t.id] || {});
-        const totalHearts = entries.reduce((acc, x) => acc + (x.hearts || 0), 0);
-        return { track: t, totalHearts, voters: entries.length };
-      })
-      .filter((x) => x.totalHearts > 0)
-      .sort((a, b) => b.totalHearts - a.totalHearts);
-  }, [pl.tracks, ratings]);
 
   const songOfDay = useMemo<{ trackId: string; note?: string } | null>(() => {
     try {
@@ -198,6 +227,62 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
       return null;
     }
   }, [cfg.song_of_day]);
+
+  const sodTrack = useMemo(
+    () => (songOfDay ? pl.tracks.find((t) => t.id === songOfDay.trackId) : undefined),
+    [songOfDay, pl.tracks]
+  );
+
+  // Трек на виниловой деке: выбранный в плеере -> песня дня -> первый из списка
+  const deckTrack = pl.track ?? sodTrack ?? pl.tracks[0];
+  const isDeckPlaying = !!(deckTrack && pl.track?.id === deckTrack.id && pl.playing);
+  const deckCover = deckTrack ? coverSrc(deckTrack.cover) : undefined;
+
+  const toggleDeckPlay = () => {
+    if (!deckTrack) return;
+    try {
+      navigator.vibrate?.(18);
+    } catch {}
+    if (pl.track?.id === deckTrack.id) {
+      pl.toggle();
+    } else {
+      pl.playById(deckTrack.id);
+    }
+  };
+
+  const stepDeckTrack = (dir: -1 | 1) => {
+    if (!pl.tracks.length) return;
+    try {
+      navigator.vibrate?.(12);
+    } catch {}
+    const curId = deckTrack?.id;
+    const idx = curId ? pl.tracks.findIndex((t) => t.id === curId) : -1;
+    const nextIdx = idx === -1 ? 0 : (idx + dir + pl.tracks.length) % pl.tracks.length;
+    pl.playById(pl.tracks[nextIdx].id);
+  };
+
+  const playRandomTrack = () => {
+    if (pl.tracks.length === 0) return;
+    const pool = deckTrack && pl.tracks.length > 1 ? pl.tracks.filter((t) => t.id !== deckTrack.id) : pl.tracks;
+    const picked = pool[Math.floor(Math.random() * pool.length)];
+    if (!picked) return;
+    pl.playById(picked.id);
+    showToast(`🎲 Включили: ${picked.title}`);
+  };
+
+  const topTracks = useMemo(() => {
+    return pl.tracks
+      .map((t) => {
+        const rMap = ratings[t.id] || {};
+        const entries = Object.values(rMap);
+        const totalHearts = entries.reduce((acc, x) => acc + (x.hearts || 0), 0);
+        const myHearts = rMap[me]?.hearts || 0;
+        const partnerHearts = Object.entries(rMap).find(([uid]) => uid !== me)?.[1]?.hearts || 0;
+        return { track: t, totalHearts, myHearts, partnerHearts };
+      })
+      .filter((x) => x.totalHearts > 0)
+      .sort((a, b) => b.totalHearts - a.totalHearts);
+  }, [pl.tracks, ratings, me]);
 
   const openSodPicker = (trackId: string, trackTitle: string) => {
     setSodDraft({ trackId, title: trackTitle });
@@ -229,7 +314,23 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
     setSodNote('');
     await reloadCfg();
     roomSocket.broadcastSync('settings');
-    showToast('Закреплено на главной как песня дня ✨');
+    showToast('Закреплено на пластинке как песня дня ✨');
+  };
+
+  const clearSongOfDay = async () => {
+    if (sodBusy) return;
+    setSodBusy(true);
+    const { error } = await sb.from('settings').delete().eq('key', 'song_of_day');
+    setSodBusy(false);
+    if (error) {
+      showToast('Не сохранилось: ' + error.message);
+      return;
+    }
+    setSodDraft(null);
+    setSodNote('');
+    await reloadCfg();
+    roomSocket.broadcastSync('settings');
+    showToast('Песня дня откреплена');
   };
 
   const playlists = useMemo<Playlist[]>(() => {
@@ -388,15 +489,12 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
     try {
       const blob = await prepareCover(f);
       const stored = await uploadMedia(`${me}/covers/${crypto.randomUUID()}.jpg`, blob, 'image/jpeg');
-      {
-        // Удаляем прошлую обложку только если она не привязана к сохранённому плейлисту
-        const savedElsewhere = playlists.some((x) => x.cover === plCover);
-        if (isStoredRef(plCover) && !savedElsewhere) {
-          void removeMedia([storedKey(plCover)]);
-        }
-        await resolveUrls([stored]).catch(() => {});
-        setPlCover(stored);
+      const savedElsewhere = playlists.some((x) => x.cover === plCover);
+      if (isStoredRef(plCover) && !savedElsewhere) {
+        void removeMedia([storedKey(plCover)]);
       }
+      await resolveUrls([stored]).catch(() => {});
+      setPlCover(stored);
     } catch {
       showToast('Не удалось обработать обложку');
     }
@@ -487,7 +585,11 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
       showToast('В плейлисте пока нет доступных треков');
       return;
     }
-    pl.playById(firstValid, p.tracks.filter((uid) => trackIds.has(uid)), p.name);
+    pl.playById(
+      firstValid,
+      p.tracks.filter((uid) => trackIds.has(uid)),
+      p.name
+    );
   };
 
   const openedPlaylist = playlists.find((x) => x.id === openPlId);
@@ -503,17 +605,336 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
     );
   }, [pl.tracks, trackQuery]);
 
-  const activeTrackRatings = pl.track ? ratings[pl.track.id] || {} : {};
-  const myActiveRating = activeTrackRatings[me];
-  const partnerActiveRating = Object.entries(activeTrackRatings).find(([uid]) => uid !== me)?.[1];
-  const isTrackNowPlaying = !!(pl.track && nowPlaying?.trackId === pl.track.id && nowPlaying?.by === me);
+  const deckRatings = deckTrack ? ratings[deckTrack.id] || {} : {};
+  const myDeckRating = deckRatings[me];
+  const partnerDeckRating = Object.entries(deckRatings).find(([uid]) => uid !== me)?.[1];
+  const isDeckNowPlaying = !!(deckTrack && nowPlaying?.trackId === deckTrack.id && nowPlaying?.by === me);
+  const isDeckSod = !!(deckTrack && songOfDay?.trackId === deckTrack.id);
+
+  /* ───── Компактный виниловый проигрыватель ───── */
+  const vinylTurntableHero = (
+    <section
+      className="relative overflow-hidden rounded-3xl p-3.5 shadow-xl shadow-black/40 ring-1 ring-gold/30 sm:p-4"
+      style={{
+        background:
+          'radial-gradient(125% 110% at 15% 0%, rgba(132, 52, 124, 0.45) 0%, rgba(28, 17, 42, 0.96) 55%, #120B1D 100%)',
+      }}
+    >
+      {/* Амбиент-подсветка под пластинкой */}
+      <div
+        aria-hidden
+        className={`pointer-events-none absolute -left-6 top-2 h-36 w-36 rounded-full blur-2xl transition-opacity duration-700 ${
+          isDeckPlaying ? 'opacity-85' : 'opacity-25'
+        }`}
+        style={{
+          background:
+            'radial-gradient(circle, rgba(255,115,150,0.5) 0%, rgba(255,209,102,0.28) 45%, transparent 72%)',
+        }}
+      />
+
+      {/* Верхняя шильда деки */}
+      <div className="relative z-10 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          <span
+            className={`h-1.5 w-1.5 rounded-full transition ${
+              isDeckPlaying
+                ? 'bg-emerald-400 shadow-[0_0_8px_#34d399]'
+                : 'bg-gold/55 shadow-[0_0_5px_rgba(255,209,102,0.5)]'
+            }`}
+          />
+          <span className="text-[9px] font-bold uppercase tracking-[0.16em] text-gold/80">
+            33⅓ RPM · OUR VINYL
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1">
+          {isDeckSod && (
+            <span className="rounded-full bg-gold/20 px-2 py-0.5 text-[10px] font-semibold text-gold ring-1 ring-gold/35">
+              ✨ Песня дня
+            </span>
+          )}
+          {isDeckNowPlaying && (
+            <span className="rounded-full bg-coral/20 px-2 py-0.5 text-[10px] font-semibold text-coral ring-1 ring-coral/35">
+              🎧 В эфире
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Горизонтальная сцена: слева конверт + пластинка + тонарм, справа инфо + транспорт */}
+      <div className="relative z-10 mt-2.5 flex items-center gap-3.5 sm:gap-5">
+        <div className="relative flex h-24 w-[9.6rem] shrink-0 select-none items-center sm:h-28 sm:w-[11rem]">
+          {/* Квадратный конверт */}
+          <div
+            onClick={toggleDeckPlay}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && toggleDeckPlay()}
+            aria-label={isDeckPlaying ? 'Пауза' : 'Включить пластинку'}
+            className="relative z-20 h-24 w-24 shrink-0 cursor-pointer overflow-hidden rounded-xl bg-plum shadow-[6px_8px_18px_rgba(0,0,0,0.7)] ring-1 ring-white/20 outline-none transition-transform active:scale-95 sm:h-28 sm:w-28"
+          >
+            {deckCover ? (
+              <img src={deckCover} alt="" className="h-full w-full object-cover" />
+            ) : (
+              <div className="grid h-full w-full place-items-center bg-gradient-to-br from-[#5B2A63] via-[#2F1B44] to-[#1A1028] p-2 text-center">
+                <Disc3 size={24} className="text-gold/80" />
+                <span className="font-hand text-sm leading-none text-lilac/85">Пластинка</span>
+              </div>
+            )}
+
+            <div
+              aria-hidden
+              className="pointer-events-none absolute inset-y-0 left-0 w-2 bg-gradient-to-r from-black/55 via-white/10 to-transparent"
+            />
+            <span className="pointer-events-none absolute bottom-1.5 left-1.5 rounded bg-black/60 px-1 py-0.2 text-[8px] font-bold tracking-wider text-gold/90">
+              SIDE A
+            </span>
+          </div>
+
+          {/* Выезжающая виниловая пластинка */}
+          <motion.div
+            animate={{ x: isDeckPlaying ? 10 : 0 }}
+            transition={{ type: 'spring', stiffness: 180, damping: 20 }}
+            className="relative z-10 -ml-12 h-24 w-24 shrink-0 sm:-ml-14 sm:h-28 sm:w-28"
+          >
+            <div
+              aria-hidden
+              className="absolute -inset-1 rounded-full border border-dashed border-gold/25 bg-black/55"
+            />
+
+            <button
+              type="button"
+              onClick={toggleDeckPlay}
+              disabled={!deckTrack}
+              aria-label={isDeckPlaying ? 'Поставить на паузу' : 'Крутить пластинку'}
+              style={{
+                animationPlayState: isDeckPlaying && !rm ? 'running' : 'paused',
+                background: `
+                  conic-gradient(
+                    from 25deg,
+                    transparent 0deg,
+                    rgba(255, 255, 255, 0.22) 18deg,
+                    rgba(255, 115, 150, 0.16) 32deg,
+                    transparent 52deg,
+                    transparent 180deg,
+                    rgba(255, 209, 102, 0.18) 198deg,
+                    rgba(255, 255, 255, 0.2) 212deg,
+                    transparent 234deg
+                  ),
+                  repeating-radial-gradient(
+                    circle at center,
+                    #0C0B10 0px,
+                    #0C0B10 1.5px,
+                    #242030 2.5px,
+                    #121019 3.5px
+                  )
+                `,
+              }}
+              className="relative grid h-full w-full animate-[spin_6.5s_linear_infinite] place-items-center rounded-full shadow-[0_8px_20px_rgba(0,0,0,0.75)] ring-1 ring-white/20 outline-none transition-transform active:scale-95 disabled:cursor-default"
+            >
+              {/* Центральная этикетка */}
+              <div className="relative grid h-10 w-10 place-items-center overflow-hidden rounded-full bg-plum ring-1 ring-gold/85 sm:h-11 sm:w-11">
+                {deckCover ? (
+                  <img src={deckCover} alt="" className="h-full w-full object-cover" />
+                ) : (
+                  <div className="grid h-full w-full place-items-center bg-gradient-to-br from-coral/45 to-plum">
+                    <Disc3 size={16} className="text-gold" />
+                  </div>
+                )}
+                <span className="absolute h-2 w-2 rounded-full bg-[#120B1D] ring-1 ring-gold" />
+              </div>
+            </button>
+          </motion.div>
+
+          {/* Компактный S-тонарм со светящейся иглой на дорожке */}
+          <div aria-hidden className="pointer-events-none absolute -top-1 right-0 z-30">
+            <div className="relative grid h-5 w-5 place-items-center rounded-full bg-gradient-to-br from-amber-200 via-gold to-amber-800 shadow-md ring-1 ring-black/70">
+              <div className="h-2 w-2 rounded-full bg-[#160E23]" />
+            </div>
+
+            <motion.div
+              animate={{ rotate: isDeckPlaying ? 18 : 2 }}
+              transition={{ type: 'spring', stiffness: 170, damping: 19 }}
+              style={{ transformOrigin: '50% 2px' }}
+              className="mx-auto -mt-1 flex flex-col items-center"
+            >
+              <div className="-mt-2 h-1.5 w-2.5 rounded-xs bg-zinc-400 ring-1 ring-black/50" />
+              <div className="mt-0.5 h-11 w-1 rounded-full bg-gradient-to-b from-zinc-100 via-zinc-300 to-zinc-500 shadow" />
+              <div className="-mt-0.5 flex rotate-12 flex-col items-center">
+                <div className="h-2.5 w-2 rounded-xs bg-zinc-800 ring-1 ring-gold/70" />
+                <div
+                  className={`h-1 w-1 rounded-full transition ${
+                    isDeckPlaying
+                      ? 'bg-coral shadow-[0_0_8px_#ff7396,0_0_14px_#ff7396]'
+                      : 'bg-zinc-500'
+                  }`}
+                />
+              </div>
+            </motion.div>
+          </div>
+        </div>
+
+        {/* Правая колонка: название и транспортные кнопки */}
+        <div className="min-w-0 flex-1">
+          {deckTrack ? (
+            <>
+              <p className="line-clamp-2 text-sm font-extrabold leading-tight text-lilac sm:text-base">
+                {deckTrack.title}
+              </p>
+
+              <p className="mt-0.5 truncate text-[11px] text-lilac/60">
+                {isDeckSod && songOfDay?.note
+                  ? `«${songOfDay.note}»`
+                  : deckTrack.note || deckTrack.badge || 'В нашей фонотеке'}
+              </p>
+
+              <div className="mt-2.5 flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => stepDeckTrack(-1)}
+                  disabled={pl.tracks.length < 2}
+                  aria-label="Предыдущий трек"
+                  className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white/8 text-lilac ring-1 ring-white/15 outline-none transition hover:bg-white/15 active:scale-90 disabled:opacity-35"
+                >
+                  <SkipBack size={13} />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={toggleDeckPlay}
+                  className="flex h-8 items-center gap-1.5 rounded-full bg-gradient-to-r from-coral to-[#FF8EA8] px-3.5 text-xs font-bold text-ink shadow-md shadow-coral/20 outline-none transition active:scale-95"
+                >
+                  {isDeckPlaying ? (
+                    <>
+                      <Pause size={13} className="fill-ink" />
+                      <span>Пауза</span>
+                    </>
+                  ) : (
+                    <>
+                      <Play size={13} className="fill-ink" />
+                      <span>Крутить</span>
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => stepDeckTrack(1)}
+                  disabled={pl.tracks.length < 2}
+                  aria-label="Следующий трек"
+                  className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white/8 text-lilac ring-1 ring-white/15 outline-none transition hover:bg-white/15 active:scale-90 disabled:opacity-35"
+                >
+                  <SkipForward size={13} />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={playRandomTrack}
+                  disabled={pl.tracks.length < 2}
+                  title="Случайная пластинка"
+                  aria-label="Случайная пластинка"
+                  className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white/8 text-gold ring-1 ring-white/15 outline-none transition hover:bg-white/15 active:scale-90 disabled:opacity-35"
+                >
+                  <Shuffle size={12} />
+                </button>
+              </div>
+            </>
+          ) : (
+            <div>
+              <p className="font-hand text-2xl leading-none text-gold">Фонотека пуста</p>
+              <p className="mt-1 text-[11px] leading-snug text-lilac/65">
+                Добавь первый трек сверху, и пластинка оживёт ✨
+              </p>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Нижний компактный блок: статусы, сердечки и лента тегов */}
+      {deckTrack && (
+        <div className="relative z-10 mt-3 grid gap-2 border-t border-white/10 pt-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {/* Сердечки */}
+            <div className="flex items-center gap-0.5">
+              {[1, 2, 3, 4, 5].map((n) => {
+                const active = (myDeckRating?.hearts || 0) >= n;
+                return (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => rateTrack(deckTrack.id, { hearts: n })}
+                    className="p-0.5 outline-none transition active:scale-125"
+                  >
+                    <Heart size={15} className={active ? 'fill-coral text-coral' : 'text-lilac/35'} />
+                  </button>
+                );
+              })}
+              {partnerDeckRating && (
+                <span className="ml-1.5 rounded-full bg-black/45 px-2 py-0.2 text-[10px] text-coral ring-1 ring-white/10">
+                  ♥ {partnerDeckRating.hearts}/5
+                </span>
+              )}
+            </div>
+
+            {/* Компактные тумблеры эфира и песни дня */}
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={npBusy}
+                onClick={() => toggleNowPlaying(deckTrack.id)}
+                className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold outline-none transition active:scale-95 ${
+                  isDeckNowPlaying
+                    ? 'bg-coral text-ink shadow-sm'
+                    : 'bg-black/40 text-coral ring-1 ring-coral/40 hover:ring-coral'
+                }`}
+              >
+                <Headphones size={11} />
+                <span>{isDeckNowPlaying ? 'В эфире ✓' : 'В эфир'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openSodPicker(deckTrack.id, deckTrack.title)}
+                className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold outline-none transition active:scale-95 ${
+                  isDeckSod
+                    ? 'bg-gold text-ink shadow-sm'
+                    : 'bg-black/40 text-gold ring-1 ring-gold/40 hover:ring-gold'
+                }`}
+              >
+                <Sparkles size={11} />
+                <span>{isDeckSod ? 'Песня дня ✓' : 'Песней дня'}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Теги в одну компактную прокручиваемую строку */}
+          <div className="flex gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {SONG_TAGS.map((tg) => (
+              <button
+                key={tg}
+                type="button"
+                onClick={() => rateTrack(deckTrack.id, { tag: tg })}
+                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] outline-none transition ${
+                  myDeckRating?.tag === tg
+                    ? 'bg-coral font-semibold text-ink'
+                    : 'bg-black/40 text-lilac/75 ring-1 ring-white/10 hover:text-lilac'
+                }`}
+              >
+                {tg}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </section>
+  );
 
   const playlistsBlock = (
     <motion.section
       initial={{ opacity: 0, y: 14 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-      className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 pt-2"
+      className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 pt-1"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2.5">
@@ -529,7 +950,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
           type="button"
           whileTap={{ scale: 0.95 }}
           onClick={startNewPlaylist}
-          className="flex shrink-0 items-center gap-1.5 rounded-full bg-gold px-4 py-2 text-xs font-semibold text-ink shadow-md shadow-gold/15 transition"
+          className="flex shrink-0 items-center gap-1.5 rounded-full bg-gold px-4 py-2 text-xs font-semibold text-ink shadow-md shadow-gold/15 outline-none transition"
         >
           <Plus size={15} />
           <span>Новый плейлист</span>
@@ -550,7 +971,11 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
               <span className="font-hand text-3xl text-gold">
                 {playlists.some((x) => x.id === editingPl.id) ? 'Настроить плейлист' : 'Новый плейлист'}
               </span>
-              <button type="button" onClick={() => setEditingPl(null)} className="rounded-full p-1 text-lilac/60 hover:text-lilac">
+              <button
+                type="button"
+                onClick={() => setEditingPl(null)}
+                className="rounded-full p-1 text-lilac/60 outline-none hover:text-lilac"
+              >
                 <X size={18} />
               </button>
             </div>
@@ -590,7 +1015,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
                     <button
                       type="button"
                       onClick={() => setPlCover('')}
-                      className="rounded-xl px-2.5 py-1.5 text-xs text-coral ring-1 ring-white/15 hover:bg-coral/10"
+                      className="rounded-xl px-2.5 py-1.5 text-xs text-coral ring-1 ring-white/15 outline-none hover:bg-coral/10"
                     >
                       Убрать
                     </button>
@@ -608,7 +1033,8 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
             <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-medium text-lilac/75">
-                  Треки в плейлисте: <strong className="text-gold">{plTracks.filter((id) => trackIds.has(id)).length}</strong>
+                  Треки в плейлисте:{' '}
+                  <strong className="text-gold">{plTracks.filter((id) => trackIds.has(id)).length}</strong>
                 </span>
                 {pl.tracks.length > 6 && (
                   <input
@@ -629,12 +1055,16 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
                       key={item.id}
                       type="button"
                       onClick={() => toggleTrack(item.id)}
-                      className={`flex items-center gap-3 rounded-2xl p-2 text-left transition ${
+                      className={`flex items-center gap-3 rounded-2xl p-2 text-left outline-none transition ${
                         checked ? 'bg-coral/20 ring-1 ring-coral' : 'bg-ink/40 hover:bg-ink/65'
                       }`}
                     >
                       <div className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-xl bg-plum">
-                        {src ? <img src={src} alt="" className="h-full w-full object-cover" /> : <Music size={15} className="text-gold" />}
+                        {src ? (
+                          <img src={src} alt="" className="h-full w-full object-cover" />
+                        ) : (
+                          <Music size={15} className="text-gold" />
+                        )}
                       </div>
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium text-lilac">{item.title}</p>
@@ -697,7 +1127,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
                       type="button"
                       whileTap={{ scale: 0.94 }}
                       onClick={() => playPlaylist(openedPlaylist)}
-                      className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-coral px-3.5 py-1 text-xs font-semibold text-ink transition"
+                      className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-coral px-3.5 py-1 text-xs font-semibold text-ink outline-none transition"
                     >
                       <Play size={12} className="fill-ink" />
                       <span>Включить</span>
@@ -710,7 +1140,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
                 <button
                   type="button"
                   onClick={() => startEditPlaylist(openedPlaylist)}
-                  className="rounded-full p-2 text-lilac/80 ring-1 ring-white/15 transition hover:bg-white/5 hover:text-lilac"
+                  className="rounded-full p-2 text-lilac/80 ring-1 ring-white/15 outline-none transition hover:bg-white/5 hover:text-lilac"
                   title="Редактировать"
                 >
                   <Pencil size={15} />
@@ -720,14 +1150,14 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
                     <button
                       type="button"
                       onClick={() => deletePlaylist(openedPlaylist)}
-                      className="px-1.5 text-xs font-semibold text-coral"
+                      className="px-1.5 text-xs font-semibold text-coral outline-none"
                     >
                       Удалить
                     </button>
                     <button
                       type="button"
                       onClick={() => setConfirmDelPl(null)}
-                      className="px-1 text-xs text-lilac/60"
+                      className="px-1 text-xs text-lilac/60 outline-none"
                     >
                       Отмена
                     </button>
@@ -736,7 +1166,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
                   <button
                     type="button"
                     onClick={() => setConfirmDelPl(openedPlaylist.id)}
-                    className="rounded-full p-2 text-coral/85 ring-1 ring-white/15 transition hover:bg-coral/10"
+                    className="rounded-full p-2 text-coral/85 ring-1 ring-white/15 outline-none transition hover:bg-coral/10"
                     title="Удалить плейлист"
                   >
                     <Trash2 size={15} />
@@ -748,7 +1178,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
                     setOpenPlId(null);
                     setConfirmDelPl(null);
                   }}
-                  className="rounded-full p-2 text-lilac/60 ring-1 ring-white/15 transition hover:bg-white/5 hover:text-lilac"
+                  className="rounded-full p-2 text-lilac/60 ring-1 ring-white/15 outline-none transition hover:bg-white/5 hover:text-lilac"
                   aria-label="Свернуть"
                 >
                   <X size={15} />
@@ -783,7 +1213,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
                           openedPlaylist.name
                         )
                       }
-                      className={`group flex min-w-0 items-center gap-3 rounded-2xl p-2.5 text-left transition ${
+                      className={`group flex min-w-0 items-center gap-3 rounded-2xl p-2.5 text-left outline-none transition ${
                         isCurrent ? 'bg-coral/20 ring-1 ring-coral/60' : 'bg-ink/45 hover:bg-ink/75'
                       }`}
                     >
@@ -791,7 +1221,11 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
                         {isCurrent ? '♪' : idx + 1}
                       </span>
                       <div className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-xl bg-plum">
-                        {src ? <img src={src} alt="" className="h-full w-full object-cover" /> : <Disc3 size={17} className="text-gold" />}
+                        {src ? (
+                          <img src={src} alt="" className="h-full w-full object-cover" />
+                        ) : (
+                          <Disc3 size={17} className="text-gold" />
+                        )}
                       </div>
                       <div className="min-w-0 flex-1">
                         <p className={`truncate text-sm font-semibold ${isCurrent ? 'text-gold' : 'text-lilac'}`}>
@@ -839,6 +1273,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
         )}
       </AnimatePresence>
 
+      {/* Карточки плейлистов как виниловые конверты с выглядывающей пластинкой */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
         {playlists.map((p, idx) => {
           const customImg = resolveCover(p.cover);
@@ -847,7 +1282,9 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
             .filter(Boolean)
             .slice(0, 4) as string[];
           const isSelected = openPlId === p.id;
+          const isPlayingThisPl = !!(pl.playing && pl.track && p.tracks.includes(pl.track.id));
           const count = validCount(p);
+
           return (
             <motion.div
               key={p.id}
@@ -859,49 +1296,70 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
               role="button"
               tabIndex={0}
               onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && toggleOpenPlaylist(p.id)}
-              className={`group relative min-w-0 cursor-pointer rounded-3xl bg-plum/70 p-3 text-left ring-1 transition duration-200 hover:bg-plum/90 ${
-                isSelected ? 'ring-2 ring-gold shadow-lg shadow-gold/10' : 'ring-white/10'
+              className={`group relative min-w-0 cursor-pointer rounded-3xl bg-plum/70 p-3 text-left ring-1 outline-none transition duration-200 hover:bg-plum/90 ${
+                isSelected || isPlayingThisPl ? 'ring-2 ring-gold shadow-lg shadow-gold/10' : 'ring-white/10'
               }`}
             >
-              <div className="relative aspect-square w-full overflow-hidden rounded-2xl bg-ink/60">
-                {customImg ? (
-                  <img
-                    src={customImg}
-                    alt={p.name}
-                    className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
-                  />
-                ) : thumbs.length === 0 ? (
-                  <div className="grid h-full w-full place-items-center text-gold/65">
-                    <ListMusic size={34} />
+              {/* Конверт + выглядывающий винил */}
+              <div className="relative pr-4">
+                <div
+                  aria-hidden
+                  style={{
+                    animationPlayState: isPlayingThisPl && !rm ? 'running' : 'paused',
+                    background: `
+                      conic-gradient(from 40deg, transparent 0deg, rgba(255,255,255,0.2) 25deg, transparent 55deg),
+                      repeating-radial-gradient(circle at center, #0E0D13 0px, #0E0D13 2px, #262233 3px, #13111B 4px)
+                    `,
+                  }}
+                  className={`pointer-events-none absolute right-0.5 top-1/2 grid aspect-square w-[78%] -translate-y-1/2 animate-[spin_7s_linear_infinite] place-items-center rounded-full shadow-lg ring-1 ring-white/15 transition-transform duration-300 ${
+                    isPlayingThisPl || isSelected ? 'translate-x-1' : 'group-hover:translate-x-1'
+                  }`}
+                >
+                  <div className="grid h-1/3 w-1/3 place-items-center rounded-full bg-coral/80 ring-1 ring-gold">
+                    <span className="h-1.5 w-1.5 rounded-full bg-ink" />
                   </div>
-                ) : (
-                  <div className="grid h-full w-full grid-cols-2 grid-rows-2 gap-1 p-1">
-                    {Array.from({ length: 4 }, (_, i) => {
-                      const c = thumbs[i];
-                      const src = coverSrc(c);
-                      return src ? (
-                        <img key={i} src={src} alt="" className="h-full w-full rounded-lg object-cover" />
-                      ) : (
-                        <div key={i} className="rounded-lg bg-plum/60" />
-                      );
-                    })}
-                  </div>
-                )}
+                </div>
 
-                {count > 0 && (
-                  <button
-                    type="button"
-                    aria-label={`Включить ${p.name}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setOpenPlId(p.id);
-                      playPlaylist(p);
-                    }}
-                    className="absolute bottom-2.5 right-2.5 grid h-10 w-10 place-items-center rounded-full bg-coral text-ink shadow-lg transition duration-200 hover:scale-105 sm:translate-y-1 sm:opacity-0 sm:group-hover:translate-y-0 sm:group-hover:opacity-100"
-                  >
-                    <Play size={16} className="fill-ink" />
-                  </button>
-                )}
+                <div className="relative z-10 aspect-square w-full overflow-hidden rounded-2xl bg-ink/80 shadow-md ring-1 ring-white/15">
+                  {customImg ? (
+                    <img
+                      src={customImg}
+                      alt={p.name}
+                      className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                    />
+                  ) : thumbs.length === 0 ? (
+                    <div className="grid h-full w-full place-items-center bg-gradient-to-br from-plum to-ink text-gold/75">
+                      <ListMusic size={32} />
+                    </div>
+                  ) : (
+                    <div className="grid h-full w-full grid-cols-2 grid-rows-2 gap-1 p-1">
+                      {Array.from({ length: 4 }, (_, i) => {
+                        const c = thumbs[i];
+                        const src = coverSrc(c);
+                        return src ? (
+                          <img key={i} src={src} alt="" className="h-full w-full rounded-lg object-cover" />
+                        ) : (
+                          <div key={i} className="rounded-lg bg-plum/60" />
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {count > 0 && (
+                    <button
+                      type="button"
+                      aria-label={`Включить ${p.name}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setOpenPlId(p.id);
+                        playPlaylist(p);
+                      }}
+                      className="absolute bottom-2 right-2 grid h-9 w-9 place-items-center rounded-full bg-coral text-ink shadow-lg outline-none transition duration-200 hover:scale-105 sm:translate-y-1 sm:opacity-0 sm:group-hover:translate-y-0 sm:group-hover:opacity-100"
+                    >
+                      <Play size={15} className="fill-ink" />
+                    </button>
+                  )}
+                </div>
               </div>
 
               <p className="mt-2.5 truncate font-hand text-xl text-lilac">{p.name}</p>
@@ -916,7 +1374,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
           type="button"
           whileTap={{ scale: 0.98 }}
           onClick={startNewPlaylist}
-          className="flex min-h-[180px] min-w-0 flex-col items-center justify-center gap-2 rounded-3xl border border-dashed border-white/20 bg-plum/30 p-4 text-center text-lilac/65 transition hover:border-gold/60 hover:bg-plum/50 hover:text-gold"
+          className="flex min-h-[180px] min-w-0 flex-col items-center justify-center gap-2 rounded-3xl border border-dashed border-white/20 bg-plum/30 p-4 text-center text-lilac/65 outline-none transition hover:border-gold/60 hover:bg-plum/50 hover:text-gold"
         >
           <span className="grid h-11 w-11 place-items-center rounded-full bg-white/5 ring-1 ring-white/10">
             <Plus size={20} />
@@ -928,7 +1386,7 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
   );
 
   return (
-    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5">
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3.5">
       <AnimatePresence>
         {toast && (
           <motion.div
@@ -942,34 +1400,147 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
         )}
       </AnimatePresence>
 
-      <div className="flex items-center gap-2 text-sm">
-        <div className="flex min-w-0 flex-1 overflow-x-auto rounded-full bg-plum/70 p-1 ring-1 ring-white/10 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          <button type="button" onClick={() => setSub('all')} className={tabCls(sub === 'all')}>
-            <Music size={15} />
-            <span>Все</span>
+      {/* Верхняя панель вкладок + добавить */}
+      <div className="flex items-center gap-1.5">
+        <div
+          role="tablist"
+          aria-label="Разделы музыки"
+          className="grid min-w-0 flex-1 grid-cols-3 gap-0.5 rounded-2xl bg-ink/75 p-1 ring-1 ring-white/10 backdrop-blur"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={sub === 'all'}
+            onClick={() => setSub('all')}
+            className={`relative flex items-center justify-center gap-1 rounded-xl py-2 text-[11px] font-semibold outline-none transition sm:text-xs ${
+              sub === 'all' ? 'text-ink' : 'text-lilac/65 hover:text-lilac'
+            }`}
+          >
+            {sub === 'all' && (
+              <motion.span
+                layoutId="musicSubPill"
+                transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                className="absolute inset-0 rounded-xl bg-gradient-to-r from-coral to-[#FF8EA8] shadow-sm"
+              />
+            )}
+            <Music size={12} className="relative z-10 shrink-0" />
+            <span className="relative z-10">Все</span>
           </button>
-          <button type="button" onClick={() => setSub('playlists')} className={tabCls(sub === 'playlists')}>
-            <ListMusic size={15} />
-            <span>Плейлисты{playlists.length > 0 ? ` (${playlists.length})` : ''}</span>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={sub === 'playlists'}
+            onClick={() => setSub('playlists')}
+            className={`relative flex items-center justify-center gap-1 rounded-xl py-2 text-[11px] font-semibold outline-none transition sm:text-xs ${
+              sub === 'playlists' ? 'text-ink' : 'text-lilac/65 hover:text-lilac'
+            }`}
+          >
+            {sub === 'playlists' && (
+              <motion.span
+                layoutId="musicSubPill"
+                transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                className="absolute inset-0 rounded-xl bg-gradient-to-r from-coral to-[#FF8EA8] shadow-sm"
+              />
+            )}
+            <ListMusic size={12} className="relative z-10 shrink-0" />
+            <span className="relative z-10">Плейлисты</span>
+            {playlists.length > 0 && (
+              <span
+                className={`relative z-10 rounded-full px-1 py-0.2 text-[9px] font-bold ${
+                  sub === 'playlists' ? 'bg-ink/20 text-ink' : 'bg-white/10 text-gold'
+                }`}
+              >
+                {playlists.length}
+              </span>
+            )}
           </button>
-          <button type="button" onClick={() => setSub('top')} className={tabCls(sub === 'top', 'gold')}>
-            <Trophy size={15} />
-            <span>Наш топ{topTracks.length > 0 ? ` (${topTracks.length})` : ''}</span>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={sub === 'top'}
+            onClick={() => setSub('top')}
+            className={`relative flex items-center justify-center gap-1 rounded-xl py-2 text-[11px] font-semibold outline-none transition sm:text-xs ${
+              sub === 'top' ? 'text-ink' : 'text-lilac/65 hover:text-lilac'
+            }`}
+          >
+            {sub === 'top' && (
+              <motion.span
+                layoutId="musicSubPill"
+                transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                className="absolute inset-0 rounded-xl bg-gradient-to-r from-gold to-[#FFE08A] shadow-sm"
+              />
+            )}
+            <Trophy size={12} className="relative z-10 shrink-0" />
+            <span className="relative z-10">Топ</span>
+            {topTracks.length > 0 && (
+              <span
+                className={`relative z-10 rounded-full px-1 py-0.2 text-[9px] font-bold ${
+                  sub === 'top' ? 'bg-ink/20 text-ink' : 'bg-white/10 text-gold'
+                }`}
+              >
+                {topTracks.length}
+              </span>
+            )}
           </button>
         </div>
 
         <button
           type="button"
           onClick={() => setAdding((v) => !v)}
-          className={`flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-2 text-[13px] font-semibold transition active:scale-95 sm:px-4 sm:text-sm ${
+          className={`flex h-9 shrink-0 items-center gap-1 rounded-2xl px-2.5 text-[11px] font-semibold outline-none transition active:scale-95 sm:px-3.5 sm:text-xs ${
             adding ? 'bg-plum text-lilac ring-1 ring-white/20' : 'bg-coral text-ink shadow-md shadow-coral/20'
           }`}
         >
-          {adding ? <X size={16} /> : <Plus size={16} />}
+          {adding ? <X size={14} /> : <Plus size={14} />}
           <span>{adding ? 'Закрыть' : 'Добавить'}</span>
         </button>
       </div>
 
+      {/* Живой эфир партнёра */}
+      {partnerLiveTrack && (
+        <section className="flex items-center justify-between gap-3 rounded-3xl bg-plum/75 px-3.5 py-2.5 ring-1 ring-gold/40 backdrop-blur">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="relative grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-xl bg-ink/70 ring-1 ring-white/15">
+              {coverSrc(partnerLiveTrack.cover) ? (
+                <img src={coverSrc(partnerLiveTrack.cover)} alt="" className="h-full w-full object-cover" />
+              ) : (
+                <Disc3 size={18} className="text-gold" />
+              )}
+            </div>
+            <div className="min-w-0">
+              <p className="flex items-center gap-1 text-[10px] font-medium text-gold">
+                <Headphones size={11} />
+                <span>Сейчас играет у второй половинки ♥</span>
+              </p>
+              <p className="truncate text-xs font-semibold text-lilac sm:text-sm">{partnerLiveTrack.title}</p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() =>
+              pl.track?.id === partnerLiveTrack.id ? pl.toggle() : pl.playById(partnerLiveTrack.id)
+            }
+            className="flex shrink-0 items-center gap-1 rounded-full bg-coral px-3 py-1.5 text-xs font-semibold text-ink shadow-sm outline-none transition active:scale-95"
+          >
+            {pl.track?.id === partnerLiveTrack.id && pl.playing ? (
+              <>
+                <Pause size={12} className="fill-ink" />
+                <span>Пауза</span>
+              </>
+            ) : (
+              <>
+                <Play size={12} className="fill-ink" />
+                <span>Слушать</span>
+              </>
+            )}
+          </button>
+        </section>
+      )}
+
+      {/* Модалка «Песня дня» с быстрыми подписями */}
       <AnimatePresence>
         {sodDraft && (
           <motion.div
@@ -995,11 +1566,29 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
                 <button
                   type="button"
                   onClick={() => setSodDraft(null)}
-                  className="shrink-0 rounded-full p-1 text-lilac/60 hover:text-lilac"
+                  className="shrink-0 rounded-full p-1 text-lilac/60 outline-none hover:text-lilac"
                 >
                   <X size={18} />
                 </button>
               </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {SOD_QUICK_NOTES.map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setSodNote(preset)}
+                    className={`rounded-full px-2.5 py-1 text-[11px] outline-none transition ${
+                      sodNote === preset
+                        ? 'bg-coral font-semibold text-ink'
+                        : 'bg-ink/60 text-lilac/75 ring-1 ring-white/10 hover:text-lilac'
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+
               <input
                 ref={sodInputRef}
                 autoFocus
@@ -1010,14 +1599,28 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
                 onChange={(e) => setSodNote(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && saveSongOfDay()}
               />
-              <button type="button" className={btn} onClick={saveSongOfDay} disabled={sodBusy}>
-                {sodBusy ? 'Сохраняю…' : 'Закрепить на главной'}
-              </button>
+
+              <div className="flex items-center gap-2">
+                <button type="button" className={btn + ' flex-1'} onClick={saveSongOfDay} disabled={sodBusy}>
+                  {sodBusy ? 'Сохраняю…' : 'Закрепить на пластинке'}
+                </button>
+                {songOfDay?.trackId === sodDraft.trackId && (
+                  <button
+                    type="button"
+                    onClick={clearSongOfDay}
+                    disabled={sodBusy}
+                    className="rounded-2xl bg-ink/70 px-3.5 py-3 text-xs font-semibold text-coral ring-1 ring-coral/40 outline-none transition hover:bg-coral/15"
+                  >
+                    Снять
+                  </button>
+                )}
+              </div>
             </motion.div>
           </motion.div>
         )}
       </AnimatePresence>
 
+      {/* Форма добавления трека */}
       <AnimatePresence>
         {adding && (
           <motion.div
@@ -1032,7 +1635,12 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
                   <p className="font-hand text-3xl text-gold">Добавить в общий список</p>
                   <p className="text-xs text-lilac/55">Ссылки не занимают место в хранилище</p>
                 </div>
-                <button type="button" onClick={() => setAdding(false)} aria-label="Закрыть" className="shrink-0 rounded-full p-1 text-lilac/60 hover:text-lilac">
+                <button
+                  type="button"
+                  onClick={() => setAdding(false)}
+                  aria-label="Закрыть"
+                  className="shrink-0 rounded-full p-1 text-lilac/60 outline-none hover:text-lilac"
+                >
                   <X size={18} />
                 </button>
               </div>
@@ -1083,6 +1691,9 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
         )}
       </AnimatePresence>
 
+      {/* Компактный виниловый проигрыватель */}
+      {vinylTurntableHero}
+
       <AnimatePresence mode="wait">
         {sub === 'top' ? (
           <motion.div
@@ -1097,41 +1708,99 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
               <h2 className="font-hand text-3xl text-gold">Наш музыкальный топ</h2>
               <span className="shrink-0 text-xs text-lilac/55">по вашим сердечкам</span>
             </div>
+
             {topTracks.length === 0 ? (
               <p className="py-6 text-center text-sm text-lilac/55">
                 Нажмите на сердечко у любого трека во вкладке «Все», чтобы собрать ваш рейтинг 💗
               </p>
             ) : (
               <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
-                {topTracks.map(({ track, totalHearts }, idx) => {
+                {topTracks.map(({ track, totalHearts, myHearts, partnerHearts }, idx) => {
                   const rMap = ratings[track.id] || {};
                   const tags = Object.values(rMap).map((x) => x.tag).filter(Boolean);
                   const isCurrent = pl.track?.id === track.id;
+                  const src = coverSrc(track.cover);
+                  const isSod = songOfDay?.trackId === track.id;
+                  const medalCls =
+                    idx === 0
+                      ? 'bg-gold text-ink shadow-sm shadow-gold/30'
+                      : idx === 1
+                        ? 'bg-zinc-200 text-ink'
+                        : idx === 2
+                          ? 'bg-amber-600 text-white'
+                          : 'bg-white/10 text-lilac';
+
                   return (
-                    <button
+                    <div
                       key={track.id}
-                      type="button"
-                      onClick={() => pl.playById(track.id, topTracks.map((x) => x.track.id), 'Наш топ')}
-                      className={`flex min-w-0 items-center gap-3 rounded-2xl p-3 text-left transition ${
+                      role="button"
+                      tabIndex={0}
+                      onClick={() =>
+                        pl.playById(
+                          track.id,
+                          topTracks.map((x) => x.track.id),
+                          'Наш топ'
+                        )
+                      }
+                      onKeyDown={(e) =>
+                        (e.key === 'Enter' || e.key === ' ') &&
+                        pl.playById(
+                          track.id,
+                          topTracks.map((x) => x.track.id),
+                          'Наш топ'
+                        )
+                      }
+                      className={`flex min-w-0 cursor-pointer items-center gap-3 rounded-2xl p-2.5 text-left outline-none transition ${
                         isCurrent ? 'bg-coral/20 ring-1 ring-coral' : 'bg-ink/50 hover:bg-ink/80'
                       }`}
                     >
-                      <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-xs font-bold ${
-                        idx === 0 ? 'bg-gold text-ink' : 'bg-white/10 text-lilac'
-                      }`}>
+                      <span
+                        className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-xs font-extrabold ${medalCls}`}
+                      >
                         {idx + 1}
                       </span>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-semibold text-lilac">{track.title}</p>
-                        {tags.length > 0 && (
-                          <p className="mt-0.5 truncate text-xs text-coral">{tags.join(' · ')}</p>
+
+                      <div className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-xl bg-plum ring-1 ring-white/10">
+                        {src ? (
+                          <img src={src} alt="" className="h-full w-full object-cover" />
+                        ) : (
+                          <Disc3 size={17} className="text-gold" />
                         )}
                       </div>
+
+                      <div className="min-w-0 flex-1">
+                        <p className={`truncate text-sm font-semibold ${isCurrent ? 'text-gold' : 'text-lilac'}`}>
+                          {track.title}
+                        </p>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-lilac/60">
+                          <span>
+                            ты {myHearts} · партнёр {partnerHearts}
+                          </span>
+                          {tags.length > 0 && <span className="truncate text-coral">· {tags.join(' · ')}</span>}
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        title="Поставить песней дня"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openSodPicker(track.id, track.title);
+                        }}
+                        className={`grid h-8 w-8 shrink-0 place-items-center rounded-full outline-none transition ${
+                          isSod
+                            ? 'bg-gold/25 text-gold ring-1 ring-gold'
+                            : 'bg-white/5 text-lilac/55 hover:bg-gold/20 hover:text-gold'
+                        }`}
+                      >
+                        <Sparkles size={14} />
+                      </button>
+
                       <span className="flex shrink-0 items-center gap-1 rounded-full bg-coral/15 px-2.5 py-1 text-xs font-bold text-coral">
                         <Heart size={12} className="fill-coral" />
                         <span>{totalHearts}</span>
                       </span>
-                    </button>
+                    </div>
                   );
                 })}
               </div>
@@ -1146,88 +1815,15 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
             transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
             className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4"
           >
-            <PlayerCard
-              pl={pl}
-              onRemove={removeById}
-              heartsMap={heartsMap}
-              onToggleHeart={toggleQuickHeart}
-            />
-            {pl.track && (
-              <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 rounded-2xl bg-plum/60 p-3.5 ring-1 ring-white/10">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[11px] text-lilac/55">Выбранный трек</p>
-                    <p className="truncate text-sm font-medium text-lilac">{pl.track.title}</p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled={npBusy}
-                      onClick={() => toggleNowPlaying(pl.track!.id)}
-                      className={`flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition active:scale-95 ${
-                        isTrackNowPlaying
-                          ? 'bg-coral text-ink shadow-sm'
-                          : 'bg-ink/70 text-coral ring-1 ring-coral/40 hover:ring-coral'
-                      }`}
-                    >
-                      <Headphones size={14} />
-                      <span>{isTrackNowPlaying ? 'Играет у меня ✓' : 'Сейчас играет у меня'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openSodPicker(pl.track!.id, pl.track!.title)}
-                      className={`flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition active:scale-95 ${
-                        songOfDay?.trackId === pl.track.id
-                          ? 'bg-gold text-ink'
-                          : 'bg-ink/70 text-gold ring-1 ring-gold/40 hover:ring-gold'
-                      }`}
-                    >
-                      <Sparkles size={14} />
-                      <span>{songOfDay?.trackId === pl.track.id ? 'Песня дня ✓' : 'Песней дня'}</span>
-                    </button>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2.5">
-                  <div className="flex items-center gap-1">
-                    {[1, 2, 3, 4, 5].map((n) => {
-                      const active = (myActiveRating?.hearts || 0) >= n;
-                      return (
-                        <button
-                          key={n}
-                          type="button"
-                          onClick={() => rateTrack(pl.track!.id, { hearts: n })}
-                          className="p-0.5 transition active:scale-125"
-                        >
-                          <Heart size={18} className={active ? 'fill-coral text-coral' : 'text-lilac/35'} />
-                        </button>
-                      );
-                    })}
-                    {partnerActiveRating && (
-                      <span className="ml-2 rounded-full bg-ink/70 px-2.5 py-0.5 text-[11px] text-coral">
-                        ♥ {partnerActiveRating.hearts}/5 {partnerActiveRating.tag || ''}
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap gap-1">
-                    {SONG_TAGS.map((tg) => (
-                      <button
-                        key={tg}
-                        type="button"
-                        onClick={() => rateTrack(pl.track!.id, { tag: tg })}
-                        className={`rounded-full px-2.5 py-1 text-[11px] transition ${
-                          myActiveRating?.tag === tg
-                            ? 'bg-coral font-semibold text-ink'
-                            : 'bg-ink/55 text-lilac/75 ring-1 ring-white/10'
-                        }`}
-                      >
-                        {tg}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            )}
+            {/* Общий список треков из PlayerCard без дублирующего верхнего плеера */}
+            <div className="min-w-0 [&>div>div:first-child]:hidden">
+              <PlayerCard
+                pl={pl}
+                onRemove={removeById}
+                heartsMap={heartsMap}
+                onToggleHeart={toggleQuickHeart}
+              />
+            </div>
             {playlistsBlock}
           </motion.div>
         ) : (
@@ -1237,11 +1833,8 @@ export function MusicTab({ me, pl, songs, reloadSongs }: {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -10 }}
             transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-            className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5"
+            className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4"
           >
-            <div className="min-w-0 [&>div>div:last-child]:hidden">
-              <PlayerCard pl={pl} onRemove={removeById} />
-            </div>
             {playlistsBlock}
           </motion.div>
         )}

@@ -1,15 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   BatteryCharging,
   Camera,
   Check,
+  ChevronDown,
+  ChevronUp,
+  CornerUpLeft,
+  Heart,
   Mic,
   Pencil,
   Play,
-  Radio,
   RefreshCw,
+  Send,
   Sparkles,
   Square,
+  Timer,
   Trash2,
   Upload,
   Video,
@@ -49,6 +55,7 @@ type MaskId =
   | 'butterfly';
 
 type VibeGroup = 'all' | 'love' | 'cozy' | 'mood' | 'together';
+type FeedFilter = 'all' | 'loved' | 'partner';
 
 type FaceGeometry = {
   leftEye: { x: number; y: number };
@@ -211,6 +218,18 @@ function agoLabel(iso?: string) {
   const hrs = Math.floor(mins / 60);
   if (hrs < 24) return `${hrs} ч назад`;
   return new Date(iso).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
+}
+
+function batteryGradient(pct: number) {
+  if (pct <= 20) return 'from-rose-500 to-coral';
+  if (pct <= 55) return 'from-coral to-gold';
+  return 'from-gold via-emerald-400 to-teal-300';
+}
+
+function parseMoodReply(body: string): { quote?: string; text: string } {
+  const match = body.match(/^↩ «([^»]+)»\n([\s\S]*)$/);
+  if (!match) return { text: body };
+  return { quote: match[1], text: match[2] };
 }
 
 let landmarkerPromise: Promise<any> | null = null;
@@ -785,6 +804,21 @@ async function renderSourceToWebpBlob(
 
 export function MoodTab({ me }: { me: string }) {
   const [, bumpUrls] = useState(0);
+  const rm = useReducedMotion();
+
+  const [toast, setToast] = useState('');
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showToast = (msg: string) => {
+    setToast(msg);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(''), 3200);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+    };
+  }, []);
 
   const [moods, reload] = useLive<Mood[]>('moods', async () => {
     const { data } = await sb.from('moods').select('*').order('created_at', { ascending: false }).limit(100);
@@ -824,13 +858,11 @@ export function MoodTab({ me }: { me: string }) {
     ].filter((p): p is string => Boolean(p));
 
     if (!paths.length) return;
-    // Уже подписали ровно эти файлы этой версии: повторно не надо (иначе новая ссылка = новая загрузка файла)
     const key = paths.join('|') + '@' + vibeVer;
     if (signedKeyRef.current === key) return;
     signedKeyRef.current = key;
     let alive = true;
     (async () => {
-      // файлы вайба перезаписываются по одному пути, поэтому ссылки подписываем заново на каждую версию
       paths.forEach((p) => urlCache.delete(p));
       await resolveUrls(paths, vibeVer).catch(() => {});
       if (alive) bumpUrls((n) => n + 1);
@@ -853,6 +885,7 @@ export function MoodTab({ me }: { me: string }) {
   const [batteryDraft, setBatteryDraft] = useState(myVibe.battery);
   const [vibeUploading, setVibeUploading] = useState(false);
   const [vibeGroup, setVibeGroup] = useState<VibeGroup>('all');
+  const [showAllModes, setShowAllModes] = useState(false);
   const [previewData, setPreviewData] = useState<{
     url: string;
     kind: 'image' | 'video';
@@ -863,9 +896,30 @@ export function MoodTab({ me }: { me: string }) {
   const [editingCaption, setEditingCaption] = useState(false);
   const [inlineCaptionDraft, setInlineCaptionDraft] = useState(myVibe.caption || '');
 
+  // Тёплый импульс партнёру
+  const [pulseCooldown, setPulseCooldown] = useState(false);
+  const [pulseBurst, setPulseBurst] = useState(0);
+
+  const sendWarmPulse = () => {
+    if (pulseCooldown) return;
+    try {
+      navigator.vibrate?.([25, 45, 35]);
+    } catch {}
+    setPulseCooldown(true);
+    setPulseBurst((n) => n + 1);
+    notifyPartner(me, '💓 <b>Тебе прилетел тёплый импульс!</b> Подумал(а) о тебе прямо сейчас ✨');
+    showToast('Импульс нежности отправлен партнёру 💓');
+    setTimeout(() => setPulseCooldown(false), 6000);
+  };
+
   // Камера: режим фото или видео-кружок
   const [camOpen, setCamOpen] = useState(false);
   const [camMode, setCamMode] = useState<'photo' | 'circle'>('photo');
+  const [timerSec, setTimerSec] = useState<0 | 3>(0);
+  const [countdown, setCountdown] = useState<number | null>(null);
+  const [shutterFlash, setShutterFlash] = useState(false);
+  const countdownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
   const [circleRecording, setCircleRecording] = useState(false);
   const [circleElapsed, setCircleElapsed] = useState(0);
   const circleRecRef = useRef<Awaited<ReturnType<typeof startCircleRecorder>> | null>(null);
@@ -905,7 +959,16 @@ export function MoodTab({ me }: { me: string }) {
     }
   }, [myVibe.caption, editingCaption]);
 
+  const clearCountdown = () => {
+    if (countdownTimerRef.current) {
+      clearInterval(countdownTimerRef.current);
+      countdownTimerRef.current = null;
+    }
+    setCountdown(null);
+  };
+
   const stopCamera = () => {
+    clearCountdown();
     circleRecRef.current?.cancel();
     circleRecRef.current = null;
     setCircleRecording(false);
@@ -1062,11 +1125,17 @@ export function MoodTab({ me }: { me: string }) {
       await reloadCfg();
       roomSocket.broadcastSync('settings');
       if (notify) {
+        try {
+          navigator.vibrate?.(14);
+        } catch {}
         notifyPartner(
           me,
           `📡 <b>Вайб-чек обновился</b>\nСтатус: <b>${esc(nextMode)}</b> · 🔋 ${nextBattery}%`
         );
+        showToast('Статус обновлён ✨');
       }
+    } else {
+      showToast('Не сохранилось: ' + error.message);
     }
   };
 
@@ -1076,7 +1145,7 @@ export function MoodTab({ me }: { me: string }) {
       const safeUid = (me || 'user').replace(/[^a-zA-Z0-9_-]/g, '_');
       const path = await uploadMedia(`vibe/${safeUid}.webp`, blob, 'image/webp');
       if (myVibe.videoPath) await removeMedia([myVibe.videoPath]);
-      if (myVibe.photoPath && myVibe.photoPath !== path) void removeMedia([myVibe.photoPath]); // старая копия из Supabase
+      if (myVibe.photoPath && myVibe.photoPath !== path) void removeMedia([myVibe.photoPath]);
       urlCache.delete(path);
       const cleanCap = photoCaptionDraft.trim();
       await saveVibe({
@@ -1091,9 +1160,10 @@ export function MoodTab({ me }: { me: string }) {
           ? `📸 <b>Прилетело новое живое фото</b> в вайб-чеке:\n«${esc(cleanCap)}»`
           : '📸 <b>Прилетело новое живое фото</b> в вайб-чеке!'
       );
+      showToast('Живое фото отправлено 📸');
       setCamOpen(false);
     } catch (err: any) {
-      alert('Не удалось отправить фото: ' + (err?.message || 'ошибка'));
+      showToast('Не удалось отправить фото: ' + (err?.message || 'ошибка'));
     }
     setVibeUploading(false);
   };
@@ -1119,9 +1189,10 @@ export function MoodTab({ me }: { me: string }) {
           ? `🎥 <b>Прилетел видео-кружочек</b> в вайб-чеке (${rec.duration} сек):\n«${esc(cleanCap)}»`
           : `🎥 <b>Прилетел видео-кружочек</b> в вайб-чеке (${rec.duration} сек)!`
       );
+      showToast('Кружочек отправлен 🎥');
       setCamOpen(false);
     } catch (err: any) {
-      alert('Не удалось отправить кружочек: ' + (err?.message || 'ошибка'));
+      showToast('Не удалось отправить кружочек: ' + (err?.message || 'ошибка'));
     }
     setVibeUploading(false);
   };
@@ -1156,7 +1227,7 @@ export function MoodTab({ me }: { me: string }) {
       circleRecRef.current = ctrl;
       setCircleRecording(true);
     } catch (err: any) {
-      alert(err?.message || 'Не удалось начать запись кружочка');
+      showToast(err?.message || 'Не удалось начать запись кружочка');
     }
   };
 
@@ -1173,8 +1244,9 @@ export function MoodTab({ me }: { me: string }) {
         battery: batteryDraft,
       });
       notifyPartner(me, `🎙️ <b>Новое голосовое в вайб-чеке</b> (${rec.duration} сек)`);
+      showToast('Голосовое отправлено 🎙️');
     } catch (err: any) {
-      alert('Не удалось отправить голосовое: ' + (err?.message || 'ошибка'));
+      showToast('Не удалось отправить голосовое: ' + (err?.message || 'ошибка'));
     }
     setVibeUploading(false);
   };
@@ -1206,7 +1278,7 @@ export function MoodTab({ me }: { me: string }) {
       voiceRecRef.current = ctrl;
       setVoiceRecording(true);
     } catch (err: any) {
-      alert(err?.message || 'Не удалось получить доступ к микрофону');
+      showToast(err?.message || 'Не удалось получить доступ к микрофону');
     }
   };
 
@@ -1216,6 +1288,7 @@ export function MoodTab({ me }: { me: string }) {
     try {
       await removeMedia([myVibe.voicePath]);
       await saveVibe({ voicePath: undefined, voiceDur: undefined });
+      showToast('Голосовое убрано');
     } finally {
       setVibeUploading(false);
     }
@@ -1224,6 +1297,12 @@ export function MoodTab({ me }: { me: string }) {
   const captureFromCamera = async () => {
     const vid = videoRef.current;
     if (!vid || !vid.videoWidth || !vid.videoHeight || vibeUploading) return;
+    setShutterFlash(true);
+    setTimeout(() => setShutterFlash(false), 180);
+    try {
+      navigator.vibrate?.(20);
+    } catch {}
+
     const scaleRatio = 640 / 320;
     const scaledFace = latestFaceRef.current
       ? {
@@ -1269,6 +1348,35 @@ export function MoodTab({ me }: { me: string }) {
     await uploadVibeBlob(blob);
   };
 
+  const triggerCameraAction = () => {
+    if (vibeUploading) return;
+    if (countdown !== null) {
+      clearCountdown();
+      return;
+    }
+    if (circleRecording) {
+      void toggleCircleRecord();
+      return;
+    }
+    if (timerSec === 0) {
+      if (camMode === 'photo') void captureFromCamera();
+      else void toggleCircleRecord();
+      return;
+    }
+    let left = timerSec;
+    setCountdown(left);
+    countdownTimerRef.current = setInterval(() => {
+      left -= 1;
+      if (left <= 0) {
+        clearCountdown();
+        if (camMode === 'photo') void captureFromCamera();
+        else void toggleCircleRecord();
+      } else {
+        setCountdown(left);
+      }
+    }, 1000);
+  };
+
   const onFallbackFilePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -1301,6 +1409,7 @@ export function MoodTab({ me }: { me: string }) {
     await saveVibe({ photoPath: undefined, videoPath: undefined, caption: undefined });
     setEditingCaption(false);
     setVibeUploading(false);
+    showToast('Медиа из статуса убрано');
   };
 
   const saveInlineCaption = async () => {
@@ -1310,13 +1419,21 @@ export function MoodTab({ me }: { me: string }) {
     await saveVibe({ caption: clean || undefined });
     if (clean) {
       notifyPartner(me, `✍️ <b>Подпись в вайб-чеке:</b>\n«${esc(clean)}»`);
+      showToast('Подпись обновлена ✍️');
     }
   };
 
+  // Поток настроений
   const [emoji, setEmoji] = useState('🥰');
   const [body, setBody] = useState('');
+  const [replyQuote, setReplyQuote] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [lovedIds, setLovedIds] = useState<string[]>([]);
+  const [feedFilter, setFeedFilter] = useState<FeedFilter>('all');
+  const [confirmDelMoodId, setConfirmDelMoodId] = useState<string | null>(null);
+  const [burstMoodId, setBurstMoodId] = useState<string | null>(null);
+  const lastTapRef = useRef<{ id: string; at: number } | null>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     try {
@@ -1325,14 +1442,47 @@ export function MoodTab({ me }: { me: string }) {
     } catch {}
   }, []);
 
-  const toggleLove = (id: string) => {
+  const setLovedPersisted = (updater: (prev: string[]) => string[]) => {
     setLovedIds((prev) => {
-      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
+      const next = updater(prev);
       try {
         localStorage.setItem('mood-loved', JSON.stringify(next));
       } catch {}
       return next;
     });
+  };
+
+  const toggleLove = (id: string, forceLove = false) => {
+    try {
+      navigator.vibrate?.(15);
+    } catch {}
+    setLovedPersisted((prev) => {
+      const exists = prev.includes(id);
+      if (forceLove) return exists ? prev : [...prev, id];
+      return exists ? prev.filter((x) => x !== id) : [...prev, id];
+    });
+    if (forceLove || !lovedIds.includes(id)) {
+      setBurstMoodId(id);
+      setTimeout(() => setBurstMoodId((cur) => (cur === id ? null : cur)), 650);
+    }
+  };
+
+  const handleBubbleTap = (id: string) => {
+    const now = Date.now();
+    if (lastTapRef.current && lastTapRef.current.id === id && now - lastTapRef.current.at < 320) {
+      lastTapRef.current = null;
+      toggleLove(id, true);
+    } else {
+      lastTapRef.current = { id, at: now };
+    }
+  };
+
+  const startReplyTo = (m: Mood) => {
+    const parsed = parseMoodReply(m.body);
+    const snippet = parsed.text.replace(/\s+/g, ' ').trim().slice(0, 64);
+    setReplyQuote(snippet);
+    composerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setTimeout(() => composerRef.current?.focus(), 120);
   };
 
   const applyTag = (tag: string) => {
@@ -1348,31 +1498,35 @@ export function MoodTab({ me }: { me: string }) {
     const txt = body.trim();
     if (!txt || sending) return;
     setSending(true);
-    const { error } = await sb.from('moods').insert({ emoji, body: txt });
+    const finalBody = replyQuote ? `↩ «${replyQuote}»\n${txt}` : txt;
+    const { error } = await sb.from('moods').insert({ emoji, body: finalBody });
     setSending(false);
     if (error) {
-      alert('Не отправилось: ' + error.message);
+      showToast('Не отправилось: ' + error.message);
       return;
     }
+    try {
+      navigator.vibrate?.(18);
+    } catch {}
     setBody('');
+    setReplyQuote(null);
     await reload();
     roomSocket.broadcastSync('moods');
     notifyPartner(me, `${emoji || '💭'} <b>Новое настроение:</b>\n${esc(txt)}`);
+    showToast('Отправлено в поток чувств ✨');
   };
 
   const removeMood = async (id: string) => {
-    if (!confirm('Удалить эту запись?')) return;
     const { error } = await sb.from('moods').delete().eq('id', id);
+    setConfirmDelMoodId(null);
     if (error) {
-      alert('Не удалилось: ' + error.message);
+      showToast('Не удалилось: ' + error.message);
       return;
     }
     await reload();
     roomSocket.broadcastSync('moods');
+    showToast('Запись удалена');
   };
-
-  const latestMine = moods.find((m) => m.author === me);
-  const latestPartner = moods.find((m) => m.author !== me);
 
   const partnerPhotoUrl = partnerVibe?.photoPath ? urlCache.get(partnerVibe.photoPath) : undefined;
   const partnerVideoUrl = partnerVibe?.videoPath ? urlCache.get(partnerVibe.videoPath) : undefined;
@@ -1383,13 +1537,25 @@ export function MoodTab({ me }: { me: string }) {
   const myVoiceUrl = myVibe.voicePath ? urlCache.get(myVibe.voicePath) : undefined;
   const hasMyVisual = Boolean(myVideoUrl || myPhotoUrl);
 
-  const visibleModes = useMemo(
-    () => (vibeGroup === 'all' ? VIBE_ITEMS : VIBE_ITEMS.filter((item) => item.group === vibeGroup)),
-    [vibeGroup]
-  );
+  const visibleModes = useMemo(() => {
+    const list = vibeGroup === 'all' ? VIBE_ITEMS : VIBE_ITEMS.filter((item) => item.group === vibeGroup);
+    if (vibeGroup !== 'all' || showAllModes) return list;
+    const base = list.slice(0, 8);
+    if (!base.some((x) => x.label === myVibe.mode)) {
+      const current = list.find((x) => x.label === myVibe.mode);
+      if (current) return [current, ...base.slice(0, 7)];
+    }
+    return base;
+  }, [vibeGroup, showAllModes, myVibe.mode]);
+
+  const filteredMoods = useMemo(() => {
+    if (feedFilter === 'loved') return moods.filter((m) => lovedIds.includes(m.id));
+    if (feedFilter === 'partner') return moods.filter((m) => m.author !== me);
+    return moods;
+  }, [moods, feedFilter, lovedIds, me]);
 
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <input
         ref={fallbackFileRef}
         type="file"
@@ -1398,26 +1564,100 @@ export function MoodTab({ me }: { me: string }) {
         className="hidden"
       />
 
-      {/* Realtime вайб-чек вечера */}
-      <section className={card + ' grid gap-3.5 ring-1 ring-coral/30'}>
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="relative flex h-2.5 w-2.5">
+      {/* Плавающий тост-уведомление */}
+      <AnimatePresence>
+        {toast && (
+          <motion.div
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            className="pointer-events-none fixed inset-x-4 top-[max(1rem,env(safe-area-inset-top))] z-[80] mx-auto max-w-sm rounded-2xl bg-plum px-4 py-2.5 text-center text-xs font-medium text-gold shadow-xl ring-1 ring-gold/30"
+          >
+            {toast}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* ───── Realtime вайб-чек вечера ───── */}
+      <section
+        className="relative grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3.5 overflow-hidden rounded-[2rem] p-4 shadow-xl shadow-black/35 ring-1 ring-coral/35 sm:p-5"
+        style={{
+          background:
+            'radial-gradient(125% 110% at 12% 0%, rgba(124, 48, 114, 0.42) 0%, rgba(28, 17, 42, 0.96) 58%, #130B1E 100%)',
+        }}
+      >
+        {/* Всплеск сердечек при отправке тёплого импульса */}
+        <AnimatePresence>
+          {pulseBurst > 0 && !rm && (
+            <motion.div
+              key={pulseBurst}
+              aria-hidden
+              initial={{ opacity: 1 }}
+              animate={{ opacity: 0 }}
+              transition={{ duration: 1.4 }}
+              className="pointer-events-none absolute inset-0 z-30 overflow-hidden"
+            >
+              {[
+                { x: '18%', delay: 0, size: 18 },
+                { x: '42%', delay: 0.12, size: 22 },
+                { x: '68%', delay: 0.06, size: 17 },
+                { x: '84%', delay: 0.18, size: 20 },
+              ].map((h, i) => (
+                <motion.span
+                  key={i}
+                  initial={{ y: 90, opacity: 0, scale: 0.6 }}
+                  animate={{ y: -30, opacity: [0, 1, 0], scale: [0.7, 1.2, 0.9] }}
+                  transition={{ duration: 1.2, delay: h.delay, ease: 'easeOut' }}
+                  style={{ left: h.x, fontSize: h.size }}
+                  className="absolute bottom-6"
+                >
+                  💗
+                </motion.span>
+              ))}
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Шапка вайб-чека + кнопка «Импульс ♥» */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="relative flex h-2.5 w-2.5 shrink-0">
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
               <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-400" />
             </span>
-            <h2 className="font-hand text-3xl text-gold">Вайб-чек в реальном времени</h2>
+            <h2 className="truncate font-hand text-3xl leading-none text-gold">Вайб-чек сейчас</h2>
           </div>
-          <Radio size={16} className="text-emerald-400" />
+
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.93 }}
+            disabled={pulseCooldown}
+            onClick={sendWarmPulse}
+            className={`flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-semibold outline-none transition ${
+              pulseCooldown
+                ? 'bg-white/10 text-lilac/55'
+                : 'bg-gradient-to-r from-coral to-[#FF8EA8] text-ink shadow-md shadow-coral/25'
+            }`}
+          >
+            <Heart size={12} className={pulseCooldown ? '' : 'fill-ink'} />
+            <span>{pulseCooldown ? 'Отправлено ✓' : 'Импульс ♥'}</span>
+          </motion.button>
         </div>
 
+        {/* Две карточки: Партнёр и Я */}
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           {/* Карточка партнёра */}
-          <div className="flex flex-col justify-between gap-2.5 overflow-hidden rounded-2xl bg-ink/60 p-3.5 ring-1 ring-coral/30">
+          <div className="flex flex-col justify-between gap-2.5 overflow-hidden rounded-2xl bg-black/35 p-3.5 ring-1 ring-coral/35 backdrop-blur-xs">
             <div className="flex items-center justify-between gap-2 text-[11px] text-lilac/60">
-              <span className="font-semibold text-coral">Партнёр ♥</span>
-              <span className="truncate">{partnerVibe?.updatedAt ? agoLabel(partnerVibe.updatedAt) : 'ещё не отметил'}</span>
+              <span className="flex items-center gap-1.5 font-semibold text-coral">
+                <span className="h-1.5 w-1.5 rounded-full bg-coral" />
+                <span>Партнёр ♥</span>
+              </span>
+              <span className="truncate">
+                {partnerVibe?.updatedAt ? agoLabel(partnerVibe.updatedAt) : 'ещё не отметил'}
+              </span>
             </div>
+
             {partnerVibe ? (
               <>
                 <div className="flex items-center gap-3">
@@ -1431,20 +1671,22 @@ export function MoodTab({ me }: { me: string }) {
                           who: 'Партнёр ♥',
                         })
                       }
-                      className="relative h-20 w-20 shrink-0 cursor-zoom-in overflow-hidden rounded-full ring-2 ring-coral/60 shadow-md"
+                      className="relative h-20 w-20 shrink-0 cursor-zoom-in rounded-full bg-gradient-to-tr from-coral via-gold to-[#C792EA] p-[2px] shadow-md"
                     >
-                      <video
-                        src={`${partnerVideoUrl}#t=0.1`}
-                        preload="metadata"
-                        muted
-                        playsInline
-                        className="h-full w-full object-cover"
-                      />
-                      <span className="pointer-events-none absolute inset-0 grid place-items-center bg-black/20">
-                        <span className="grid h-7 w-7 place-items-center rounded-full bg-black/60 text-white ring-1 ring-white/25">
-                          <Play size={13} className="ml-0.5 fill-white" />
+                      <div className="relative h-full w-full overflow-hidden rounded-full bg-ink">
+                        <video
+                          src={`${partnerVideoUrl}#t=0.1`}
+                          preload="metadata"
+                          muted
+                          playsInline
+                          className="h-full w-full object-cover"
+                        />
+                        <span className="pointer-events-none absolute inset-0 grid place-items-center bg-black/20">
+                          <span className="grid h-7 w-7 place-items-center rounded-full bg-black/65 text-white ring-1 ring-white/25">
+                            <Play size={13} className="ml-0.5 fill-white" />
+                          </span>
                         </span>
-                      </span>
+                      </div>
                     </div>
                   ) : partnerPhotoUrl ? (
                     <div
@@ -1456,7 +1698,7 @@ export function MoodTab({ me }: { me: string }) {
                           who: 'Партнёр ♥',
                         })
                       }
-                      className="relative h-20 w-20 shrink-0 cursor-zoom-in overflow-hidden rounded-2xl ring-1 ring-coral/40"
+                      className="relative h-20 w-20 shrink-0 cursor-zoom-in overflow-hidden rounded-2xl ring-1 ring-coral/45 shadow-md"
                     >
                       <img
                         src={partnerPhotoUrl}
@@ -1464,7 +1706,7 @@ export function MoodTab({ me }: { me: string }) {
                         className="h-full w-full object-cover"
                       />
                       {partnerVibe.caption && (
-                        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/65 to-transparent px-1.5 pb-1 pt-2.5 text-center text-[10px] font-medium leading-tight text-white line-clamp-2">
+                        <div className="absolute inset-x-0 bottom-0 line-clamp-2 bg-gradient-to-t from-black/90 via-black/65 to-transparent px-1.5 pb-1 pt-2.5 text-center text-[10px] font-medium leading-tight text-white">
                           {partnerVibe.caption}
                         </div>
                       )}
@@ -1472,22 +1714,22 @@ export function MoodTab({ me }: { me: string }) {
                   ) : null}
 
                   <div className="grid min-w-0 flex-1 gap-2">
-                    <p className="line-clamp-2 text-sm font-semibold leading-snug text-lilac">
+                    <p className="line-clamp-2 text-sm font-bold leading-snug text-lilac">
                       {partnerVibe.mode}
                     </p>
                     {partnerVibe.caption && (
-                      <p className="truncate text-xs text-lilac/75">
-                        «{partnerVibe.caption}»
-                      </p>
+                      <p className="truncate text-xs text-lilac/75">«{partnerVibe.caption}»</p>
                     )}
                     <div className="flex min-w-0 items-center gap-2">
                       <div className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-white/10">
                         <div
-                          className="h-full rounded-full bg-gradient-to-r from-coral to-gold transition-all"
+                          className={`h-full rounded-full bg-gradient-to-r ${batteryGradient(
+                            partnerVibe.battery
+                          )} transition-all duration-300`}
                           style={{ width: `${partnerVibe.battery}%` }}
                         />
                       </div>
-                      <span className="w-8 shrink-0 text-right text-xs font-semibold tabular-nums text-gold">
+                      <span className="w-8 shrink-0 text-right text-xs font-bold tabular-nums text-gold">
                         {partnerVibe.battery}%
                       </span>
                     </div>
@@ -1504,7 +1746,7 @@ export function MoodTab({ me }: { me: string }) {
           </div>
 
           {/* Моя карточка */}
-          <div className="flex flex-col justify-between gap-2.5 overflow-hidden rounded-2xl bg-ink/60 p-3.5 ring-1 ring-white/10">
+          <div className="flex flex-col justify-between gap-2.5 overflow-hidden rounded-2xl bg-black/35 p-3.5 ring-1 ring-white/12 backdrop-blur-xs">
             <div className="flex items-center justify-between gap-2 text-[11px] text-lilac/60">
               <span className="shrink-0 font-semibold text-lilac">Твой вайб</span>
               <div className="flex min-w-0 items-center gap-1.5">
@@ -1513,7 +1755,7 @@ export function MoodTab({ me }: { me: string }) {
                   disabled={vibeUploading}
                   onClick={toggleVibeVoice}
                   title="Записать голосовое до 12 сек"
-                  className={`flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ring-1 transition disabled:opacity-45 ${
+                  className={`flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ring-1 outline-none transition disabled:opacity-45 ${
                     voiceRecording
                       ? 'animate-pulse bg-red-500 text-white ring-red-400'
                       : 'bg-gold/15 text-gold ring-gold/40 hover:bg-gold/25'
@@ -1527,7 +1769,7 @@ export function MoodTab({ me }: { me: string }) {
                   type="button"
                   disabled={vibeUploading}
                   onClick={() => setCamOpen((o) => !o)}
-                  className="flex shrink-0 items-center gap-1 rounded-full bg-coral/20 px-2.5 py-0.5 text-[11px] font-semibold text-coral ring-1 ring-coral/40 transition hover:bg-coral/30 disabled:opacity-45"
+                  className="flex shrink-0 items-center gap-1 rounded-full bg-coral/20 px-2.5 py-0.5 text-[11px] font-semibold text-coral ring-1 ring-coral/40 outline-none transition hover:bg-coral/30 disabled:opacity-45"
                 >
                   <Camera size={12} />
                   <span>{camOpen ? 'Закрыть' : hasMyVisual ? 'Переснять' : 'Камера'}</span>
@@ -1538,92 +1780,93 @@ export function MoodTab({ me }: { me: string }) {
             <div className="flex items-center gap-3">
               {hasMyVisual && (
                 <div
-                  className={`relative h-20 w-20 shrink-0 overflow-hidden ${
-                    myVideoUrl ? 'rounded-full ring-2 ring-gold/60' : 'rounded-2xl ring-1 ring-white/20'
+                  className={`relative h-20 w-20 shrink-0 ${
+                    myVideoUrl
+                      ? 'rounded-full bg-gradient-to-tr from-gold via-coral to-[#C792EA] p-[2px]'
+                      : 'overflow-hidden rounded-2xl ring-1 ring-white/20'
                   }`}
                 >
-                  {myVideoUrl ? (
-                    <video
-                      src={`${myVideoUrl}#t=0.1`}
-                      preload="metadata"
-                      muted
-                      playsInline
-                      onClick={() =>
-                        setPreviewData({
-                          url: myVideoUrl,
-                          kind: 'video',
-                          caption: myVibe.caption,
-                          who: 'Твой кружочек',
-                        })
-                      }
-                      className="h-full w-full cursor-zoom-in object-cover"
-                    />
-                  ) : (
-                    <img
-                      src={myPhotoUrl}
-                      alt="Твоё живое фото"
-                      onClick={() =>
-                        setPreviewData({
-                          url: myPhotoUrl!,
-                          kind: 'image',
-                          caption: myVibe.caption,
-                          who: 'Твой снимок',
-                        })
-                      }
-                      className="h-full w-full cursor-zoom-in object-cover"
-                    />
-                  )}
+                  <div className={`relative h-full w-full overflow-hidden ${myVideoUrl ? 'rounded-full bg-ink' : ''}`}>
+                    {myVideoUrl ? (
+                      <video
+                        src={`${myVideoUrl}#t=0.1`}
+                        preload="metadata"
+                        muted
+                        playsInline
+                        onClick={() =>
+                          setPreviewData({
+                            url: myVideoUrl,
+                            kind: 'video',
+                            caption: myVibe.caption,
+                            who: 'Твой кружочек',
+                          })
+                        }
+                        className="h-full w-full cursor-zoom-in object-cover"
+                      />
+                    ) : (
+                      <img
+                        src={myPhotoUrl}
+                        alt="Твоё живое фото"
+                        onClick={() =>
+                          setPreviewData({
+                            url: myPhotoUrl!,
+                            kind: 'image',
+                            caption: myVibe.caption,
+                            who: 'Твой снимок',
+                          })
+                        }
+                        className="h-full w-full cursor-zoom-in object-cover"
+                      />
+                    )}
 
-                  {myVideoUrl && (
-                    <span className="pointer-events-none absolute inset-0 grid place-items-center bg-black/20">
-                      <span className="grid h-7 w-7 place-items-center rounded-full bg-black/60 text-white ring-1 ring-white/25">
-                        <Play size={13} className="ml-0.5 fill-white" />
+                    {myVideoUrl && (
+                      <span className="pointer-events-none absolute inset-0 grid place-items-center bg-black/20">
+                        <span className="grid h-7 w-7 place-items-center rounded-full bg-black/60 text-white ring-1 ring-white/25">
+                          <Play size={13} className="ml-0.5 fill-white" />
+                        </span>
                       </span>
-                    </span>
-                  )}
+                    )}
 
-                  {/* Крестик внутри правого верхнего угла */}
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      removeLiveMedia();
-                    }}
-                    title="Убрать фото/кружок"
-                    className={`absolute z-10 grid h-5 w-5 place-items-center rounded-full bg-black/65 text-white/85 backdrop-blur-xs transition hover:bg-coral hover:text-ink ${
-                      myVideoUrl ? 'right-1.5 top-1.5' : 'right-1 top-1'
-                    }`}
-                  >
-                    <X size={11} />
-                  </button>
-
-                  {!myVideoUrl && (
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        setEditingCaption((v) => !v);
+                        removeLiveMedia();
                       }}
-                      title="Изменить подпись"
-                      className="absolute inset-x-0 bottom-0 z-10 flex items-center justify-center gap-1 bg-gradient-to-t from-black/90 via-black/65 to-transparent px-1.5 pb-1 pt-2.5 text-center text-[10px] font-medium leading-tight text-white/95 transition hover:text-gold"
+                      title="Убрать фото/кружок"
+                      className={`absolute z-10 grid h-5 w-5 place-items-center rounded-full bg-black/70 text-white/85 backdrop-blur-xs outline-none transition hover:bg-coral hover:text-ink ${
+                        myVideoUrl ? 'right-1.5 top-1.5' : 'right-1 top-1'
+                      }`}
                     >
-                      {myVibe.caption ? (
-                        <span className="line-clamp-2 break-words">{myVibe.caption}</span>
-                      ) : (
-                        <>
-                          <Pencil size={9} className="shrink-0 text-gold" />
-                          <span>подпись</span>
-                        </>
-                      )}
+                      <X size={11} />
                     </button>
-                  )}
+
+                    {!myVideoUrl && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setEditingCaption((v) => !v);
+                        }}
+                        title="Изменить подпись"
+                        className="absolute inset-x-0 bottom-0 z-10 flex items-center justify-center gap-1 bg-gradient-to-t from-black/90 via-black/65 to-transparent px-1.5 pb-1 pt-2.5 text-center text-[10px] font-medium leading-tight text-white/95 outline-none transition hover:text-gold"
+                      >
+                        {myVibe.caption ? (
+                          <span className="line-clamp-2 break-words">{myVibe.caption}</span>
+                        ) : (
+                          <>
+                            <Pencil size={9} className="shrink-0 text-gold" />
+                            <span>подпись</span>
+                          </>
+                        )}
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
 
               <div className="grid min-w-0 flex-1 gap-2">
-                <p className="line-clamp-2 text-sm font-semibold leading-snug text-gold">
-                  {myVibe.mode}
-                </p>
+                <p className="line-clamp-2 text-sm font-bold leading-snug text-gold">{myVibe.mode}</p>
 
                 {hasMyVisual && editingCaption && (
                   <div className="flex min-w-0 items-center gap-1.5">
@@ -1646,7 +1889,7 @@ export function MoodTab({ me }: { me: string }) {
                     <button
                       type="button"
                       onClick={saveInlineCaption}
-                      className="shrink-0 rounded-xl bg-coral p-1.5 text-ink"
+                      className="shrink-0 rounded-xl bg-coral p-1.5 text-ink outline-none"
                     >
                       <Check size={12} />
                     </button>
@@ -1657,7 +1900,7 @@ export function MoodTab({ me }: { me: string }) {
                   <button
                     type="button"
                     onClick={() => setEditingCaption(true)}
-                    className="flex min-w-0 items-center gap-1 text-left text-xs text-lilac/70 transition hover:text-lilac"
+                    className="flex min-w-0 items-center gap-1 text-left text-xs text-lilac/70 outline-none transition hover:text-lilac"
                   >
                     <Pencil size={10} className="shrink-0 text-gold" />
                     <span className="truncate">
@@ -1666,22 +1909,45 @@ export function MoodTab({ me }: { me: string }) {
                   </button>
                 )}
 
-                <div className="flex min-w-0 items-center gap-2">
-                  <BatteryCharging size={14} className="shrink-0 text-gold" />
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    step={5}
-                    value={batteryDraft}
-                    onChange={(e) => setBatteryDraft(+e.target.value)}
-                    onMouseUp={() => saveVibe({ battery: batteryDraft })}
-                    onTouchEnd={() => saveVibe({ battery: batteryDraft })}
-                    className="min-w-0 flex-1 cursor-pointer accent-[#FF7A93]"
-                  />
-                  <span className="w-8 shrink-0 text-right text-xs font-semibold tabular-nums text-lilac">
-                    {batteryDraft}%
-                  </span>
+                <div className="grid gap-1">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <BatteryCharging size={14} className="shrink-0 text-gold" />
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={5}
+                      value={batteryDraft}
+                      onChange={(e) => setBatteryDraft(+e.target.value)}
+                      onMouseUp={() => saveVibe({ battery: batteryDraft })}
+                      onTouchEnd={() => saveVibe({ battery: batteryDraft })}
+                      className="min-w-0 flex-1 cursor-pointer accent-[#FF7A93]"
+                    />
+                    <span className="w-8 shrink-0 text-right text-xs font-bold tabular-nums text-lilac">
+                      {batteryDraft}%
+                    </span>
+                  </div>
+
+                  {/* Быстрые уровни энергии */}
+                  <div className="flex items-center gap-1">
+                    {[20, 50, 80, 100].map((lvl) => (
+                      <button
+                        key={lvl}
+                        type="button"
+                        onClick={() => {
+                          setBatteryDraft(lvl);
+                          void saveVibe({ battery: lvl });
+                        }}
+                        className={`rounded-full px-2 py-0.2 text-[10px] tabular-nums outline-none transition ${
+                          batteryDraft === lvl
+                            ? 'bg-gold/25 font-bold text-gold ring-1 ring-gold/40'
+                            : 'bg-white/5 text-lilac/50 hover:text-lilac'
+                        }`}
+                      >
+                        {lvl}%
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
             </div>
@@ -1695,7 +1961,7 @@ export function MoodTab({ me }: { me: string }) {
                   type="button"
                   onClick={removeVibeVoice}
                   title="Удалить голосовое"
-                  className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-white/5 text-lilac/55 hover:text-coral"
+                  className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-white/5 text-lilac/55 outline-none hover:text-coral"
                 >
                   <X size={13} />
                 </button>
@@ -1705,184 +1971,228 @@ export function MoodTab({ me }: { me: string }) {
         </div>
 
         {/* Живая камера: режим фото или видео-кружочка */}
-        {camOpen && (
-          <div className="grid gap-3 rounded-2xl bg-ink/80 p-3.5 ring-1 ring-coral/40">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1 rounded-full bg-white/5 p-1 ring-1 ring-white/10">
-                <button
-                  type="button"
-                  disabled={circleRecording}
-                  onClick={() => setCamMode('photo')}
-                  className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold transition ${
-                    camMode === 'photo' ? 'bg-coral text-ink' : 'text-lilac/70 hover:text-lilac'
-                  }`}
-                >
-                  <Camera size={12} />
-                  <span>Фото</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={circleRecording}
-                  onClick={() => setCamMode('circle')}
-                  className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold transition ${
-                    camMode === 'circle' ? 'bg-gold text-ink' : 'text-lilac/70 hover:text-lilac'
-                  }`}
-                >
-                  <Video size={12} />
-                  <span>Кружок 8с</span>
-                </button>
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                {maskId !== 'none' && (
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                      faceTracked
-                        ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-400/30'
-                        : 'bg-white/5 text-lilac/55'
+        <AnimatePresence>
+          {camOpen && (
+            <motion.div
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.22 }}
+              className="grid gap-3 rounded-2xl bg-black/55 p-3.5 ring-1 ring-coral/45 backdrop-blur-sm"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1 rounded-full bg-white/5 p-1 ring-1 ring-white/10">
+                  <button
+                    type="button"
+                    disabled={circleRecording || countdown !== null}
+                    onClick={() => setCamMode('photo')}
+                    className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold outline-none transition ${
+                      camMode === 'photo' ? 'bg-coral text-ink' : 'text-lilac/70 hover:text-lilac'
                     }`}
                   >
-                    {faceTracked ? 'AR ✓' : 'Ищу…'}
-                  </span>
-                )}
-                <button
-                  type="button"
-                  disabled={circleRecording}
-                  onClick={() => setFacingMode((m) => (m === 'user' ? 'environment' : 'user'))}
-                  className="flex items-center gap-1 rounded-full bg-white/5 px-2.5 py-1 text-[11px] text-lilac/80 ring-1 ring-white/15 hover:text-lilac"
-                >
-                  <RefreshCw size={11} />
-                  <span>{facingMode === 'user' ? 'Фронт' : 'Тыл'}</span>
-                </button>
-                {camMode === 'photo' && (
+                    <Camera size={12} />
+                    <span>Фото</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={circleRecording || countdown !== null}
+                    onClick={() => setCamMode('circle')}
+                    className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold outline-none transition ${
+                      camMode === 'circle' ? 'bg-gold text-ink' : 'text-lilac/70 hover:text-lilac'
+                    }`}
+                  >
+                    <Video size={12} />
+                    <span>Кружок 8с</span>
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  {maskId !== 'none' && (
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                        faceTracked
+                          ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-400/30'
+                          : 'bg-white/5 text-lilac/55'
+                      }`}
+                    >
+                      {faceTracked ? 'AR ✓' : 'Ищу…'}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    disabled={circleRecording || countdown !== null}
+                    onClick={() => setTimerSec((t) => (t === 0 ? 3 : 0))}
+                    title="Автоспуск 3 секунды"
+                    className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] ring-1 outline-none transition ${
+                      timerSec === 3
+                        ? 'bg-gold/25 font-semibold text-gold ring-gold/50'
+                        : 'bg-white/5 text-lilac/80 ring-white/15 hover:text-lilac'
+                    }`}
+                  >
+                    <Timer size={11} />
+                    <span>{timerSec === 3 ? '3с' : 'Сразу'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={circleRecording || countdown !== null}
+                    onClick={() => setFacingMode((m) => (m === 'user' ? 'environment' : 'user'))}
+                    className="flex items-center gap-1 rounded-full bg-white/5 px-2.5 py-1 text-[11px] text-lilac/80 ring-1 ring-white/15 outline-none hover:text-lilac"
+                  >
+                    <RefreshCw size={11} />
+                    <span>{facingMode === 'user' ? 'Фронт' : 'Тыл'}</span>
+                  </button>
+                  {camMode === 'photo' && (
+                    <button
+                      type="button"
+                      onClick={() => fallbackFileRef.current?.click()}
+                      className="flex items-center gap-1 rounded-full bg-white/5 px-2.5 py-1 text-[11px] text-lilac/80 ring-1 ring-white/15 outline-none hover:text-lilac"
+                    >
+                      <Upload size={11} />
+                      <span>Файл</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {camError ? (
+                <div className="grid gap-2 rounded-2xl bg-plum/50 p-4 text-center text-xs text-lilac/75">
+                  <p>{camError}</p>
                   <button
                     type="button"
                     onClick={() => fallbackFileRef.current?.click()}
-                    className="flex items-center gap-1 rounded-full bg-white/5 px-2.5 py-1 text-[11px] text-lilac/80 ring-1 ring-white/15 hover:text-lilac"
+                    className="mx-auto rounded-full bg-coral px-3.5 py-1.5 font-semibold text-ink outline-none"
                   >
-                    <Upload size={11} />
-                    <span>Файл</span>
+                    Выбрать фото вручную
                   </button>
-                )}
-              </div>
-            </div>
-
-            {camError ? (
-              <div className="grid gap-2 rounded-2xl bg-plum/50 p-4 text-center text-xs text-lilac/75">
-                <p>{camError}</p>
-                <button
-                  type="button"
-                  onClick={() => fallbackFileRef.current?.click()}
-                  className="mx-auto rounded-full bg-coral px-3.5 py-1.5 font-semibold text-ink"
-                >
-                  Выбрать фото вручную
-                </button>
-              </div>
-            ) : (
-              <div
-                className={`relative mx-auto aspect-square w-full max-w-[270px] overflow-hidden bg-black transition-all ${
-                  camMode === 'circle'
-                    ? circleRecording
-                      ? 'rounded-full ring-4 ring-red-500/80 shadow-[0_0_30px_rgba(239,68,68,0.45)]'
-                      : 'rounded-full ring-2 ring-gold/60'
-                    : 'rounded-2xl ring-1 ring-white/15'
-                }`}
-              >
-                <video ref={videoRef} playsInline muted className="hidden" />
-                <canvas
-                  ref={liveCanvasRef}
-                  width={320}
-                  height={320}
-                  className="h-full w-full object-cover"
-                />
-                {circleRecording && (
-                  <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 rounded-full bg-black/70 px-3 py-1 text-xs font-bold tabular-nums text-red-400 backdrop-blur-sm">
-                    ● {formatSec(circleElapsed)} / 0:08
-                  </div>
-                )}
-                {photoCaptionDraft.trim() && camMode === 'photo' && (
-                  <div className="pointer-events-none absolute inset-x-3 bottom-3 rounded-2xl bg-black/65 px-3 py-1.5 text-center text-xs font-medium text-white backdrop-blur-sm ring-1 ring-white/15">
-                    {photoCaptionDraft.trim()}
-                  </div>
-                )}
-              </div>
-            )}
-
-            <input
-              value={photoCaptionDraft}
-              maxLength={60}
-              onChange={(e) => setPhotoCaptionDraft(e.target.value)}
-              placeholder="Подпись (например: сонный после пар)…"
-              className={inp + ' !py-2 text-xs'}
-            />
-
-            <div className="grid gap-1">
-              <span className="text-[10px] font-medium uppercase tracking-wider text-lilac/45">
-                Фильтры
-              </span>
-              <div className="flex flex-wrap gap-1.5">
-                {FILTERS.map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => setFilterId(f.id)}
-                    className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
-                      filterId === f.id
-                        ? 'bg-gold font-semibold text-ink'
-                        : 'bg-white/5 text-lilac/75 ring-1 ring-white/10 hover:text-lilac'
-                    }`}
-                  >
-                    {f.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="grid gap-1">
-              <span className="text-[10px] font-medium uppercase tracking-wider text-lilac/45">
-                AR-маски
-              </span>
-              <div className="flex flex-wrap gap-1.5">
-                {MASKS.map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => setMaskId(m.id)}
-                    className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
-                      maskId === m.id
-                        ? 'bg-coral font-semibold text-ink'
-                        : 'bg-white/5 text-lilac/75 ring-1 ring-white/10 hover:text-lilac'
-                    }`}
-                  >
-                    {m.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {!camError && (
-              camMode === 'photo' ? (
-                <button
-                  type="button"
-                  disabled={vibeUploading}
-                  onClick={captureFromCamera}
-                  className={btn + ' flex items-center justify-center gap-2 py-2 text-sm'}
-                >
-                  <Camera size={16} />
-                  <span>{vibeUploading ? 'Отправляю…' : 'Сфоткать и отправить'}</span>
-                </button>
+                </div>
               ) : (
-                <button
-                  type="button"
-                  disabled={vibeUploading}
-                  onClick={toggleCircleRecord}
-                  className={`flex items-center justify-center gap-2 rounded-full py-2.5 text-sm font-semibold transition active:scale-95 disabled:opacity-45 ${
-                    circleRecording
-                      ? 'bg-red-500 text-white shadow-lg shadow-red-500/30'
-                      : 'bg-gold text-ink shadow-md shadow-gold/20'
+                <div
+                  className={`relative mx-auto aspect-square w-full max-w-[260px] overflow-hidden bg-black transition-all ${
+                    camMode === 'circle'
+                      ? circleRecording
+                        ? 'rounded-full ring-4 ring-red-500/80 shadow-[0_0_30px_rgba(239,68,68,0.45)]'
+                        : 'rounded-full ring-2 ring-gold/60'
+                      : 'rounded-2xl ring-1 ring-white/15'
                   }`}
                 >
-                  {circleRecording ? (
+                  <video ref={videoRef} playsInline muted className="hidden" />
+                  <canvas
+                    ref={liveCanvasRef}
+                    width={320}
+                    height={320}
+                    className="h-full w-full object-cover"
+                  />
+
+                  {/* Вспышка затвора */}
+                  {shutterFlash && (
+                    <div className="pointer-events-none absolute inset-0 bg-white/85 transition-opacity" />
+                  )}
+
+                  {/* Обратный отсчёт таймера */}
+                  {countdown !== null && (
+                    <div className="pointer-events-none absolute inset-0 grid place-items-center bg-black/35 backdrop-blur-[1px]">
+                      <motion.span
+                        key={countdown}
+                        initial={{ scale: 0.6, opacity: 0 }}
+                        animate={{ scale: 1.15, opacity: 1 }}
+                        className="font-hand text-7xl font-bold text-gold drop-shadow-[0_4px_16px_rgba(0,0,0,0.85)]"
+                      >
+                        {countdown}
+                      </motion.span>
+                    </div>
+                  )}
+
+                  {circleRecording && (
+                    <div className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded-full bg-black/70 px-3 py-1 text-xs font-bold tabular-nums text-red-400 backdrop-blur-sm">
+                      ● {formatSec(circleElapsed)} / 0:08
+                    </div>
+                  )}
+                  {photoCaptionDraft.trim() && camMode === 'photo' && (
+                    <div className="pointer-events-none absolute inset-x-3 bottom-3 rounded-2xl bg-black/65 px-3 py-1.5 text-center text-xs font-medium text-white ring-1 ring-white/15 backdrop-blur-sm">
+                      {photoCaptionDraft.trim()}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <input
+                value={photoCaptionDraft}
+                maxLength={60}
+                onChange={(e) => setPhotoCaptionDraft(e.target.value)}
+                placeholder="Подпись (например: сонный после пар)…"
+                className={inp + ' !py-2 text-xs'}
+              />
+
+              <div className="grid gap-1">
+                <span className="text-[10px] font-medium uppercase tracking-wider text-lilac/45">
+                  Фильтры
+                </span>
+                <div className="flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                  {FILTERS.map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setFilterId(f.id)}
+                      className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-medium outline-none transition ${
+                        filterId === f.id
+                          ? 'bg-gold font-semibold text-ink'
+                          : 'bg-white/5 text-lilac/75 ring-1 ring-white/10 hover:text-lilac'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid gap-1">
+                <span className="text-[10px] font-medium uppercase tracking-wider text-lilac/45">
+                  AR-маски
+                </span>
+                <div className="flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                  {MASKS.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setMaskId(m.id)}
+                      className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-medium outline-none transition ${
+                        maskId === m.id
+                          ? 'bg-coral font-semibold text-ink'
+                          : 'bg-white/5 text-lilac/75 ring-1 ring-white/10 hover:text-lilac'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {!camError && (
+                <button
+                  type="button"
+                  disabled={vibeUploading}
+                  onClick={triggerCameraAction}
+                  className={`flex items-center justify-center gap-2 rounded-full py-2.5 text-sm font-semibold outline-none transition active:scale-95 disabled:opacity-45 ${
+                    countdown !== null
+                      ? 'bg-white/15 text-lilac ring-1 ring-white/25'
+                      : circleRecording
+                        ? 'bg-red-500 text-white shadow-lg shadow-red-500/30'
+                        : camMode === 'photo'
+                          ? 'bg-gradient-to-r from-coral to-[#FF8EA8] text-ink shadow-md shadow-coral/25'
+                          : 'bg-gold text-ink shadow-md shadow-gold/20'
+                  }`}
+                >
+                  {countdown !== null ? (
+                    <>
+                      <X size={15} />
+                      <span>Отменить таймер ({countdown}с)</span>
+                    </>
+                  ) : camMode === 'photo' ? (
+                    <>
+                      <Camera size={16} />
+                      <span>{vibeUploading ? 'Отправляю…' : 'Сфоткать и отправить'}</span>
+                    </>
+                  ) : circleRecording ? (
                     <>
                       <Square size={15} className="fill-white" />
                       <span>Остановить и отправить ({formatSec(circleElapsed)})</span>
@@ -1894,28 +2204,36 @@ export function MoodTab({ me }: { me: string }) {
                     </>
                   )}
                 </button>
-              )
-            )}
-          </div>
-        )}
+              )}
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Категории и варианты статусов вайб-чека */}
-        <div className="grid gap-2">
-          <div className="flex flex-wrap gap-1">
-            {VIBE_GROUPS.map((g) => (
-              <button
-                key={g.id}
-                type="button"
-                onClick={() => setVibeGroup(g.id)}
-                className={`rounded-full px-2.5 py-0.5 text-[11px] transition ${
-                  vibeGroup === g.id
-                    ? 'bg-white/15 font-semibold text-gold'
-                    : 'text-lilac/55 hover:text-lilac'
-                }`}
-              >
-                {g.label}
-              </button>
-            ))}
+        <div className="grid gap-2 border-t border-white/10 pt-3">
+          <div className="flex gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {VIBE_GROUPS.map((g) => {
+              const active = vibeGroup === g.id;
+              return (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => setVibeGroup(g.id)}
+                  className={`relative shrink-0 rounded-full px-2.5 py-1 text-[11px] outline-none transition ${
+                    active ? 'font-semibold text-ink' : 'text-lilac/65 hover:text-lilac'
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="vibeGroupPill"
+                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                      className="absolute inset-0 rounded-full bg-gold shadow-xs"
+                    />
+                  )}
+                  <span className="relative z-10">{g.label}</span>
+                </button>
+              );
+            })}
           </div>
 
           <div className="flex flex-wrap gap-1.5">
@@ -1926,208 +2244,353 @@ export function MoodTab({ me }: { me: string }) {
                   key={item.label}
                   type="button"
                   onClick={() => saveVibe({ mode: item.label, battery: batteryDraft }, true)}
-                  className={`rounded-full px-3 py-1.5 text-xs font-medium transition active:scale-95 ${
+                  className={`rounded-full px-3 py-1.5 text-xs font-medium outline-none transition active:scale-95 ${
                     active
-                      ? 'bg-coral font-semibold text-ink shadow-sm'
-                      : 'bg-ink/55 text-lilac/80 ring-1 ring-white/10 hover:text-lilac'
+                      ? 'bg-coral font-semibold text-ink shadow-sm shadow-coral/20'
+                      : 'bg-black/40 text-lilac/80 ring-1 ring-white/10 hover:text-lilac'
                   }`}
                 >
                   {item.label}
                 </button>
               );
             })}
+
+            {vibeGroup === 'all' && (
+              <button
+                type="button"
+                onClick={() => setShowAllModes((v) => !v)}
+                className="flex items-center gap-1 rounded-full bg-white/5 px-3 py-1.5 text-xs font-medium text-gold ring-1 ring-gold/30 outline-none transition hover:bg-gold/10"
+              >
+                <span>{showAllModes ? 'Свернуть' : `Ещё (+${VIBE_ITEMS.length - visibleModes.length})`}</span>
+                {showAllModes ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+              </button>
+            )}
           </div>
         </div>
       </section>
 
-      {(latestMine || latestPartner) && (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {latestPartner && (
-            <div className="rounded-3xl bg-plum/60 p-4 ring-1 ring-white/10 backdrop-blur">
-              <div className="flex items-center justify-between text-xs text-lilac/60">
-                <span>Последняя запись партнёра ♥</span>
-                <span>
-                  {new Date(latestPartner.created_at).toLocaleTimeString('ru-RU', {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })}
-                </span>
-              </div>
-              <div className="mt-2 flex items-center gap-3">
-                <span className="text-3xl">{latestPartner.emoji || '💭'}</span>
-                <p className="line-clamp-2 text-sm text-lilac">{latestPartner.body}</p>
-              </div>
-            </div>
-          )}
-          {latestMine && (
-            <div className="rounded-3xl bg-plum/60 p-4 ring-1 ring-white/10 backdrop-blur">
-              <div className="flex items-center justify-between text-xs text-lilac/60">
-                <span>Твоя последняя запись</span>
-                <span>
-                  {new Date(latestMine.created_at).toLocaleTimeString('ru-RU', {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })}
-                </span>
-              </div>
-              <div className="mt-2 flex items-center gap-3">
-                <span className="text-3xl">{latestMine.emoji || '💭'}</span>
-                <p className="line-clamp-2 text-sm text-lilac">{latestMine.body}</p>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      <div className={card + ' grid gap-3'}>
-        <div className="flex flex-wrap gap-2">
-          {EMOJI.map((e) => (
-            <button
-              key={e}
-              type="button"
-              onClick={() => setEmoji(e)}
-              className={`rounded-full px-3 py-1 text-3xl transition ${
-                emoji === e ? 'scale-110 bg-lilac/20 ring-2 ring-coral' : 'opacity-70 hover:opacity-100'
-              }`}
-            >
-              {e}
-            </button>
-          ))}
+      {/* ───── Форма отправки настроения ───── */}
+      <section className={card + ' grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 ring-1 ring-white/10'}>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Sparkles size={15} className="text-gold" />
+            <h3 className="font-hand text-2xl leading-none text-gold">Поделиться чувством</h3>
+          </div>
+          <span className="text-[11px] text-lilac/50">двойной тап по сообщению = ❤️</span>
         </div>
 
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex items-center justify-between gap-1 overflow-x-auto py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {EMOJI.map((e) => {
+            const active = emoji === e;
+            return (
+              <motion.button
+                key={e}
+                type="button"
+                whileTap={{ scale: 0.88 }}
+                animate={{ scale: active ? 1.15 : 1 }}
+                transition={{ type: 'spring', stiffness: 420, damping: 24 }}
+                onClick={() => setEmoji(e)}
+                className={`grid h-10 w-10 shrink-0 place-items-center rounded-2xl text-2xl outline-none transition ${
+                  active
+                    ? 'bg-coral/25 ring-2 ring-coral shadow-md shadow-coral/15'
+                    : 'bg-ink/45 opacity-75 hover:opacity-100'
+                }`}
+              >
+                {e}
+              </motion.button>
+            );
+          })}
+        </div>
+
+        <div className="flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {QUICK_TAGS.map((tag) => (
             <button
               key={tag}
               type="button"
               onClick={() => applyTag(tag)}
-              className="rounded-full bg-ink/50 px-3 py-1 text-xs text-lilac/80 ring-1 ring-white/10 transition hover:bg-ink/80 hover:text-lilac"
+              className="shrink-0 rounded-full bg-ink/55 px-3 py-1 text-xs text-lilac/80 ring-1 ring-white/10 outline-none transition hover:bg-ink/85 hover:text-lilac active:scale-95"
             >
               + {tag}
             </button>
           ))}
         </div>
 
-        <textarea
-          className={inp}
-          rows={3}
-          placeholder="Что ты сейчас чувствуешь?"
-          value={body}
-          onChange={(e) => setBody(e.target.value)}
-          onKeyDown={(e) => {
-            if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-              e.preventDefault();
-              send();
-            }
-          }}
-        />
-        <button className={btn} onClick={send} disabled={!body.trim() || sending}>
-          {sending ? 'Отправляю…' : 'Отправить'}
-        </button>
-      </div>
+        {replyQuote && (
+          <div className="flex items-center justify-between gap-2 rounded-2xl bg-coral/15 px-3 py-2 text-xs text-lilac ring-1 ring-coral/35">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <CornerUpLeft size={13} className="shrink-0 text-coral" />
+              <span className="truncate">Ответ на: «{replyQuote}»</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setReplyQuote(null)}
+              className="shrink-0 rounded-full p-0.5 text-lilac/65 outline-none hover:text-lilac"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        )}
 
-      {moods.map((m, i) => {
-        const mine = m.author === me;
-        const prevDay = i > 0 ? dayLabel(moods[i - 1].created_at) : null;
-        const curDay = dayLabel(m.created_at);
-        const showDay = curDay !== prevDay;
-        const loved = lovedIds.includes(m.id);
+        <div className="relative">
+          <textarea
+            ref={composerRef}
+            className={inp + ' pr-14'}
+            rows={2}
+            placeholder="Что ты сейчас чувствуешь?"
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+            onKeyDown={(e) => {
+              if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                e.preventDefault();
+                send();
+              }
+            }}
+          />
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.9 }}
+            onClick={send}
+            disabled={!body.trim() || sending}
+            aria-label="Отправить"
+            className="absolute bottom-2.5 right-2.5 grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-r from-coral to-[#FF8EA8] text-ink shadow-md shadow-coral/25 outline-none transition disabled:opacity-35"
+          >
+            <Send size={15} />
+          </motion.button>
+        </div>
+      </section>
 
-        return (
-          <div key={m.id} className="grid gap-2">
-            {showDay && (
-              <div className="my-1 flex items-center gap-3 text-xs text-lilac/45">
-                <span className="h-px flex-1 bg-white/10" />
-                <span>{curDay}</span>
-                <span className="h-px flex-1 bg-white/10" />
-              </div>
-            )}
-            <div className={`group flex items-end gap-2 ${mine ? 'flex-row-reverse' : ''}`}>
-              <span className="select-none text-4xl">{m.emoji}</span>
-              <div
-                className={`relative max-w-[80%] rounded-3xl px-4 py-3 ${
-                  mine
-                    ? 'rounded-br-md bg-coral/90 text-ink'
-                    : 'rounded-bl-md bg-plum ring-1 ring-white/10'
-                }`}
-              >
-                <p className="whitespace-pre-wrap">{m.body}</p>
-                <div
-                  className={`mt-1.5 flex items-center justify-between gap-3 text-[11px] ${
-                    mine ? 'text-ink/65' : 'text-lilac/50'
+      {/* ───── Фильтр ленты чувств ───── */}
+      {moods.length > 0 && (
+        <div className="flex items-center justify-between gap-2 px-1">
+          <div className="flex items-center gap-1 rounded-full bg-ink/70 p-1 ring-1 ring-white/10">
+            {(
+              [
+                { id: 'all', label: `Все (${moods.length})` },
+                { id: 'partner', label: 'От партнёра ♥' },
+                { id: 'loved', label: `Любимые (${lovedIds.length})` },
+              ] as { id: FeedFilter; label: string }[]
+            ).map((tab) => {
+              const active = feedFilter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setFeedFilter(tab.id)}
+                  className={`rounded-full px-2.5 py-1 text-[11px] font-semibold outline-none transition ${
+                    active ? 'bg-plum text-gold ring-1 ring-gold/30' : 'text-lilac/60 hover:text-lilac'
                   }`}
                 >
-                  <span>
-                    {new Date(m.created_at).toLocaleString('ru-RU', {
-                      day: 'numeric',
-                      month: 'short',
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => toggleLove(m.id)}
-                      aria-label="Отметить сердечком"
-                      className={`transition active:scale-125 ${
-                        loved ? 'scale-110 text-red-500' : 'opacity-65 hover:opacity-100'
-                      }`}
-                    >
-                      {loved ? '❤️' : '🤍'}
-                    </button>
-                    {mine && (
-                      <button
-                        type="button"
-                        onClick={() => removeMood(m.id)}
-                        aria-label="Удалить"
-                        className="opacity-65 transition hover:opacity-100"
-                      >
-                        <Trash2 size={12} />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        );
-      })}
-
-      {/* Просмотр фото или видео-кружочка со звуком */}
-      {previewData && (
-        <div
-          className="fixed inset-0 z-50 grid place-items-center bg-black/85 p-4 backdrop-blur-sm"
-          onClick={() => setPreviewData(null)}
-        >
-          <div className="grid max-w-[90vw] justify-items-center gap-3" onClick={(e) => e.stopPropagation()}>
-            {previewData.kind === 'video' ? (
-              <div className="h-72 w-72 overflow-hidden rounded-full ring-2 ring-coral/70 shadow-2xl sm:h-80 sm:w-80">
-                <video
-                  src={previewData.url}
-                  autoPlay
-                  loop
-                  controls
-                  playsInline
-                  className="h-full w-full object-cover"
-                />
-              </div>
-            ) : (
-              <img
-                src={previewData.url}
-                alt=""
-                className="max-h-[75vh] max-w-[90vw] rounded-3xl object-contain ring-1 ring-white/20"
-              />
-            )}
-            {previewData.caption && (
-              <div className="rounded-2xl bg-plum/95 px-4 py-2 text-center text-sm text-lilac ring-1 ring-coral/40">
-                <span className="mr-1.5 text-xs text-coral">{previewData.who}:</span>
-                <span className="font-medium">{previewData.caption}</span>
-              </div>
-            )}
+                  {tab.label}
+                </button>
+              );
+            })}
           </div>
         </div>
       )}
+
+      {/* ───── Лента настроений ───── */}
+      {filteredMoods.length === 0 ? (
+        <div className={card + ' py-8 text-center text-xs text-lilac/55'}>
+          {feedFilter === 'loved'
+            ? 'Пока нет отмеченных сердечком записей — нажми дважды на любую карточку 💗'
+            : feedFilter === 'partner'
+              ? 'От партнёра пока нет записей в ленте'
+              : 'Здесь появится ваша лента настроений ✨'}
+        </div>
+      ) : (
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2.5">
+          {filteredMoods.map((m, i) => {
+            const mine = m.author === me;
+            const prevDay = i > 0 ? dayLabel(filteredMoods[i - 1].created_at) : null;
+            const curDay = dayLabel(m.created_at);
+            const showDay = curDay !== prevDay;
+            const loved = lovedIds.includes(m.id);
+            const parsed = parseMoodReply(m.body);
+
+            return (
+              <div key={m.id} className="grid gap-2">
+                {showDay && (
+                  <div className="my-1 flex items-center gap-3 text-[11px] font-medium text-lilac/50">
+                    <span className="h-px flex-1 bg-gradient-to-r from-transparent via-white/15 to-transparent" />
+                    <span className="rounded-full bg-white/5 px-2.5 py-0.5">{curDay}</span>
+                    <span className="h-px flex-1 bg-gradient-to-r from-transparent via-white/15 to-transparent" />
+                  </div>
+                )}
+
+                <motion.div
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.2 }}
+                  className={`group flex items-end gap-2 ${mine ? 'flex-row-reverse' : ''}`}
+                >
+                  <span className="select-none text-3xl sm:text-4xl">{m.emoji}</span>
+
+                  <div
+                    onClick={() => handleBubbleTap(m.id)}
+                    className={`relative max-w-[82%] cursor-pointer select-none rounded-3xl px-4 py-3 shadow-md transition ${
+                      mine
+                        ? 'rounded-br-md bg-gradient-to-br from-coral to-[#FF8AA3] text-ink shadow-coral/15'
+                        : 'rounded-bl-md bg-plum/85 text-lilac ring-1 ring-white/12'
+                    }`}
+                  >
+                    {/* Всплеск сердца при двойном тапе */}
+                    <AnimatePresence>
+                      {burstMoodId === m.id && (
+                        <motion.span
+                          initial={{ scale: 0.4, opacity: 0 }}
+                          animate={{ scale: 1.35, opacity: 1 }}
+                          exit={{ scale: 1.7, opacity: 0 }}
+                          transition={{ duration: 0.45 }}
+                          className="pointer-events-none absolute inset-0 grid place-items-center text-4xl drop-shadow-lg"
+                        >
+                          ❤️
+                        </motion.span>
+                      )}
+                    </AnimatePresence>
+
+                    {parsed.quote && (
+                      <div
+                        className={`mb-1.5 rounded-xl border-l-2 px-2.5 py-1 text-xs ${
+                          mine
+                            ? 'border-ink/45 bg-black/10 text-ink/80'
+                            : 'border-coral bg-black/30 text-lilac/75'
+                        }`}
+                      >
+                        {parsed.quote}
+                      </div>
+                    )}
+
+                    <p className="whitespace-pre-wrap text-sm leading-relaxed">{parsed.text}</p>
+
+                    <div
+                      className={`mt-1.5 flex items-center justify-between gap-3 text-[11px] ${
+                        mine ? 'text-ink/70' : 'text-lilac/50'
+                      }`}
+                    >
+                      <span>
+                        {new Date(m.created_at).toLocaleTimeString('ru-RU', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
+
+                      <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          onClick={() => startReplyTo(m)}
+                          title="Ответить"
+                          aria-label="Ответить"
+                          className="opacity-70 outline-none transition hover:opacity-100"
+                        >
+                          <CornerUpLeft size={12} />
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => toggleLove(m.id)}
+                          aria-label="Отметить сердечком"
+                          className={`outline-none transition active:scale-125 ${
+                            loved ? 'scale-110' : 'opacity-70 hover:opacity-100'
+                          }`}
+                        >
+                          {loved ? '❤️' : '🤍'}
+                        </button>
+
+                        {mine && (
+                          confirmDelMoodId === m.id ? (
+                            <span className="flex items-center gap-1 rounded-full bg-black/20 px-1.5 py-0.2 text-[10px] font-bold">
+                              <button
+                                type="button"
+                                onClick={() => removeMood(m.id)}
+                                className="underline outline-none"
+                              >
+                                Да
+                              </button>
+                              <span>/</span>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDelMoodId(null)}
+                                className="outline-none"
+                              >
+                                Нет
+                              </button>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDelMoodId(m.id)}
+                              aria-label="Удалить"
+                              className="opacity-70 outline-none transition hover:opacity-100"
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          )
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </motion.div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Просмотр фото или видео-кружочка со звуком */}
+      <AnimatePresence>
+        {previewData && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 grid place-items-center bg-black/85 p-4 backdrop-blur-sm"
+            onClick={() => setPreviewData(null)}
+          >
+            <motion.div
+              initial={{ scale: 0.92, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.92, opacity: 0 }}
+              transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+              className="relative grid max-w-[90vw] justify-items-center gap-3"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                onClick={() => setPreviewData(null)}
+                aria-label="Закрыть"
+                className="absolute -top-11 right-0 grid h-9 w-9 place-items-center rounded-full bg-white/10 text-white ring-1 ring-white/20 outline-none hover:bg-white/20"
+              >
+                <X size={18} />
+              </button>
+
+              {previewData.kind === 'video' ? (
+                <div className="h-72 w-72 overflow-hidden rounded-full ring-2 ring-coral/70 shadow-2xl sm:h-80 sm:w-80">
+                  <video
+                    src={previewData.url}
+                    autoPlay
+                    loop
+                    controls
+                    playsInline
+                    className="h-full w-full object-cover"
+                  />
+                </div>
+              ) : (
+                <img
+                  src={previewData.url}
+                  alt=""
+                  className="max-h-[75vh] max-w-[90vw] rounded-3xl object-contain ring-1 ring-white/20"
+                />
+              )}
+              {previewData.caption && (
+                <div className="rounded-2xl bg-plum/95 px-4 py-2 text-center text-sm text-lilac ring-1 ring-coral/40">
+                  <span className="mr-1.5 text-xs text-coral">{previewData.who}:</span>
+                  <span className="font-medium">{previewData.caption}</span>
+                </div>
+              )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
