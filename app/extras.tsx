@@ -110,6 +110,8 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
   const ytInit = useRef<string | null>(null);
   const ytAuto = useRef(true);
   const [ytWarm, setYtWarm] = useState(false);
+  // Номер «поколения» YouTube-плеера: меняем его, чтобы полностью пересоздать iframe
+  const [ytGen, setYtGen] = useState(0);
   const kindRef = useRef<UnifiedTrack['kind'] | null>(null);
 
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -243,12 +245,26 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
     }, 4000);
   };
 
+  // На iOS YouTube-iframe держит свою «Сейчас играет» в панели управления даже на паузе,
+  // и наш <audio> не может её перехватить. Поэтому при уходе с YouTube iframe
+  // полностью уничтожаем: при следующем рендере он создастся заново «холодным» (без автозапуска).
+  const killYt = () => {
+    if (ytTimer.current) clearTimeout(ytTimer.current);
+    if (!ytInit.current) return;
+    if (ytReady.current) sendYt('stopVideo');
+    ytReady.current = false;
+    ytInit.current = null;
+    lastYtState.current = -2;
+    setYtGen((n) => n + 1);
+  };
+
   const loadTrack = (target: UnifiedTrack) => {
     if (target.kind === 'external') {
       if (target.src) window.open(target.src, '_blank', 'noopener,noreferrer');
       return;
     }
 
+    const prevKind = kindRef.current;
     kindRef.current = target.kind;
     activeIdRef.current = target.id;
     setActiveId(target.id);
@@ -261,7 +277,8 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
       const a = ref.current;
       if (!a) return;
       retried.current = null;
-      if (ytReady.current) sendYt('pauseVideo');
+      if (prevKind === 'youtube') killYt();
+      else if (ytReady.current) sendYt('pauseVideo');
       setBuffering(true);
 
       // Берём самую свежую подписанную ссылку из кэша, если она успела обновиться заранее
@@ -286,6 +303,8 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
         setBuffering(true);
         armYtWatchdog();
         if (ytReady.current && target.embedId) sendYt('loadVideoById', [target.embedId]);
+      } else if (prevKind === 'youtube') {
+        killYt();
       } else if (ytReady.current) {
         sendYt('pauseVideo');
       }
@@ -473,9 +492,11 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
 
   const clear = () => {
     if (ytTimer.current) clearTimeout(ytTimer.current);
+    const wasYt = kindRef.current === 'youtube';
     kindRef.current = null;
     activeIdRef.current = null;
-    if (ytReady.current) sendYt('pauseVideo');
+    if (wasYt) killYt();
+    else if (ytReady.current) sendYt('pauseVideo');
     stopAudio();
     setActiveId(null);
     setPlaying(false);
@@ -500,6 +521,9 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
         onCanPlay={() => setBuffering(false)}
         onPlaying={() => {
           setBuffering(false);
+          // Когда аудио реально пошло — ещё раз «заявляем» себя в панели управления iOS
+          const cur = tracksRef.current.find((x) => x.id === activeIdRef.current);
+          if (cur) updateMediaMeta(cur);
           if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
             try {
               navigator.mediaSession.playbackState = 'playing';
@@ -568,7 +592,7 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
       {ytInit.current && (
         <iframe
           ref={ytRef}
-          key="yt-player"
+          key={`yt-player-${ytGen}`}
           title="YouTube player"
           className="pointer-events-none fixed bottom-0 right-0 h-[200px] w-[200px] opacity-[0.01]"
           src={`https://www.youtube-nocookie.com/embed/${ytInit.current}?autoplay=${ytAuto.current ? 1 : 0}&enablejsapi=1&playsinline=1&origin=${encodeURIComponent(
