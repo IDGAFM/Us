@@ -9,6 +9,7 @@ import { roomSocket, useLive } from '../shared/hooks';
 import { type Photo, type PhotoReaction, type PhotoReactions, type Song } from '../shared/types';
 import { card, inp } from '../shared/ui';
 import { prepare, urlCache } from '../shared/utils';
+import { PageGuide } from './PageGuide';
 import { Book } from './album/Book';
 import { PageSurface } from './album/PageSurface';
 import { Viewer } from './album/Viewer';
@@ -666,6 +667,8 @@ export function AlbumTab({ me, tracks }: { me: string; tracks?: BoothTrack[] }) 
           {toast}
         </div>
       )}
+
+      <PageGuide page="album" />
 
       {vault === 'on' && (
         <div className="flex items-center justify-between rounded-2xl bg-plum/80 px-4 py-2 ring-1 ring-gold/40">

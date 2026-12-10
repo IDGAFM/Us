@@ -25,6 +25,7 @@ import { esc, notifyPartner } from '../../lib/notify';
 import { sb } from '../../lib/supabase';
 import { fetchSettingsLight } from '../shared/settings';
 import { coverSrc, PlayerCard, type TrackHeartInfo, usePlayer } from '../extras';
+import { PageGuide } from './PageGuide';
 import { roomSocket, useLive } from '../shared/hooks';
 import { type Playlist, type Song, type SongRatingsMap } from '../shared/types';
 import { btn, card, inp, plural } from '../shared/ui';
@@ -1410,6 +1411,8 @@ export function MusicTab({
           </motion.div>
         )}
       </AnimatePresence>
+
+      <PageGuide page="music" />
 
       {/* Верхняя панель вкладок + добавить */}
       <div className="flex items-center gap-1.5">

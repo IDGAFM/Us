@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { esc, notifyPartner } from '../../lib/notify';
 import { sb } from '../../lib/supabase';
+import { PageGuide } from './PageGuide';
 import { roomSocket, useLive } from '../shared/hooks';
 import { type Photo } from '../shared/types';
 import { btn, card } from '../shared/ui';
@@ -2708,6 +2709,8 @@ export function DrawTab({ me }: { me: string }) {
           {toast}
         </div>
       )}
+
+      <PageGuide page="draw" />
 
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <button

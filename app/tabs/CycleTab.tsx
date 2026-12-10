@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { sb } from '../../lib/supabase';
 import { notifyPartner } from '../../lib/notify';
+import { PageGuide } from './PageGuide';
 import { roomSocket, useLive } from '../shared/hooks';
 import {
   PHASE_META,
@@ -1216,6 +1217,8 @@ export function CycleTab({ me }: { me: string }) {
           </motion.div>
         )}
       </AnimatePresence>
+
+      <PageGuide page={isMe ? 'cycle' : 'cyclePartner'} />
 
       {mine && theirs && (
         <div className="flex gap-1 rounded-full bg-white/5 p-1 text-sm ring-1 ring-white/10">

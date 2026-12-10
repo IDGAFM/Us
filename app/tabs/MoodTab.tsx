@@ -24,6 +24,7 @@ import {
 import { esc, notifyPartner } from '../../lib/notify';
 import { sb } from '../../lib/supabase';
 import { VoicePill } from '../components/VoicePill';
+import { PageGuide } from './PageGuide';
 import { roomSocket, useLive } from '../shared/hooks';
 import { formatSec, startCircleRecorder, startVoiceRecorder, type RecordedMedia } from '../shared/recorder';
 import { type Mood, type VibeEntry, type VibeMap } from '../shared/types';
@@ -1563,6 +1564,8 @@ export function MoodTab({ me }: { me: string }) {
         onChange={onFallbackFilePick}
         className="hidden"
       />
+
+      <PageGuide page="mood" />
 
       {/* Плавающий тост-уведомление */}
       <AnimatePresence>

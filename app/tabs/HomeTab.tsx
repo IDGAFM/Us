@@ -29,6 +29,7 @@ import { ymd } from '../shared/utils';
 import { signUrl } from '../../lib/mediaStorage';
 import { FxLayer, FX_LIST, pickFx } from '../fx';
 import { SCENARIO_BY_ID, setPendingSurprise, type FxKind } from '../../lib/surprise';
+import { PageGuide } from './PageGuide';
 import { DistanceWeather } from './DistanceWeather';
 import { LettersCard } from './LettersCard';
 import { SurprisePicker } from './SurprisePicker';
@@ -911,6 +912,8 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
           <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-coral" />
           <span>{sentPulseAnim > 0 ? 'Пульс отправлен ♥' : 'Отправить тык ♥'}</span>
         </button>
+
+        <PageGuide page="home" inline />
 
         <button
           type="button"
