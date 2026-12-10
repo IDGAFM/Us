@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Crown,
@@ -467,6 +467,18 @@ function fmtAgo(ts: number, now: number) {
 }
 
 /* ───────────────────── ОБЪЁМНЫЙ SVG ПИТОМЕЦ ───────────────────── */
+// У каждого вида свой силуэт: голова, уши, тело, лапы, хвост, глаза, нос и рот.
+// Окрас (coat) только перекрашивает, форма зависит от species.
+
+const mirrorX = (x: number) => 220 - x;
+
+const EYE_STYLE: Record<Species, { iris: [string, string] }> = {
+  cat: { iris: ['#D8F59A', '#4E9A55'] }, // зелёные
+  dog: { iris: ['#B07A4F', '#4A2C1C'] }, // карие
+  bunny: { iris: ['#6B4A5E', '#1F141B'] }, // тёмные бусинки
+  fox: { iris: ['#FFE08A', '#D98A1C'] }, // янтарные
+};
+
 function CutePetAvatar({
   species,
   coat,
@@ -480,15 +492,486 @@ function CutePetAvatar({
   mood: 'happy' | 'love' | 'sleep' | 'hungry' | 'normal';
   squish: boolean;
 }) {
+  // Уникальные id градиентов: иначе несколько аватаров на странице берут цвета у первого SVG
+  const uid = useRef(`pet${Math.random().toString(36).slice(2, 9)}`).current;
+  const g = (n: string) => `${uid}-${n}`;
+  const url = (n: string) => `url(#${g(n)})`;
+
   const p = COATS[coat];
   const isFox = species === 'fox';
-  const isCorgi = species === 'dog';
+  const isDog = species === 'dog';
   const isBunny = species === 'bunny';
   const isCat = species === 'cat';
+  const joyful = mood === 'happy' || mood === 'love';
 
   const bodyTop = isFox && coat === 'ginger' ? '#FF8C42' : p.mainTop;
   const bodyBottom = isFox && coat === 'ginger' ? '#C94E18' : p.mainBottom;
-  const bellyFill = isFox || isCorgi ? '#FFF9F0' : p.belly;
+  const white = '#FFFDF9';
+  const bellyFill = isFox || isDog ? white : p.belly;
+  const dark = '#2A1B24';
+  const foxDark = '#3B2820';
+
+  // Позиции глаз и румянца по видам
+  const eyeY = isFox ? 84 : isBunny ? 86 : 83;
+  const eyeX = isFox ? 88 : isBunny ? 89 : 87;
+  const blush = isFox
+    ? { x: 80, y: 97 }
+    : isBunny
+      ? { x: 78, y: 99 }
+      : isDog
+        ? { x: 74, y: 95 }
+        : { x: 73, y: 94 };
+
+  /* ── ХВОСТ ── */
+  const tailOrigin = isCat ? '146px 166px' : isFox ? '142px 160px' : isDog ? '150px 154px' : '152px 152px';
+  const tail = (
+    <>
+      {isCat && (
+        <g>
+          <path
+            d="M 146 166 C 184 166, 192 136, 180 114 C 172 100, 180 86, 192 92"
+            fill="none"
+            stroke={url('body')}
+            strokeWidth="14"
+            strokeLinecap="round"
+          />
+          <path
+            d="M 146 166 C 184 166, 192 136, 180 114 C 172 100, 180 86, 192 92"
+            fill="none"
+            stroke={p.accent}
+            strokeWidth="14"
+            strokeDasharray="4 10"
+            opacity="0.4"
+          />
+        </g>
+      )}
+      {isFox && (
+        <g>
+          <path d="M 138 162 C 190 170, 214 128, 198 92 C 186 68, 154 80, 148 122 Z" fill={url('body')} />
+          <path d="M 198 92 C 192 74, 172 74, 164 88 C 174 98, 188 102, 202 104 C 202 99, 200 95, 198 92 Z" fill={white} />
+        </g>
+      )}
+      {isDog && (
+        <g>
+          <ellipse cx="156" cy="146" rx="15" ry="11" transform="rotate(-28 156 146)" fill={url('body')} />
+          <ellipse cx="163" cy="141" rx="7" ry="5.5" transform="rotate(-28 163 141)" fill={white} />
+        </g>
+      )}
+      {isBunny && (
+        <g>
+          <circle cx="154" cy="152" r="15" fill={white} />
+          <circle cx="160" cy="146" r="8" fill="#FFFFFF" />
+        </g>
+      )}
+    </>
+  );
+
+  /* ── ТЕЛО ── */
+  const bodyPath = isDog
+    ? 'M 56 158 C 54 128, 78 112, 110 112 C 142 112, 166 128, 164 158 C 162 176, 140 183, 110 183 C 80 183, 58 176, 56 158 Z'
+    : isBunny
+      ? 'M 66 150 C 66 122, 86 110, 110 110 C 134 110, 154 122, 154 150 C 154 172, 136 183, 110 183 C 84 183, 66 172, 66 150 Z'
+      : isFox
+        ? 'M 74 154 C 72 126, 88 110, 110 110 C 132 110, 148 126, 146 154 C 144 174, 130 182, 110 182 C 90 182, 76 174, 74 154 Z'
+        : 'M 66 152 C 64 124, 82 108, 110 108 C 138 108, 156 124, 154 152 C 152 174, 134 182, 110 182 C 86 182, 68 174, 66 152 Z';
+
+  const hindFeet = isBunny ? (
+    <g>
+      <ellipse cx="76" cy="178" rx="24" ry="8.5" fill={bodyBottom} />
+      <ellipse cx="144" cy="178" rx="24" ry="8.5" fill={bodyBottom} />
+      <ellipse cx="68" cy="179" rx="12" ry="5" fill={white} />
+      <ellipse cx="152" cy="179" rx="12" ry="5" fill={white} />
+      {[62, 68, 74].map((x) => (
+        <circle key={x} cx={x} cy="178.5" r="1.6" fill={p.earInner} />
+      ))}
+      {[146, 152, 158].map((x) => (
+        <circle key={x} cx={x} cy="178.5" r="1.6" fill={p.earInner} />
+      ))}
+    </g>
+  ) : isDog ? (
+    <g>
+      <ellipse cx="70" cy="178" rx="17" ry="8" fill={bodyBottom} />
+      <ellipse cx="150" cy="178" rx="17" ry="8" fill={bodyBottom} />
+      <ellipse cx="68" cy="179" rx="10" ry="5" fill={white} />
+      <ellipse cx="152" cy="179" rx="10" ry="5" fill={white} />
+    </g>
+  ) : (
+    <g>
+      <ellipse cx="78" cy="176" rx="15" ry="9.5" fill={isFox ? foxDark : bodyBottom} />
+      <ellipse cx="142" cy="176" rx="15" ry="9.5" fill={isFox ? foxDark : bodyBottom} />
+      {isCat && (
+        <>
+          <ellipse cx="76" cy="177" rx="9" ry="5.5" fill={bellyFill} opacity="0.75" />
+          <ellipse cx="144" cy="177" rx="9" ry="5.5" fill={bellyFill} opacity="0.75" />
+        </>
+      )}
+    </g>
+  );
+
+  const belly = isDog ? (
+    // Пушистая белая «манишка» корги
+    <path
+      d="M 84 116 L 136 116 C 142 132, 140 160, 132 172 C 124 180, 96 180, 88 172 C 80 160, 78 132, 84 116 Z"
+      fill={url('belly')}
+    />
+  ) : isFox ? (
+    <path
+      d="M 92 118 C 100 126, 120 126, 128 118 C 136 134, 134 164, 124 174 C 116 180, 104 180, 96 174 C 86 164, 84 134, 92 118 Z"
+      fill={url('belly')}
+    />
+  ) : (
+    <path
+      d="M 83 153 C 83 132, 95 121, 110 121 C 125 121, 137 132, 137 153 C 137 169, 125 177, 110 177 C 95 177, 83 169, 83 153 Z"
+      fill={url('belly')}
+    />
+  );
+
+  const frontPaws = isBunny ? (
+    <g>
+      <ellipse cx="97" cy="168" rx="9" ry="10" fill={url('body')} />
+      <ellipse cx="123" cy="168" rx="9" ry="10" fill={url('body')} />
+      <ellipse cx="97" cy="174" rx="6" ry="3.5" fill={white} />
+      <ellipse cx="123" cy="174" rx="6" ry="3.5" fill={white} />
+    </g>
+  ) : isDog ? (
+    // Короткие лапки корги
+    <g>
+      <rect x="84" y="160" width="19" height="22" rx="9" fill={url('body')} />
+      <rect x="117" y="160" width="19" height="22" rx="9" fill={url('body')} />
+      <ellipse cx="93.5" cy="178" rx="8" ry="4.5" fill={white} />
+      <ellipse cx="126.5" cy="178" rx="8" ry="4.5" fill={white} />
+    </g>
+  ) : isFox ? (
+    // Тонкие лапки в чёрных «носочках»
+    <g>
+      <rect x="90" y="142" width="14" height="38" rx="7" fill={url('body')} />
+      <rect x="116" y="142" width="14" height="38" rx="7" fill={url('body')} />
+      <rect x="90" y="162" width="14" height="18" rx="7" fill={foxDark} />
+      <rect x="116" y="162" width="14" height="18" rx="7" fill={foxDark} />
+    </g>
+  ) : (
+    <g>
+      <rect x="86" y="146" width="17" height="33" rx="8.5" fill={url('body')} />
+      <rect x="117" y="146" width="17" height="33" rx="8.5" fill={url('body')} />
+      <ellipse cx="94.5" cy="175" rx="7" ry="4.5" fill={bellyFill} />
+      <ellipse cx="125.5" cy="175" rx="7" ry="4.5" fill={bellyFill} />
+      <g stroke={p.accent} strokeWidth="1.4" strokeLinecap="round" opacity="0.6">
+        <line x1="92" y1="174" x2="92" y2="178" />
+        <line x1="97" y1="174" x2="97" y2="178" />
+        <line x1="123" y1="174" x2="123" y2="178" />
+        <line x1="128" y1="174" x2="128" y2="178" />
+      </g>
+    </g>
+  );
+
+  /* ── УШИ ── */
+  const ears = (
+    <>
+      {isCat && (
+        <g>
+          <g style={{ transformOrigin: '76px 64px', animation: 'pet-ear-l 4.5s ease-in-out infinite' }}>
+            <path d="M 64 72 L 58 32 L 94 52 Z" fill={p.earOuter} stroke={p.earOuter} strokeWidth="6" strokeLinejoin="round" />
+            <path d="M 67 66 L 63 39 L 87 53 Z" fill={url('ear')} />
+            <path d="M 66 56 L 72 52 M 67 61 L 74 56" stroke={white} strokeWidth="1.5" strokeLinecap="round" opacity="0.8" />
+          </g>
+          <g style={{ transformOrigin: '144px 64px', animation: 'pet-ear-r 5.2s ease-in-out infinite' }}>
+            <path d="M 156 72 L 162 32 L 126 52 Z" fill={p.earOuter} stroke={p.earOuter} strokeWidth="6" strokeLinejoin="round" />
+            <path d="M 153 66 L 157 39 L 133 53 Z" fill={url('ear')} />
+            <path d="M 154 56 L 148 52 M 153 61 L 146 56" stroke={white} strokeWidth="1.5" strokeLinecap="round" opacity="0.8" />
+          </g>
+        </g>
+      )}
+
+      {isFox && (
+        <g>
+          {[
+            { o: '75px 64px', a: 'pet-ear-l 4.2s', m: (x: number) => x },
+            { o: '145px 64px', a: 'pet-ear-r 4.8s', m: mirrorX },
+          ].map(({ o, a, m }) => (
+            <g key={o} style={{ transformOrigin: o, animation: `${a} ease-in-out infinite` }}>
+              <path
+                d={`M ${m(64)} 72 L ${m(54)} 16 L ${m(98)} 50 Z`}
+                fill={bodyBottom}
+                stroke={bodyBottom}
+                strokeWidth="6"
+                strokeLinejoin="round"
+              />
+              <path
+                d={`M ${m(54)} 16 L ${m(57)} 34 L ${m(68)} 27 Z`}
+                fill={foxDark}
+                stroke={foxDark}
+                strokeWidth="6"
+                strokeLinejoin="round"
+              />
+              <path d={`M ${m(68)} 66 L ${m(62)} 34 L ${m(90)} 52 Z`} fill="#FFF3E6" />
+            </g>
+          ))}
+        </g>
+      )}
+
+      {isDog && (
+        <g>
+          {[
+            { o: '74px 66px', a: 'pet-ear-l 3.9s', m: (x: number) => x },
+            { o: '146px 66px', a: 'pet-ear-r 4.4s', m: mirrorX },
+          ].map(({ o, a, m }) => (
+            <g key={o} style={{ transformOrigin: o, animation: `${a} ease-in-out infinite` }}>
+              <path
+                d={`M ${m(60)} 80 C ${m(42)} 54, ${m(44)} 14, ${m(62)} 12 C ${m(80)} 12, ${m(96)} 40, ${m(98)} 58 Z`}
+                fill={p.earOuter}
+              />
+              <path
+                d={`M ${m(65)} 72 C ${m(52)} 52, ${m(54)} 24, ${m(64)} 23 C ${m(76)} 23, ${m(86)} 42, ${m(89)} 57 Z`}
+                fill={url('ear')}
+              />
+            </g>
+          ))}
+        </g>
+      )}
+
+      {isBunny && (
+        <g>
+          {/* Левое ушко стоит */}
+          <g style={{ transformOrigin: '88px 60px', animation: 'pet-ear-l 3.6s ease-in-out infinite' }}>
+            <path
+              d="M 80 64 C 70 40, 70 4, 86 2 C 102 2, 102 40, 98 64 Z"
+              fill={url('head')}
+            />
+            <path d="M 84 58 C 78 40, 78 12, 87 11 C 96 11, 95 40, 93 58 Z" fill={url('ear')} />
+          </g>
+          {/* Правое ушко повисло */}
+          <g style={{ transformOrigin: '132px 60px', animation: 'pet-ear-r 4.1s ease-in-out infinite' }}>
+            <path
+              d="M 122 62 C 120 34, 132 14, 148 18 C 164 22, 170 44, 162 60 C 158 52, 150 40, 140 42 C 136 48, 138 56, 140 62 Z"
+              fill={url('head')}
+            />
+            <path
+              d="M 128 56 C 128 36, 136 25, 147 27 C 157 30, 161 42, 158 50 C 152 42, 144 34, 134 38 C 131 44, 132 50, 133 56 Z"
+              fill={url('ear')}
+            />
+          </g>
+        </g>
+      )}
+    </>
+  );
+
+  /* ── ГОЛОВА ── */
+  const headPath = isFox
+    ? // Широкие пушистые скулы и острая мордочка
+      'M 54 80 C 58 54, 82 44, 110 44 C 138 44, 162 54, 166 80 L 172 92 L 158 96 C 146 106, 126 114, 110 124 C 94 114, 74 106, 62 96 L 48 92 Z'
+    : isDog
+      ? 'M 56 86 C 56 58, 80 46, 110 46 C 140 46, 164 58, 164 86 C 166 106, 146 116, 110 116 C 74 116, 54 106, 56 86 Z'
+      : isBunny
+        ? 'M 64 92 C 62 66, 84 54, 110 54 C 136 54, 158 66, 156 92 C 158 110, 140 120, 110 120 C 80 120, 62 110, 64 92 Z'
+        : 'M 60 88 C 60 60, 82 48, 110 48 C 138 48, 160 60, 160 88 C 164 106, 146 118, 110 118 C 74 118, 56 106, 60 88 Z';
+
+  const faceMarks = (
+    <>
+      {isFox && (
+        // Белая «маска» лисёнка
+        <path
+          d="M 50 90 C 66 88, 90 94, 110 104 C 130 94, 154 88, 170 90 L 158 96 C 146 106, 126 114, 110 124 C 94 114, 74 106, 62 96 Z"
+          fill={white}
+        />
+      )}
+      {isDog && (
+        <>
+          {/* Белая проточина и щёки */}
+          <path d="M 103 58 Q 110 52 117 58 L 116 88 L 104 88 Z" fill={white} />
+          <path
+            d="M 58 92 C 66 86, 80 88, 90 94 C 98 90, 104 88, 110 88 C 116 88, 122 90, 130 94 C 140 88, 154 86, 162 92 C 162 108, 144 116, 110 116 C 76 116, 58 108, 58 92 Z"
+            fill={white}
+          />
+          {/* Выступающая мордочка */}
+          <ellipse cx="110" cy="101" rx="24" ry="15" fill={white} />
+          <circle cx="100" cy="104" r="1.1" fill={p.accent} opacity="0.5" />
+          <circle cx="97" cy="100" r="1.1" fill={p.accent} opacity="0.5" />
+          <circle cx="120" cy="104" r="1.1" fill={p.accent} opacity="0.5" />
+          <circle cx="123" cy="100" r="1.1" fill={p.accent} opacity="0.5" />
+        </>
+      )}
+      {isCat && (
+        <>
+          {/* Буква «М» на лбу и полоски на щеках */}
+          <g stroke={p.accent} strokeWidth="3" strokeLinecap="round" opacity="0.55" fill="none">
+            <path d="M 98 64 L 102 54 L 110 62 L 118 54 L 122 64" strokeLinejoin="round" />
+            <path d="M 60 84 L 70 86 M 61 92 L 70 92" />
+            <path d="M 160 84 L 150 86 M 159 92 L 150 92" />
+          </g>
+          <ellipse cx="110" cy="99" rx="20" ry="12" fill={url('belly')} opacity="0.92" />
+        </>
+      )}
+      {isBunny && (
+        <>
+          {/* Пухлые щёчки-подушечки */}
+          <circle cx="102" cy="102" r="9.5" fill={url('belly')} />
+          <circle cx="118" cy="102" r="9.5" fill={url('belly')} />
+        </>
+      )}
+    </>
+  );
+
+  /* ── ГЛАЗА ── */
+  const [irisLight, irisDark] = EYE_STYLE[species].iris;
+  const eyePositions = [eyeX, mirrorX(eyeX)];
+  let eyes: ReactNode;
+  if (mood === 'sleep') {
+    eyes = (
+      <g stroke="#3A2631" strokeWidth="3" strokeLinecap="round" fill="none">
+        {eyePositions.map((x) => (
+          <path key={x} d={`M ${x - 8} ${eyeY + 1} Q ${x} ${eyeY + 8} ${x + 8} ${eyeY + 1}`} />
+        ))}
+      </g>
+    );
+  } else if (joyful) {
+    eyes = (
+      <g stroke="#3A2631" strokeWidth="3.2" strokeLinecap="round" fill="none">
+        {eyePositions.map((x) => (
+          <path key={x} d={`M ${x - 8} ${eyeY + 3} Q ${x} ${eyeY - 6} ${x + 8} ${eyeY + 3}`} />
+        ))}
+      </g>
+    );
+  } else {
+    eyes = (
+      <g style={{ transformOrigin: `110px ${eyeY}px`, animation: 'pet-blink 4.8s infinite' }}>
+        {eyePositions.map((x, i) => {
+          const side = i === 0 ? -1 : 1;
+          if (isCat) {
+            // Большие зелёные глаза с вертикальным зрачком
+            return (
+              <g key={x}>
+                <ellipse cx={x} cy={eyeY} rx="9" ry="10" fill={url('iris')} stroke={dark} strokeWidth="1.6" />
+                <ellipse cx={x} cy={eyeY + 0.5} rx="2.6" ry="7.5" fill={dark} />
+                <circle cx={x - 3} cy={eyeY - 4} r="2.6" fill="#FFFFFF" />
+              </g>
+            );
+          }
+          if (isFox) {
+            // Хитрые миндалевидные янтарные глаза, внешние уголки приподняты
+            return (
+              <g key={x} transform={`rotate(${side * 14} ${x} ${eyeY})`}>
+                <ellipse cx={x} cy={eyeY} rx="9.5" ry="6.5" fill={url('iris')} stroke={dark} strokeWidth="1.8" />
+                <circle cx={x} cy={eyeY} r="3.4" fill={dark} />
+                <circle cx={x - 2.5} cy={eyeY - 2.2} r="1.8" fill="#FFFFFF" />
+              </g>
+            );
+          }
+          if (isBunny) {
+            // Огромные блестящие бусинки
+            return (
+              <g key={x}>
+                <circle cx={x} cy={eyeY} r="10" fill={url('iris')} />
+                <circle cx={x - 3.5} cy={eyeY - 3.5} r="3.6" fill="#FFFFFF" />
+                <circle cx={x + 3.5} cy={eyeY + 3.5} r="1.8" fill="#FFFFFF" opacity="0.85" />
+              </g>
+            );
+          }
+          // Корги: добрые круглые карие глаза
+          return (
+            <g key={x}>
+              <circle cx={x} cy={eyeY} r="8.5" fill={dark} />
+              <circle cx={x} cy={eyeY + 1} r="6" fill={url('iris')} />
+              <circle cx={x} cy={eyeY + 1} r="3.2" fill={dark} />
+              <circle cx={x - 2.8} cy={eyeY - 3} r="2.8" fill="#FFFFFF" />
+              <circle cx={x + 2.6} cy={eyeY + 3} r="1.3" fill="#FFFFFF" opacity="0.85" />
+            </g>
+          );
+        })}
+      </g>
+    );
+  }
+
+  /* ── НОС И РОТ ── */
+  let snout: ReactNode;
+  if (isDog) {
+    snout = (
+      <g>
+        <ellipse cx="110" cy="93" rx="9" ry="6.5" fill={url('nose')} />
+        <ellipse cx="107" cy="91" rx="2.6" ry="1.5" fill="#FFFFFF" opacity="0.6" />
+        <line x1="110" y1="99" x2="110" y2="103" stroke="#3A2631" strokeWidth="2.2" strokeLinecap="round" />
+        {joyful ? (
+          <g>
+            <path d="M 97 103 Q 110 120 123 103 Z" fill="#6E2D3B" />
+            <path d="M 104 108 C 104 120, 116 120, 116 108 Z" fill="#FF7A93" />
+            <line x1="110" y1="109" x2="110" y2="115" stroke="#E2577A" strokeWidth="1.2" strokeLinecap="round" />
+          </g>
+        ) : mood === 'hungry' ? (
+          <ellipse cx="110" cy="107" rx="4.5" ry="3.5" fill="#6E3B49" />
+        ) : (
+          <path d="M 100 102 Q 105 107 110 103 Q 115 107 120 102" fill="none" stroke="#3A2631" strokeWidth="2.2" strokeLinecap="round" />
+        )}
+      </g>
+    );
+  } else if (isBunny) {
+    snout = (
+      <g>
+        <path d="M 106 96 L 114 96 L 110 100.5 Z" fill="#F48FB1" stroke="#F48FB1" strokeWidth="2.4" strokeLinejoin="round" />
+        <path d="M 110 100.5 L 110 103" stroke="#3A2631" strokeWidth="1.8" strokeLinecap="round" />
+        {mood === 'hungry' ? (
+          <ellipse cx="110" cy="106" rx="3.5" ry="2.8" fill="#6E3B49" />
+        ) : (
+          <>
+            <path d="M 104 103 Q 107 106 110 103 Q 113 106 116 103" fill="none" stroke="#3A2631" strokeWidth="1.8" strokeLinecap="round" />
+            {/* Зубки */}
+            <rect x="106.5" y="104" width="7" height="6.5" rx="1.6" fill="#FFFFFF" stroke="#E7D9DE" strokeWidth="0.8" />
+            <line x1="110" y1="104.5" x2="110" y2="110" stroke="#E7D9DE" strokeWidth="0.8" />
+          </>
+        )}
+      </g>
+    );
+  } else if (isFox) {
+    snout = (
+      <g>
+        <ellipse cx="110" cy="107" rx="6" ry="4.5" fill={url('nose')} />
+        <ellipse cx="108" cy="105.5" rx="1.8" ry="1.1" fill="#FFFFFF" opacity="0.6" />
+        {joyful ? (
+          <g>
+            <path d="M 103 112 Q 110 121 117 112 Z" fill="#6E2D3B" />
+            <path d="M 106.5 114.5 Q 110 120 113.5 114.5 Z" fill="#FF7A93" />
+          </g>
+        ) : mood === 'hungry' ? (
+          <ellipse cx="110" cy="115" rx="3" ry="2.5" fill="#6E3B49" />
+        ) : (
+          <path d="M 104 112 Q 107 115 110 112 Q 113 115 116 112" fill="none" stroke="#3A2631" strokeWidth="1.8" strokeLinecap="round" />
+        )}
+      </g>
+    );
+  } else {
+    snout = (
+      <g>
+        <path d="M 105.5 93 L 114.5 93 L 110 98 Z" fill="#F48FB1" stroke="#F48FB1" strokeWidth="2.6" strokeLinejoin="round" />
+        {joyful ? (
+          <g>
+            <path d="M 101 101 Q 105.5 106 110 101 Q 114.5 106 119 101" fill="none" stroke="#3A2631" strokeWidth="2.3" strokeLinecap="round" />
+            <path d="M 106 103.5 Q 110 112 114 103.5 Z" fill="#FF7A93" />
+          </g>
+        ) : mood === 'hungry' ? (
+          <ellipse cx="110" cy="104" rx="4" ry="3" fill="#6E3B49" />
+        ) : (
+          <path d="M 102 101 Q 106 105.5 110 101 Q 114 105.5 118 101" fill="none" stroke="#3A2631" strokeWidth="2.2" strokeLinecap="round" />
+        )}
+      </g>
+    );
+  }
+
+  /* ── УСЫ ── */
+  const whiskers = isCat ? (
+    <g stroke="#5A424E" strokeWidth="1.6" strokeLinecap="round" opacity="0.5">
+      <line x1="46" y1="88" x2="72" y2="94" />
+      <line x1="44" y1="98" x2="71" y2="98" />
+      <line x1="47" y1="107" x2="72" y2="102" />
+      <line x1="174" y1="88" x2="148" y2="94" />
+      <line x1="176" y1="98" x2="149" y2="98" />
+      <line x1="173" y1="107" x2="148" y2="102" />
+    </g>
+  ) : isBunny ? (
+    <g stroke="#5A424E" strokeWidth="1.3" strokeLinecap="round" opacity="0.4">
+      <line x1="80" y1="100" x2="94" y2="101" />
+      <line x1="81" y1="106" x2="94" y2="104" />
+      <line x1="140" y1="100" x2="126" y2="101" />
+      <line x1="139" y1="106" x2="126" y2="104" />
+    </g>
+  ) : null;
 
   return (
     <svg
@@ -498,34 +981,33 @@ function CutePetAvatar({
       }`}
     >
       <defs>
-        <radialGradient id="pet-body-grad" cx="42%" cy="28%" r="72%">
+        <radialGradient id={g('body')} cx="42%" cy="28%" r="72%">
           <stop offset="0%" stopColor={bodyTop} />
           <stop offset="72%" stopColor={bodyBottom} />
           <stop offset="100%" stopColor={p.earOuter} />
         </radialGradient>
-
-        <radialGradient id="pet-head-grad" cx="44%" cy="30%" r="70%">
+        <radialGradient id={g('head')} cx="44%" cy="30%" r="70%">
           <stop offset="0%" stopColor={bodyTop} />
           <stop offset="78%" stopColor={bodyBottom} />
           <stop offset="100%" stopColor={p.earOuter} />
         </radialGradient>
-
-        <radialGradient id="pet-belly-grad" cx="50%" cy="35%" r="65%">
+        <radialGradient id={g('belly')} cx="50%" cy="35%" r="65%">
           <stop offset="0%" stopColor="#FFFFFF" />
           <stop offset="100%" stopColor={bellyFill} />
         </radialGradient>
-
-        <linearGradient id="pet-ear-inner" x1="0%" y1="0%" x2="0%" y2="100%">
+        <linearGradient id={g('ear')} x1="0%" y1="0%" x2="0%" y2="100%">
           <stop offset="0%" stopColor={p.earInner} />
           <stop offset="100%" stopColor="#E57A90" />
         </linearGradient>
-
-        <radialGradient id="pet-nose-grad" cx="35%" cy="30%" r="70%">
+        <radialGradient id={g('nose')} cx="35%" cy="30%" r="70%">
           <stop offset="0%" stopColor="#6D4C54" />
-          <stop offset="100%" stopColor="#2B1B22" />
+          <stop offset="100%" stopColor="#1E1418" />
         </radialGradient>
-
-        <radialGradient id="pet-floor-shadow" cx="50%" cy="50%" r="50%">
+        <radialGradient id={g('iris')} cx="40%" cy="35%" r="70%">
+          <stop offset="0%" stopColor={irisLight} />
+          <stop offset="100%" stopColor={irisDark} />
+        </radialGradient>
+        <radialGradient id={g('shadow')} cx="50%" cy="50%" r="50%">
           <stop offset="0%" stopColor="rgba(10, 6, 20, 0.58)" />
           <stop offset="70%" stopColor="rgba(10, 6, 20, 0.22)" />
           <stop offset="100%" stopColor="rgba(10, 6, 20, 0)" />
@@ -533,84 +1015,48 @@ function CutePetAvatar({
       </defs>
 
       {/* Мягкая тень на полу */}
-      <ellipse cx="110" cy="186" rx="64" ry="12" fill="url(#pet-floor-shadow)" />
+      <ellipse cx="110" cy="186" rx={isDog ? 72 : 64} ry="12" fill={url('shadow')} />
 
-      {/* ───── ХВОСТ (позади тела) ───── */}
+      {/* Хвост (позади тела) */}
       <g
         style={{
-          transformOrigin: '146px 154px',
+          transformOrigin: tailOrigin,
           animation:
             mood === 'sleep'
               ? 'none'
-              : mood === 'love' || mood === 'happy'
-                ? 'pet-tail-fast 0.85s ease-in-out infinite'
+              : joyful
+                ? `pet-tail-fast ${isDog ? '0.45s' : '0.85s'} ease-in-out infinite`
                 : 'pet-tail 2.4s ease-in-out infinite',
         }}
       >
-        {isCat && (
-          <path
-            d="M 145 156 C 175 152, 188 124, 174 106 C 166 96, 154 103, 160 114 C 166 125, 158 140, 141 143 Z"
-            fill="url(#pet-body-grad)"
-          />
-        )}
-        {isFox && (
-          <g>
-            <path
-              d="M 142 158 C 178 158, 198 130, 184 104 C 172 86, 148 98, 144 128 Z"
-              fill="url(#pet-body-grad)"
-            />
-            <path
-              d="M 184 104 C 177 92, 162 94, 158 106 C 166 111, 176 113, 186 112 C 186 109, 185 106, 184 104 Z"
-              fill="#FFFDF9"
-            />
-          </g>
-        )}
-        {isCorgi && (
-          <ellipse cx="155" cy="148" rx="14" ry="11" transform="rotate(-18 155 148)" fill="url(#pet-belly-grad)" />
-        )}
-        {isBunny && (
-          <g>
-            <circle cx="154" cy="151" r="14" fill="url(#pet-belly-grad)" />
-            <circle cx="160" cy="146" r="8" fill="#FFFFFF" opacity="0.7" />
-          </g>
-        )}
+        {tail}
       </g>
 
-      {/* ───── ДЫШАЩЕЕ ТЕЛО + ГОЛОВА ───── */}
+      {/* Дышащее тело и голова */}
       <g
         style={{
           transformOrigin: '110px 182px',
           animation:
-            mood === 'sleep'
-              ? 'pet-breathe-slow 3.8s ease-in-out infinite'
-              : 'pet-breathe 2.6s ease-in-out infinite',
+            mood === 'sleep' ? 'pet-breathe-slow 3.8s ease-in-out infinite' : 'pet-breathe 2.6s ease-in-out infinite',
         }}
       >
-        {/* Задние лапки */}
-        <ellipse cx="75" cy="176" rx="16" ry="10" fill={bodyBottom} />
-        <ellipse cx="145" cy="176" rx="16" ry="10" fill={bodyBottom} />
-        <ellipse cx="73" cy="177" rx="10" ry="6" fill={bellyFill} opacity="0.75" />
-        <ellipse cx="147" cy="177" rx="10" ry="6" fill={bellyFill} opacity="0.75" />
+        {hindFeet}
+        <path d={bodyPath} fill={url('body')} />
+        {belly}
 
-        {/* Пухлое грушевидное туловище */}
-        <path
-          d="M 66 152 C 64 124, 82 108, 110 108 C 138 108, 156 124, 154 152 C 152 174, 134 182, 110 182 C 86 182, 68 174, 66 152 Z"
-          fill="url(#pet-body-grad)"
-        />
+        {/* Полоски на боках котёнка */}
+        {isCat && (
+          <g stroke={p.accent} strokeWidth="3" strokeLinecap="round" opacity="0.4" fill="none">
+            <path d="M 70 136 Q 76 138 80 144" />
+            <path d="M 68 148 Q 74 150 79 156" />
+            <path d="M 150 136 Q 144 138 140 144" />
+            <path d="M 152 148 Q 146 150 141 156" />
+          </g>
+        )}
 
-        {/* Светлое пузико */}
-        <path
-          d="M 83 153 C 83 132, 95 121, 110 121 C 125 121, 137 132, 137 153 C 137 169, 125 177, 110 177 C 95 177, 83 169, 83 153 Z"
-          fill="url(#pet-belly-grad)"
-        />
-
-        {/* Шарфик (если надет) */}
         {accessory === 'scarf' && (
           <g>
-            <path
-              d="M 74 114 Q 110 128 146 114 L 143 126 Q 110 139 77 126 Z"
-              fill="#FF6B8B"
-            />
+            <path d="M 74 114 Q 110 128 146 114 L 143 126 Q 110 139 77 126 Z" fill="#FF6B8B" />
             <path d="M 124 124 L 132 150 L 118 152 L 114 126 Z" fill="#E85374" />
             <line x1="120" y1="150" x2="120" y2="155" stroke="#FFD58A" strokeWidth="2" strokeLinecap="round" />
             <line x1="125" y1="149" x2="126" y2="154" stroke="#FFD58A" strokeWidth="2" strokeLinecap="round" />
@@ -618,207 +1064,59 @@ function CutePetAvatar({
           </g>
         )}
 
-        {/* Бубенчик (если надет) */}
         {accessory === 'bell' && (
           <g>
             <path d="M 79 114 Q 110 126 141 114" fill="none" stroke="#FF6B8B" strokeWidth="5" strokeLinecap="round" />
-            <circle cx="110" cy="124" r="7" fill="#FFD58A" stroke="#D99B26" strokeWidth="1.5" />
-            <circle cx="108" cy="122" r="2" fill="#FFFDF5" />
-            <circle cx="110" cy="126" r="1.5" fill="#8C5811" />
+            <circle cx="110" cy={isFox ? 128 : 124} r="7" fill="#FFD58A" stroke="#D99B26" strokeWidth="1.5" />
+            <circle cx="108" cy={isFox ? 126 : 122} r="2" fill="#FFFDF5" />
+            <circle cx="110" cy={isFox ? 130 : 126} r="1.5" fill="#8C5811" />
           </g>
         )}
 
-        {/* Передние лапки */}
-        <g>
-          <rect x="86" y="146" width="17" height="33" rx="8.5" fill="url(#pet-body-grad)" />
-          <rect x="117" y="146" width="17" height="33" rx="8.5" fill="url(#pet-body-grad)" />
-          <ellipse cx="94.5" cy="175" rx="7" ry="4.5" fill={bellyFill} />
-          <ellipse cx="125.5" cy="175" rx="7" ry="4.5" fill={bellyFill} />
-        </g>
+        {frontPaws}
+        {ears}
+        <path d={headPath} fill={url('head')} />
+        {faceMarks}
+        {eyes}
 
-        {/* ───── УШКИ ───── */}
-        {isCat && (
+        {/* Бровки корги */}
+        {isDog && mood !== 'sleep' && (
           <g>
-            <g style={{ transformOrigin: '76px 64px', animation: 'pet-ear-l 4.5s ease-in-out infinite' }}>
-              <path d="M 64 72 L 58 32 L 94 52 Z" fill={p.earOuter} stroke={p.earOuter} strokeWidth="6" strokeLinejoin="round" />
-              <path d="M 67 66 L 63 39 L 87 53 Z" fill="url(#pet-ear-inner)" />
-            </g>
-            <g style={{ transformOrigin: '144px 64px', animation: 'pet-ear-r 5.2s ease-in-out infinite' }}>
-              <path d="M 156 72 L 162 32 L 126 52 Z" fill={p.earOuter} stroke={p.earOuter} strokeWidth="6" strokeLinejoin="round" />
-              <path d="M 153 66 L 157 39 L 133 53 Z" fill="url(#pet-ear-inner)" />
-            </g>
+            <ellipse cx="87" cy="70" rx="5" ry="2.6" fill={white} />
+            <ellipse cx="133" cy="70" rx="5" ry="2.6" fill={white} />
           </g>
         )}
 
-        {isFox && (
-          <g>
-            <g style={{ transformOrigin: '75px 64px', animation: 'pet-ear-l 4.2s ease-in-out infinite' }}>
-              <path d="M 61 74 L 52 24 L 95 50 Z" fill="#3B2820" stroke="#3B2820" strokeWidth="6" strokeLinejoin="round" />
-              <path d="M 66 67 L 59 34 L 88 52 Z" fill="url(#pet-ear-inner)" />
-            </g>
-            <g style={{ transformOrigin: '145px 64px', animation: 'pet-ear-r 4.8s ease-in-out infinite' }}>
-              <path d="M 159 74 L 168 24 L 125 50 Z" fill="#3B2820" stroke="#3B2820" strokeWidth="6" strokeLinejoin="round" />
-              <path d="M 154 67 L 161 34 L 132 52 Z" fill="url(#pet-ear-inner)" />
-            </g>
-          </g>
-        )}
-
-        {isCorgi && (
-          <g>
-            <g style={{ transformOrigin: '74px 66px', animation: 'pet-ear-l 3.9s ease-in-out infinite' }}>
-              <path
-                d="M 62 76 C 48 52, 52 24, 68 24 C 82 24, 92 44, 94 58 Z"
-                fill={p.earOuter}
-              />
-              <path
-                d="M 66 70 C 57 52, 59 33, 69 33 C 78 33, 85 46, 87 57 Z"
-                fill="url(#pet-ear-inner)"
-              />
-            </g>
-            <g style={{ transformOrigin: '146px 66px', animation: 'pet-ear-r 4.4s ease-in-out infinite' }}>
-              <path
-                d="M 158 76 C 172 52, 168 24, 152 24 C 138 24, 128 44, 126 58 Z"
-                fill={p.earOuter}
-              />
-              <path
-                d="M 154 70 C 163 52, 161 33, 151 33 C 142 33, 135 46, 133 57 Z"
-                fill="url(#pet-ear-inner)"
-              />
-            </g>
-          </g>
-        )}
-
-        {isBunny && (
-          <g>
-            <g style={{ transformOrigin: '86px 56px', animation: 'pet-ear-l 3.6s ease-in-out infinite' }}>
-              <rect x="74" y="8" width="22" height="58" rx="11" transform="rotate(-8 85 37)" fill="url(#pet-head-grad)" />
-              <rect x="79" y="14" width="12" height="44" rx="6" transform="rotate(-8 85 37)" fill="url(#pet-ear-inner)" />
-            </g>
-            <g style={{ transformOrigin: '134px 56px', animation: 'pet-ear-r 4.1s ease-in-out infinite' }}>
-              <path
-                d="M 124 56 C 122 32, 128 10, 140 10 C 150 10, 156 26, 150 42 C 147 49, 140 46, 141 37"
-                fill="none"
-                stroke={bodyTop}
-                strokeWidth="20"
-                strokeLinecap="round"
-              />
-              <path
-                d="M 126 52 C 125 33, 130 17, 139 17 C 145 17, 149 27, 146 37"
-                fill="none"
-                stroke="url(#pet-ear-inner)"
-                strokeWidth="10"
-                strokeLinecap="round"
-              />
-            </g>
-          </g>
-        )}
-
-        {/* ───── ГОЛОВА (с пухлыми щёчками) ───── */}
-        <path
-          d="M 60 88 C 60 60, 82 48, 110 48 C 138 48, 160 60, 160 88 C 164 106, 146 118, 110 118 C 74 118, 56 106, 60 88 Z"
-          fill="url(#pet-head-grad)"
-        />
-
-        {/* Белые щёчки у лисёнка и корги */}
-        {(isFox || isCorgi) && (
-          <path
-            d="M 61 90 C 66 86, 78 88, 88 96 C 96 90, 104 88, 110 88 C 116 88, 124 90, 132 96 C 142 88, 154 86, 159 90 C 161 106, 144 118, 110 118 C 76 118, 59 106, 61 90 Z"
-            fill="#FFFDF9"
-          />
-        )}
-
-        {/* Белая проточина на лбу у корги */}
-        {isCorgi && (
-          <path d="M 104 60 Q 110 55 116 60 L 114 90 L 106 90 Z" fill="#FFFDF9" />
-        )}
-
-        {/* Полоски на лбу у котёнка */}
-        {isCat && (
-          <g stroke={p.accent} strokeWidth="3" strokeLinecap="round" opacity="0.55">
-            <line x1="110" y1="53" x2="110" y2="63" />
-            <line x1="101" y1="55" x2="103" y2="63" />
-            <line x1="119" y1="55" x2="117" y2="63" />
-          </g>
-        )}
-
-        {/* Мягкая светлая мордочка */}
-        {!isFox && !isCorgi && (
-          <ellipse cx="110" cy="99" rx="22" ry="14" fill="url(#pet-belly-grad)" opacity="0.92" />
-        )}
-
-        {/* ───── ГЛАЗА ───── */}
-        {mood === 'sleep' ? (
-          <g stroke="#3A2631" strokeWidth="3" strokeLinecap="round" fill="none">
-            <path d="M 79 84 Q 87 91 95 84" />
-            <path d="M 125 84 Q 133 91 141 84" />
-          </g>
-        ) : mood === 'love' || mood === 'happy' ? (
-          <g stroke="#3A2631" strokeWidth="3.2" strokeLinecap="round" fill="none">
-            <path d="M 79 86 Q 87 77 95 86" />
-            <path d="M 125 86 Q 133 77 141 86" />
-          </g>
-        ) : (
-          <g style={{ transformOrigin: '110px 83px', animation: 'pet-blink 4.8s infinite' }}>
-            {/* Левый глаз */}
-            <circle cx="87" cy="83" r="8.5" fill="#2A1B24" />
-            <circle cx="84.5" cy="80" r="3" fill="#FFFFFF" />
-            <circle cx="90" cy="85.5" r="1.4" fill="#FFFFFF" opacity="0.85" />
-            {/* Правый глаз */}
-            <circle cx="133" cy="83" r="8.5" fill="#2A1B24" />
-            <circle cx="130.5" cy="80" r="3" fill="#FFFFFF" />
-            <circle cx="136" cy="85.5" r="1.4" fill="#FFFFFF" opacity="0.85" />
-          </g>
-        )}
-
-        {/* Бровки у корги */}
-        {isCorgi && (
-          <g>
-            <ellipse cx="87" cy="71" rx="4.5" ry="2.5" fill="#FFFDF9" />
-            <ellipse cx="133" cy="71" rx="4.5" ry="2.5" fill="#FFFDF9" />
-          </g>
-        )}
-
-        {/* Очки (если надеты) */}
         {accessory === 'glasses' && (
           <g stroke="#3B2B35" strokeWidth="2.4" fill="rgba(255,255,255,0.14)">
-            <circle cx="87" cy="83" r="13" />
-            <circle cx="133" cy="83" r="13" />
-            <line x1="100" y1="83" x2="120" y2="83" />
+            <circle cx={eyeX} cy={eyeY} r="13" />
+            <circle cx={mirrorX(eyeX)} cy={eyeY} r="13" />
+            <line x1={eyeX + 13} y1={eyeY} x2={mirrorX(eyeX) - 13} y2={eyeY} />
           </g>
         )}
 
-        {/* Румянец на щёчках */}
-        <ellipse
-          cx="73"
-          cy="94"
-          rx="8"
-          ry="4.5"
-          fill="#FF7A93"
-          opacity={mood === 'love' || mood === 'happy' ? 0.65 : 0.36}
-        />
-        <ellipse
-          cx="147"
-          cy="94"
-          rx="8"
-          ry="4.5"
-          fill="#FF7A93"
-          opacity={mood === 'love' || mood === 'happy' ? 0.65 : 0.36}
-        />
+        {/* Румянец */}
+        {[blush.x, mirrorX(blush.x)].map((x) => (
+          <ellipse key={x} cx={x} cy={blush.y} rx="8" ry="4.5" fill="#FF7A93" opacity={joyful ? 0.65 : 0.36} />
+        ))}
 
-        {/* Очки-звёзды (если надеты) */}
         {accessory === 'shades' && (
           <g>
-            <rect x="72" y="73" width="30" height="20" rx="8" fill="#1F1830" />
-            <rect x="118" y="73" width="30" height="20" rx="8" fill="#1F1830" />
-            <line x1="102" y1="81" x2="118" y2="81" stroke="#1F1830" strokeWidth="3" />
-            <path d="M 78 79 L 90 79" stroke="rgba(255,255,255,0.4)" strokeWidth="2.2" strokeLinecap="round" />
-            <path d="M 124 79 L 136 79" stroke="rgba(255,255,255,0.4)" strokeWidth="2.2" strokeLinecap="round" />
+            <rect x={eyeX - 15} y={eyeY - 10} width="30" height="20" rx="8" fill="#1F1830" />
+            <rect x={mirrorX(eyeX) - 15} y={eyeY - 10} width="30" height="20" rx="8" fill="#1F1830" />
+            <line x1={eyeX + 15} y1={eyeY - 2} x2={mirrorX(eyeX) - 15} y2={eyeY - 2} stroke="#1F1830" strokeWidth="3" />
+            <path d={`M ${eyeX - 9} ${eyeY - 4} L ${eyeX + 3} ${eyeY - 4}`} stroke="rgba(255,255,255,0.4)" strokeWidth="2.2" strokeLinecap="round" />
+            <path
+              d={`M ${mirrorX(eyeX) - 9} ${eyeY - 4} L ${mirrorX(eyeX) + 3} ${eyeY - 4}`}
+              stroke="rgba(255,255,255,0.4)"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+            />
           </g>
         )}
 
-        {/* Цветочек у ушка (если надет) */}
         {accessory === 'flower' && (
-          <g transform="translate(78, 58)">
+          <g transform={`translate(78, ${isBunny ? 62 : 58})`}>
             {[0, 72, 144, 216, 288].map((a) => (
               <circle
                 key={a}
@@ -832,59 +1130,19 @@ function CutePetAvatar({
           </g>
         )}
 
-        {/* Усики для котёнка и кролика */}
-        {(isCat || isBunny) && (
-          <g stroke="#5A424E" strokeWidth="1.6" strokeLinecap="round" opacity="0.45">
-            <line x1="52" y1="90" x2="68" y2="92" />
-            <line x1="50" y1="97" x2="67" y2="97" />
-            <line x1="152" y1="92" x2="168" y2="90" />
-            <line x1="153" y1="97" x2="170" y2="97" />
-          </g>
-        )}
+        {whiskers}
+        {snout}
 
-        {/* Носик */}
-        <path
-          d="M 105 93 C 105 90.5, 115 90.5, 115 93 C 115 96, 112 98.5, 110 98.5 C 108 98.5, 105 96, 105 93 Z"
-          fill={isBunny ? '#F48FB1' : 'url(#pet-nose-grad)'}
-        />
-        <circle cx="108.5" cy="92.5" r="1.2" fill="#FFFFFF" opacity="0.7" />
-
-        {/* Ротик */}
-        {mood === 'happy' || mood === 'love' ? (
-          <g>
-            <path
-              d="M 101 101 Q 105.5 106 110 101 Q 114.5 106 119 101"
-              fill="none"
-              stroke="#3A2631"
-              strokeWidth="2.3"
-              strokeLinecap="round"
-            />
-            <path d="M 106 103.5 Q 110 112 114 103.5 Z" fill="#FF7A93" />
-          </g>
-        ) : mood === 'hungry' ? (
-          <ellipse cx="110" cy="104" rx="4" ry="3" fill="#6E3B49" />
-        ) : (
-          <path
-            d="M 102 101 Q 106 105.5 110 101 Q 114 105.5 118 101"
-            fill="none"
-            stroke="#3A2631"
-            strokeWidth="2.2"
-            strokeLinecap="round"
-          />
-        )}
-
-        {/* Бантик на ушке (если надет) */}
         {accessory === 'bow' && (
-          <g transform="translate(142, 54) rotate(18)">
+          <g transform={`translate(142, ${isBunny ? 60 : 54}) rotate(18)`}>
             <path d="M 0 0 L -11 -7 C -14 -2, -14 4, -11 7 Z" fill="#FF6B8B" />
             <path d="M 0 0 L 11 -7 C 14 -2, 14 4, 11 7 Z" fill="#FF6B8B" />
             <circle cx="0" cy="0" r="3.5" fill="#FFD58A" />
           </g>
         )}
 
-        {/* Корона на макушке (если надета) */}
         {accessory === 'crown' && (
-          <g transform="translate(110, 44)">
+          <g transform={`translate(110, ${isBunny ? 50 : 44})`}>
             <path
               d="M -14 5 L -16 -9 L -6 -2 L 0 -12 L 6 -2 L 16 -9 L 14 5 Z"
               fill="#FFD58A"
