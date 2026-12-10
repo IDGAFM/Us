@@ -94,6 +94,12 @@ const fmt = (s: number) =>
   !Number.isFinite(s) || s < 0 ? '0:00' : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const spin = (on: boolean) => ({ animationPlayState: on ? 'running' : 'paused' } as const);
 
+function guessImgMime(url: string): string {
+  if (/\.png(\?|$)/i.test(url)) return 'image/png';
+  if (/\.webp(\?|$)/i.test(url)) return 'image/webp';
+  return 'image/jpeg';
+}
+
 export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
   const ref = useRef<HTMLAudioElement>(null);
   const ytRef = useRef<HTMLIFrameElement>(null);
@@ -102,7 +108,7 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
   const lastYtState = useRef(-2);
   const ytTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const ytInit = useRef<string | null>(null);
-  const ytAuto = useRef(true); // iframe создан тапом по YouTube-треку (autoplay) или заранее (прогрев)
+  const ytAuto = useRef(true);
   const [ytWarm, setYtWarm] = useState(false);
   const kindRef = useRef<UnifiedTrack['kind'] | null>(null);
 
@@ -111,14 +117,15 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
   const [buffering, setBuffering] = useState(false);
   const retried = useRef<string | null>(null);
   const [time, setTime] = useState({ cur: 0, dur: 0 });
-  // Очередь воспроизведения (id треков + название плейлиста). null — играем по общему списку.
   const [queue, setQueue] = useState<{ ids: string[]; name: string } | null>(null);
   const queueIds = queue?.ids ?? null;
 
-  // треки `b2:` и `storage:` подписываем сами: играют и новые (B2), и старые (Supabase)
   const [urlsVer, bumpUrls] = useState(0);
   useEffect(() => {
-    const keys = extraTracks.filter((t) => isStoredRef(t.src)).map((t) => storedKey(t.src)).filter((k) => !urlCache.has(k));
+    const keys = extraTracks
+      .filter((t) => isStoredRef(t.src))
+      .map((t) => storedKey(t.src))
+      .filter((k) => !urlCache.has(k));
     if (!keys.length) return;
     let alive = true;
     resolveUrls(keys)
@@ -142,7 +149,6 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
     [extraTracks, urlsVer]
   );
 
-  // Список, по которому ходят next/prev/автопереход: очередь (если есть) или все треки
   const list = useMemo<UnifiedTrack[]>(() => {
     if (!queueIds) return tracks;
     const byId = new Map(tracks.map((t) => [t.id, t]));
@@ -159,15 +165,11 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
   const trackRef = useRef(track);
   trackRef.current = track;
 
-  // Прогреваем YouTube-плеер заранее (когда открыта вкладка «Музыка» и в списке есть YouTube-треки):
-  // тап по треку тогда сразу шлёт команду в готовый iframe, а не создаёт его после тапа —
-  // иначе iOS теряет «жест пользователя» и ставит видео на паузу.
   const warmYtId = useMemo(() => tracks.find((t) => t.kind === 'youtube')?.embedId ?? null, [tracks]);
   useEffect(() => {
     if (isMusicTab && warmYtId && !ytWarm) setYtWarm(true);
   }, [isMusicTab, warmYtId, ytWarm]);
 
-  // Один iframe на всё время: src не меняется, треки меняем командой loadVideoById
   if (!ytInit.current) {
     if (track?.kind === 'youtube' && track.embedId) {
       ytInit.current = track.embedId;
@@ -183,7 +185,6 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
     if (a) {
       a.pause();
       a.removeAttribute('src');
-      a.load();
     }
   };
 
@@ -194,7 +195,6 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
   const armYtWatchdog = () => {
     if (ytTimer.current) clearTimeout(ytTimer.current);
     ytConfirmed.current = false;
-    // Если браузер заблокировал автоплей — не врём в UI, следующий тап запустит видео
     ytTimer.current = setTimeout(() => {
       if (!ytConfirmed.current) {
         setPlaying(false);
@@ -220,9 +220,20 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
       retried.current = null;
       if (ytReady.current) sendYt('pauseVideo');
       setBuffering(true);
-      a.src = target.src;
-      a.load();
-      a.play().catch(() => {});
+
+      // Берём самую свежую подписанную ссылку из кэша, если она успела обновиться заранее
+      const freshSrc =
+        target.raw && isStoredRef(target.raw) ? urlCache.get(storedKey(target.raw)) || target.src : target.src;
+
+      // ВАЖНО для iOS: не вызываем a.load() перед a.play(), иначе в фоне теряется разрешение на автозапуск
+      a.src = freshSrc;
+      const playPromise = a.play();
+      if (playPromise !== undefined) {
+        playPromise.catch(() => {
+          setBuffering(false);
+          setPlaying(false);
+        });
+      }
     } else {
       setBuffering(false);
       stopAudio();
@@ -231,7 +242,6 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
         lastYtState.current = -2;
         setBuffering(true);
         armYtWatchdog();
-        // iframe уже прогрет → команда уходит прямо внутри тапа
         if (ytReady.current && target.embedId) sendYt('loadVideoById', [target.embedId]);
       } else if (ytReady.current) {
         sendYt('pauseVideo');
@@ -261,16 +271,36 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
   const stepRef = useRef(step);
   stepRef.current = step;
 
+  // Заранее обновляем подписанную ссылку для СЛЕДУЮЩЕГО и ПРЕДЫДУЩЕГО трека,
+  // чтобы при переходе в фоне в iOS не тратить время на сетевой запрос signUrl()
+  useEffect(() => {
+    if (!activeId || list.length < 2) return;
+    const cur = list.findIndex((t) => t.id === activeId);
+    if (cur < 0) return;
+    const nextItem = list[(cur + 1) % list.length];
+    const prevItem = list[(cur - 1 + list.length) % list.length];
+    [nextItem, prevItem].forEach((item) => {
+      if (item?.raw && isStoredRef(item.raw)) {
+        const key = storedKey(item.raw);
+        void signUrl(key)
+          .then((u) => {
+            if (u) urlCache.set(key, u);
+          })
+          .catch(() => {});
+      }
+    });
+  }, [activeId, list]);
+
   // Сообщения от YouTube iframe
   useEffect(() => {
     const onMsg = (e: MessageEvent) => {
       if (e.source !== ytRef.current?.contentWindow) return;
-      if (kindRef.current !== 'youtube') return; // события прогретого плеера, пока играет не YouTube
+      if (kindRef.current !== 'youtube') return;
       if (typeof e.data !== 'string' || !e.data.startsWith('{')) return;
       try {
         const msg = JSON.parse(e.data);
         const state = typeof msg?.info === 'number' ? msg.info : msg?.info?.playerState;
-        if (typeof state !== 'number' || state === lastYtState.current) return; // дедуп
+        if (typeof state !== 'number' || state === lastYtState.current) return;
         lastYtState.current = state;
         if (state === 1) {
           ytConfirmed.current = true;
@@ -289,41 +319,6 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
     window.addEventListener('message', onMsg);
     return () => window.removeEventListener('message', onMsg);
   }, []);
-
-  // Media Session: системные кнопки prev/next (шторка, экран блокировки, наушники, клавиатура)
-  useEffect(() => {
-    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
-    const ms = navigator.mediaSession;
-    const set = (a: MediaSessionAction, h: MediaSessionActionHandler | null) => {
-      try {
-        ms.setActionHandler(a, h);
-      } catch {}
-    };
-    set('previoustrack', () => stepRef.current(-1));
-    set('nexttrack', () => stepRef.current(1));
-    set('seekbackward', null); // иначе мобилка показывает ±10 сек вместо prev/next
-    set('seekforward', null);
-    return () => {
-      set('previoustrack', null);
-      set('nexttrack', null);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (typeof navigator === 'undefined' || !('mediaSession' in navigator) || !track) return;
-    const img = coverSrc(track.cover);
-    navigator.mediaSession.metadata = new MediaMetadata({
-      title: track.title,
-      artwork: img ? [{ src: new URL(img, location.href).href }] : [],
-    });
-  }, [track?.id]); // eslint-disable-line
-
-  useEffect(
-    () => () => {
-      if (ytTimer.current) clearTimeout(ytTimer.current);
-    },
-    []
-  );
 
   const toggle = () => {
     if (!track) {
@@ -349,8 +344,90 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
     }
   };
 
-  // playById(id) — играть по общему списку;
-  // playById(id, queue, name) — играть внутри очереди (плейлиста) с отображаемым названием
+  const toggleRef = useRef(toggle);
+  toggleRef.current = toggle;
+
+  // Media Session: полный набор play/pause/prev/next + принудительное отключение seek ±10s для iOS
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    const ms = navigator.mediaSession;
+    const set = (a: MediaSessionAction, h: MediaSessionActionHandler | null) => {
+      try {
+        ms.setActionHandler(a, h);
+      } catch {}
+    };
+
+    const bindHandlers = () => {
+      set('play', () => {
+        const a = ref.current;
+        if (kindRef.current === 'audio' && a) {
+          a.play().catch(() => {});
+        } else {
+          toggleRef.current();
+        }
+      });
+      set('pause', () => {
+        const a = ref.current;
+        if (kindRef.current === 'audio' && a) {
+          a.pause();
+        } else {
+          toggleRef.current();
+        }
+      });
+      set('previoustrack', () => stepRef.current(-1));
+      set('nexttrack', () => stepRef.current(1));
+      set('seekbackward', null);
+      set('seekforward', null);
+      set('seekto', null);
+    };
+
+    bindHandlers();
+
+    // iOS иногда сбрасывает actionHandler при выходе из фона
+    const onVis = () => {
+      if (document.visibilityState === 'visible') bindHandlers();
+    };
+    document.addEventListener('visibilitychange', onVis);
+
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      set('play', null);
+      set('pause', null);
+      set('previoustrack', null);
+      set('nexttrack', null);
+    };
+  }, []);
+
+  // Обновляем метаданные и playbackState при смене трека или паузе/плее
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator) || !track) return;
+    const ms = navigator.mediaSession;
+    const img = coverSrc(track.cover);
+    const absImg = img ? new URL(img, location.href).href : '';
+
+    try {
+      ms.metadata = new MediaMetadata({
+        title: track.title,
+        artist: track.note || 'Наш плейлист ♥',
+        album: queue?.name || 'Мы',
+        artwork: absImg
+          ? [
+              { src: absImg, sizes: '256x256', type: guessImgMime(absImg) },
+              { src: absImg, sizes: '512x512', type: guessImgMime(absImg) },
+            ]
+          : [],
+      });
+      ms.playbackState = playing ? 'playing' : 'paused';
+    } catch {}
+  }, [track?.id, playing, queue?.name]); // eslint-disable-line
+
+  useEffect(
+    () => () => {
+      if (ytTimer.current) clearTimeout(ytTimer.current);
+    },
+    []
+  );
+
   const playById = (id: string, queueArg?: string[], name = '') => {
     const found = tracks.find((t) => t.id === id);
     if (!found) return;
@@ -369,6 +446,11 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
     setBuffering(false);
     setTime({ cur: 0, dur: 0 });
     setQueue(null);
+    if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+      try {
+        navigator.mediaSession.playbackState = 'none';
+      } catch {}
+    }
   };
 
   const audio = (
@@ -376,23 +458,50 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
       <audio
         ref={ref}
         preload="auto"
-        // события <audio> считаем только когда активен именно аудио-трек
+        playsInline
+        x-webkit-airplay="allow"
         onWaiting={() => kindRef.current === 'audio' && setBuffering(true)}
         onCanPlay={() => setBuffering(false)}
-        onPlaying={() => setBuffering(false)}
-        onPlay={() => kindRef.current === 'audio' && setPlaying(true)}
-        onPause={() => kindRef.current === 'audio' && setPlaying(false)}
-        onEnded={() => kindRef.current === 'audio' && stepRef.current(1)}
+        onPlaying={() => {
+          setBuffering(false);
+          if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+            try {
+              navigator.mediaSession.playbackState = 'playing';
+            } catch {}
+          }
+        }}
+        onPlay={() => {
+          if (kindRef.current === 'audio') {
+            setPlaying(true);
+            if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+              try {
+                navigator.mediaSession.playbackState = 'playing';
+              } catch {}
+            }
+          }
+        }}
+        onPause={() => {
+          if (kindRef.current === 'audio') {
+            setPlaying(false);
+            if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+              try {
+                navigator.mediaSession.playbackState = 'paused';
+              } catch {}
+            }
+          }
+        }}
+        onEnded={() => {
+          if (kindRef.current === 'audio') stepRef.current(1);
+        }}
         onError={async () => {
           const t = trackRef.current;
           if (kindRef.current !== 'audio' || !t) return;
-          // подписанная ссылка могла протухнуть — подписываем заново, один раз
           if (t.raw && isStoredRef(t.raw) && retried.current !== t.id) {
             retried.current = t.id;
             const url = await signUrl(storedKey(t.raw)).catch(() => undefined);
             if (url && ref.current && trackRef.current?.id === t.id) {
+              urlCache.set(storedKey(t.raw), url);
               ref.current.src = url;
-              ref.current.load();
               ref.current.play().catch(() => {});
               return;
             }
@@ -402,7 +511,22 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
         }}
         onTimeUpdate={(e) => {
           if (kindRef.current !== 'audio') return;
-          setTime({ cur: e.currentTarget.currentTime, dur: e.currentTarget.duration || 0 });
+          const el = e.currentTarget;
+          setTime({ cur: el.currentTime, dur: el.duration || 0 });
+          if (
+            typeof navigator !== 'undefined' &&
+            'mediaSession' in navigator &&
+            Number.isFinite(el.duration) &&
+            el.duration > 0
+          ) {
+            try {
+              navigator.mediaSession.setPositionState({
+                duration: el.duration,
+                playbackRate: el.playbackRate || 1,
+                position: Math.min(el.currentTime, el.duration),
+              });
+            } catch {}
+          }
         }}
       />
       {ytInit.current && (
@@ -410,7 +534,6 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
           ref={ytRef}
           key="yt-player"
           title="YouTube player"
-          // ≥200×200 и в пределах экрана — иначе YouTube может не запустить автоплей
           className="pointer-events-none fixed bottom-0 right-0 h-[200px] w-[200px] opacity-[0.01]"
           src={`https://www.youtube-nocookie.com/embed/${ytInit.current}?autoplay=${ytAuto.current ? 1 : 0}&enablejsapi=1&playsinline=1&origin=${encodeURIComponent(
             typeof window !== 'undefined' ? window.location.origin : ''
@@ -421,7 +544,7 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
             ytRef.current?.contentWindow?.postMessage(JSON.stringify({ event: 'listening' }), '*');
             const cur = trackRef.current;
             if (cur?.kind === 'youtube' && cur.embedId && cur.embedId !== ytInit.current) {
-              sendYt('loadVideoById', [cur.embedId]); // пока грузился iframe, успели выбрать другой трек
+              sendYt('loadVideoById', [cur.embedId]);
             } else if (cur?.kind === 'youtube') {
               setTimeout(() => sendYt('playVideo'), 400);
             }
@@ -459,14 +582,12 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
     time,
     toggle,
     track,
-    // Клик по плитке в общем списке — выходим из режима очереди
     play: (i: number) => {
       setQueue(null);
       if (i === idx) toggle();
       else loadByIndex(i);
     },
     playById,
-    // Активная очередь (плейлист): название и список треков, по которым ходят next/prev
     queue: queue ? { name: queue.name, tracks: list } : null,
     exitQueue: () => setQueue(null),
     next: () => step(1),
@@ -494,7 +615,6 @@ export function PlayerCard({
   const t = pl.track;
   const img = coverSrc(t?.cover);
   const isAudio = !t || t.kind === 'audio';
-  // Пока играет плейлист — показываем только его треки
   const shown = pl.queue ? pl.queue.tracks : pl.tracks;
 
   return (
