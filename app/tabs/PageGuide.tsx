@@ -1,6 +1,6 @@
 'use client';
-import { useEffect, useState } from 'react';
-import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
+import { useEffect, useRef, useState } from 'react';
+import { MotionConfig, motion } from 'framer-motion';
 import { HelpCircle, X } from 'lucide-react';
 import { Portal, useScrollLock } from '../Portal';
 
@@ -247,6 +247,7 @@ function Sheet({ page, onClose }: { page: GuidePage; onClose: () => void }) {
   const last = i === steps.length - 1;
   const go = (d: number) => setI((v) => Math.max(0, Math.min(steps.length - 1, v + d)));
   useScrollLock(true);
+  const touchX = useRef<number | null>(null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -264,7 +265,6 @@ function Sheet({ page, onClose }: { page: GuidePage; onClose: () => void }) {
         className="fixed inset-0 z-[95] flex items-end justify-center bg-black/75 sm:items-center sm:p-4"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
         onClick={onClose}
       >
         <motion.div
@@ -275,7 +275,6 @@ function Sheet({ page, onClose }: { page: GuidePage; onClose: () => void }) {
           style={{ paddingBottom: 'max(env(safe-area-inset-bottom), 16px)' }}
           initial={{ y: 60 }}
           animate={{ y: 0 }}
-          exit={{ y: 60 }}
           onClick={(e) => e.stopPropagation()}
         >
           <div className="flex items-center justify-between">
@@ -287,12 +286,15 @@ function Sheet({ page, onClose }: { page: GuidePage; onClose: () => void }) {
 
           <motion.div
             key={i}
-            drag="x"
-            dragConstraints={{ left: 0, right: 0 }}
-            dragElastic={0.25}
-            onDragEnd={(_, info) => {
-              if (info.offset.x < -50) go(1);
-              else if (info.offset.x > 50) go(-1);
+            onTouchStart={(e) => {
+              touchX.current = e.touches[0].clientX;
+            }}
+            onTouchEnd={(e) => {
+              if (touchX.current === null) return;
+              const dx = e.changedTouches[0].clientX - touchX.current;
+              touchX.current = null;
+              if (dx < -50) go(1);
+              else if (dx > 50) go(-1);
             }}
             initial={{ opacity: 0, x: 30 }}
             animate={{ opacity: 1, x: 0 }}
@@ -366,7 +368,8 @@ export function PageGuide({ page, inline }: { page: GuidePage; inline?: boolean 
     <>
       {inline ? button : <div className="-mb-2 flex justify-end">{button}</div>}
       <Portal>
-        <AnimatePresence>{open && <Sheet key={page} page={page} onClose={close} />}</AnimatePresence>
+        {/* без анимации закрытия: окно удаляется сразу и не может остаться невидимым слоем поверх страницы */}
+        {open && <Sheet key={page} page={page} onClose={close} />}
       </Portal>
     </>
   );
