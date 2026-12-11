@@ -1088,15 +1088,10 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
     <section className={card + ' grid gap-3'}>
       <style>{`
         @keyframes pet-dance {
-          0%   { transform: translate(0,0) rotate(0deg) scale(1.06,0.9); }
-          12%  { transform: translate(-6px,-22px) rotate(-9deg) scale(0.95,1.08); }
-          25%  { transform: translate(-9px,0) rotate(-6deg) scale(1.07,0.9); }
-          37%  { transform: translate(-4px,-14px) rotate(-2deg) scale(0.97,1.05); }
-          50%  { transform: translate(0,0) rotate(0deg) scale(1.06,0.9); }
-          62%  { transform: translate(6px,-22px) rotate(9deg) scale(0.95,1.08); }
-          75%  { transform: translate(9px,0) rotate(6deg) scale(1.07,0.9); }
-          87%  { transform: translate(4px,-14px) rotate(2deg) scale(0.97,1.05); }
-          100% { transform: translate(0,0) rotate(0deg) scale(1.06,0.9); }
+          0%, 100% { transform: translate(0,0) rotate(-3.5deg) scale(1.02,0.97); animation-timing-function: cubic-bezier(.3,.7,.4,1); }
+          25%      { transform: translate(-2px,-9px) rotate(-1deg) scale(0.99,1.02); animation-timing-function: cubic-bezier(.6,0,.7,.4); }
+          50%      { transform: translate(0,0) rotate(3.5deg) scale(1.02,0.97); animation-timing-function: cubic-bezier(.3,.7,.4,1); }
+          75%      { transform: translate(2px,-9px) rotate(1deg) scale(0.99,1.02); animation-timing-function: cubic-bezier(.6,0,.7,.4); }
         }
         @media (prefers-reduced-motion: reduce) { .pet-dancing { animation-duration: 2.4s !important; } }
         @keyframes pet-breathe { 0%,100%{transform:scaleY(1)} 50%{transform:scaleY(1.028)} }
@@ -1398,7 +1393,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
                 : potting
                   ? { animation: 'pet-to-toilet 3.2s ease-in-out forwards' }
                   : dancing
-                    ? { animation: 'pet-dance 1.2s ease-in-out infinite', transformOrigin: '50% 100%', willChange: 'transform' }
+                    ? { animation: 'pet-dance 1.1s linear infinite', transformOrigin: '50% 100%', willChange: 'transform' }
                     : undefined
             }
           >
