@@ -1,3 +1,5 @@
+import { DreamCloud, FridgeStickies, WindowWeather } from './ExtrasUI';
+import { type DreamItem, type FridgeNote, type WeatherKind } from './petExtras';
 import { ROOM_ITEMS } from './logic';
 import { type RoomId } from './types';
 
@@ -10,7 +12,17 @@ export const Stars = ({ list, op = 0.9 }: { list: number[][]; op?: number }) => 
   </g>
 );
 
-export function LivingArt({ night }: { night: boolean }) {
+export function LivingArt({
+  night,
+  weather,
+  frameSrc,
+  onFrame,
+}: {
+  night: boolean;
+  weather?: WeatherKind | null;
+  frameSrc?: string | null;
+  onFrame?: () => void;
+}) {
   return (
     <>
       <defs>
@@ -68,6 +80,7 @@ export function LivingArt({ night }: { night: boolean }) {
             </g>
           </>
         )}
+        {weather && <WindowWeather kind={weather} x={6} y={6} w={72} h={94} id="ww-living" night={night} />}
         <path d="M 42 6 V 100 M 6 52 H 78" stroke="#EAD9BF" strokeWidth="4" />
         <path d="M 0 0 Q 22 44 8 112 L -10 112 L -10 0 Z" fill="#E86A8A" opacity="0.92" />
         <path d="M 84 0 Q 62 44 76 112 L 94 112 L 94 0 Z" fill="#E86A8A" opacity="0.92" />
@@ -92,9 +105,36 @@ export function LivingArt({ night }: { night: boolean }) {
         {[[6, 14, 8, '#FF8FA3'], [15, 8, 7, '#7FD6C2'], [23, 16, 8, '#FFD58A'], [32, 11, 7, '#A594FF']].map(([x, h, w, c], i) => (
           <rect key={i} x={x as number} y={40 - (h as number)} width={w as number} height={h as number} rx="1.5" fill={c as string} />
         ))}
-        <rect x="52" y="14" width="26" height="26" rx="3" fill="#FFF3D6" stroke="#C9A06E" strokeWidth="3" />
-        <path d="M 56 36 L 64 26 L 70 32 L 74 28 L 74 36 Z" fill="#7FD6C2" />
-        <circle cx="68" cy="22" r="3" fill="#FFD58A" />
+        <g
+          style={onFrame ? { pointerEvents: 'auto', cursor: 'pointer' } : undefined}
+          onClick={
+            onFrame
+              ? (e) => {
+                  e.stopPropagation();
+                  onFrame();
+                }
+              : undefined
+          }
+        >
+          <rect x="44" y="3" width="38" height="37" rx="3" fill="#FFF3D6" stroke="#C9A06E" strokeWidth="3" />
+          {frameSrc ? (
+            <>
+              <defs>
+                <clipPath id="lv-frame-clip">
+                  <rect x="48.5" y="7.5" width="29" height="28" rx="1.5" />
+                </clipPath>
+              </defs>
+              <rect x="48.5" y="7.5" width="29" height="28" rx="1.5" fill="#FFFFFF" />
+              <image href={frameSrc} x="48.5" y="7.5" width="29" height="28" preserveAspectRatio="xMidYMid slice" clipPath="url(#lv-frame-clip)" />
+              <rect x="48.5" y="7.5" width="29" height="28" rx="1.5" fill="none" stroke="#000000" strokeOpacity="0.18" />
+            </>
+          ) : (
+            <>
+              <path d="M 50 33 L 60 20 L 68 28 L 73 23 L 76 33 Z" fill="#7FD6C2" />
+              <circle cx="68" cy="14" r="3.4" fill="#FFD58A" />
+            </>
+          )}
+        </g>
         <rect x="92" y="28" width="16" height="12" rx="3" fill="#E58F6B" />
         <path d="M 100 28 Q 92 14 98 8 M 100 28 Q 108 14 104 6 M 100 28 Q 100 12 100 4" stroke="#6BBF6B" strokeWidth="3" fill="none" strokeLinecap="round" />
       </g>
@@ -114,7 +154,21 @@ export function LivingArt({ night }: { night: boolean }) {
   );
 }
 
-export function KitchenArt({ night, full }: { night: boolean; full: boolean }) {
+export function KitchenArt({
+  night,
+  full,
+  weather,
+  notes = [],
+  fresh = 0,
+  onFridge,
+}: {
+  night: boolean;
+  full: boolean;
+  weather?: WeatherKind | null;
+  notes?: FridgeNote[];
+  fresh?: number;
+  onFridge?: () => void;
+}) {
   return (
     <>
       <defs>
@@ -155,6 +209,7 @@ export function KitchenArt({ night, full }: { night: boolean; full: boolean }) {
         <rect width="62" height="68" rx="5" fill="#FFFFFF" stroke="#D9C7A2" strokeWidth="2" />
         <rect x="5" y="5" width="52" height="58" rx="2" fill={night ? '#20245A' : '#A9DEFA'} />
         {night ? <Stars list={[[16, 18, 1.3], [40, 14, 1.2], [30, 36, 1.4]]} /> : <circle cx="42" cy="20" r="7" fill="#FFE27A" />}
+        {weather && <WindowWeather kind={weather} x={5} y={5} w={52} h={58} id="ww-kitchen" night={night} />}
         <path d="M 31 5 V 63 M 5 34 H 57" stroke="#FFFFFF" strokeWidth="3" />
         <rect x="-4" y="66" width="70" height="5" rx="2" fill="#C9A06E" />
         <rect x="6" y="56" width="12" height="10" rx="2" fill="#E58F6B" />
@@ -201,6 +256,7 @@ export function KitchenArt({ night, full }: { night: boolean; full: boolean }) {
         <circle cx="318" cy="52" r="5" fill="#FF8FA3" />
         <rect x="302" y="68" width="18" height="6" rx="2" fill="#FFD58A" />
         <circle cx="296" cy="72" r="4" fill="#A594FF" />
+        {onFridge && <FridgeStickies notes={notes} fresh={fresh} onOpen={onFridge} />}
       </g>
 
       {/* мисочки */}
@@ -432,6 +488,13 @@ export function RoomScene({
   puddle,
   onClean,
   onPuddle,
+  weather,
+  frameSrc,
+  onFrame,
+  notes,
+  freshNotes,
+  onFridge,
+  dreams,
 }: {
   room: RoomId;
   level: number;
@@ -443,13 +506,20 @@ export function RoomScene({
   puddle: boolean;
   onClean: () => void;
   onPuddle: () => void;
+  weather?: WeatherKind | null;
+  frameSrc?: string | null;
+  onFrame?: () => void;
+  notes?: FridgeNote[];
+  freshNotes?: number;
+  onFridge?: () => void;
+  dreams?: DreamItem[];
 }) {
   return (
     <>
       <div key={room} className="pointer-events-none absolute inset-0" style={{ animation: 'pet-fade 0.45s ease-out' }}>
         <svg viewBox="0 0 360 280" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full">
-          {room === 'living' && <LivingArt night={night} />}
-          {room === 'kitchen' && <KitchenArt night={night} full={full} />}
+          {room === 'living' && <LivingArt night={night} weather={weather} frameSrc={frameSrc} onFrame={onFrame} />}
+          {room === 'kitchen' && <KitchenArt night={night} full={full} weather={weather} notes={notes} fresh={freshNotes} onFridge={onFridge} />}
           {room === 'bath' && <BathArt night={night} loo={loo} />}
           {room === 'bedroom' && <BedroomArt sleeping={sleeping} />}
         </svg>
@@ -466,6 +536,8 @@ export function RoomScene({
             {it.text ?? it.emoji}
           </span>
         ))}
+
+      {room === 'bedroom' && sleeping && dreams && dreams.length > 0 && <DreamCloud items={dreams} />}
 
       {room === 'bath' && mess > 0 && (
         <div className="absolute right-[6%] bottom-[3.4rem] z-[5] flex gap-0.5">

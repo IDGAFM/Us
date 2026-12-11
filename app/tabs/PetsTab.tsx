@@ -28,13 +28,38 @@ interface Props {
   me: string;
   cfg: Record<string, string>;
   reload: () => Promise<unknown>;
+  /** Играет плеер/радио (pl.playing из usePlayer) — питомец надевает наушники и пританцовывает. */
+  music?: boolean;
+  /** Есть непрочитанное письмо от половинки — питомец встречает с конвертом. */
+  unreadLetter?: boolean;
+  /** Открыть письма (по тапу на конверт). */
+  onOpenLetters?: () => void;
 }
 
 import { CutePetAvatar, PetEgg } from './pets/Avatar';
 import { BathGame, TeethGame, WalkGame } from './pets/CareGames';
 import { CupsGame, type GameKind, GAMES, MemoryGame, RainGame } from './pets/MiniGames';
 import { FoodPanel, StatPill, WalkPicker, WardrobePanel } from './pets/Panels';
+import { CardsAlbum, FridgePanel, Headphones, MusicNotes, PostcardView, PostmanLetter } from './pets/ExtrasUI';
+import {
+  addCard,
+  addNote,
+  liveNotes,
+  parseCards,
+  parseNotes,
+  type PetCard,
+  readSeen,
+  removeNote,
+  rollCard,
+  useDreamItems,
+  useExtraCfg,
+  useLivingFrame,
+  usePetWeather,
+  WX_EMOJI,
+  writeSeen,
+} from './pets/petExtras';
 import { RoomScene } from './pets/RoomScenes';
+import { hasUnreadLetter, usePlayingNow } from './pets/bridge';
 import { ACCESSORIES, type FoodCat, FOODS, OUTFITS } from './pets/items';
 import { ACHIEVEMENTS, addLog, applyCare, computeLiveStats, DAY_MS, dayKey, EGG_MS, emptyCounts, fmtAgo, fmtLeft, freshQuests, isEggAt, levelOf, parsePet, PLAY_SECONDS, QUEST_GOALS, QUEST_ROWS, ROOM_ITEMS, SOUND, stageInfo, STAGES, WARM_MS } from './pets/logic';
 import { findsOf, itemLabel, LOO, ROOMS, todOf, WALK_BY } from './pets/places';
@@ -42,7 +67,11 @@ import { COATS, SPECIES_META } from './pets/species';
 import { type Act, type CoatId, type PetState, type RoomId, type Signal, type Species, type Treat, type WalkId } from './pets/types';
 
 /* ───────────────────── ОСНОВНОЙ ТАБ ───────────────────── */
-export function PetsTab({ me, cfg, reload }: Props) {
+export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter: unreadProp, onOpenLetters }: Props) {
+  const cfg = useExtraCfg(cfgIn);
+  const playingNow = usePlayingNow();
+  const music = musicProp ?? playingNow;
+  const unreadLetter = unreadProp ?? hasUnreadLetter(cfg, me);
   const now = useNow();
   const savedPet = useMemo(() => parsePet(cfg.pet_state), [cfg.pet_state]);
 
@@ -201,6 +230,11 @@ export function PetsTab({ me, cfg, reload }: Props) {
   const [bubble, setBubble] = useState<string | null>(null);
   const [partnerHere, setPartnerHere] = useState(false);
   const [room, setRoom] = useState<RoomId>('living');
+  const [fridgeOpen, setFridgeOpen] = useState(false);
+  const [fridgeBusy, setFridgeBusy] = useState(false);
+  const [cardsOpen, setCardsOpen] = useState(false);
+  const [lastCard, setLastCard] = useState<PetCard | null>(null);
+  const [cityIdx, setCityIdx] = useState(0);
   const [showWardrobe, setShowWardrobe] = useState(false);
   const [showWalks, setShowWalks] = useState(false);
   const [foodTab, setFoodTab] = useState<FoodCat>('fav');
@@ -477,6 +511,34 @@ export function PetsTab({ me, cfg, reload }: Props) {
     triggerReaction('love');
     spawnBurst('🐾', 4);
     act((p) => applyCare(p, me, 'walk', { walk: id, score: r.score, found: r.found, pottied: r.pottied, duo }));
+
+    // открытка с прогулки: место, время суток и наряд — как были в момент прогулки
+    const firstVisit = !pet.visited.includes(id);
+    if (rollCard(firstVisit, stars, duo)) {
+      const tod = todOf(new Date().getHours());
+      const card: PetCard = {
+        id: crypto.randomUUID(),
+        loc: id,
+        tod,
+        species: pet.species,
+        coat: pet.coat,
+        accessory: pet.accessory,
+        outfit: pet.outfit,
+        name: pet.name,
+        stars,
+        rare: firstVisit || tod === 'night' || stars === 3,
+        duo,
+        by: me,
+        at: Date.now(),
+      };
+      setLastCard(card);
+      void addCard(card)
+        .then(() => reload())
+        .then(() => roomSocket.broadcastSync('settings'))
+        .catch(() => {});
+    } else {
+      setLastCard(null);
+    }
   };
 
   /* ───── Мини-игра «Поймай игрушку» (на весь экран) ───── */
@@ -707,6 +769,49 @@ export function PetsTab({ me, cfg, reload }: Props) {
       clearInterval(iv);
     };
   }, []);
+
+  /* ───── Живая рамка, записки, открытки, погода, сны ───── */
+  const frame = useLivingFrame(cfg);
+  const { wx, count: cityCount } = usePetWeather(cfg, cityIdx, me);
+  const notesAll = useMemo(() => parseNotes(cfg.fridge_notes), [cfg.fridge_notes]);
+  const cards = useMemo(() => parseCards(cfg.pet_cards), [cfg.pet_cards]);
+  const notesLive = liveNotes(notesAll, now);
+  const [seenAt, setSeenAt] = useState(() => readSeen(me));
+  const freshNotes = notesLive.filter((n) => n.by !== me && n.at > seenAt).length;
+  const dreamTreats = useMemo(() => (pet ? SPECIES_META[pet.species].treats.map((t) => t.emoji) : []), [pet?.species]);
+  const dreams = useDreamItems(cfg, dreamTreats, frame.photos, Boolean(pet?.sleeping) && room === 'bedroom');
+
+  const openFridge = () => {
+    closePanels();
+    setFridgeOpen(true);
+    const t = Date.now();
+    writeSeen(me, t);
+    setSeenAt(t);
+  };
+  const stickNote = async (text: string, color: number) => {
+    setFridgeBusy(true);
+    try {
+      await addNote(me, text, color);
+      await reload();
+      roomSocket.broadcastSync('settings');
+      const p = draftRef.current ?? savedRef.current;
+      notifyPartner(esc(p?.name ?? 'Питомец'), `📝 Записка на холодильнике: «${esc(text.trim().slice(0, 60))}»`);
+    } catch {
+      flash('Не получилось приклеить — проверь сеть');
+    }
+    setFridgeBusy(false);
+  };
+  const tearNote = async (id: string) => {
+    setFridgeBusy(true);
+    try {
+      await removeNote(id);
+      await reload();
+      roomSocket.broadcastSync('settings');
+    } catch {
+      flash('Не получилось снять записку');
+    }
+    setFridgeBusy(false);
+  };
 
   /* ───────────────────── ЕСЛИ ПИТОМЕЦ ЕЩЁ НЕ СОЗДАН ───────────────────── */
   if (!pet) {
@@ -953,6 +1058,10 @@ export function PetsTab({ me, cfg, reload }: Props) {
             ? 'happy'
             : 'normal';
 
+  const awakeHere = !pet.sleeping && !isEggAt(pet, now);
+  const dancing = music && awakeHere && room === 'living' && !potting && !hop;
+  const postman = unreadLetter && awakeHere && room === 'living';
+
   const statusText = pet.sleeping
     ? 'Сладко спит и набирается сил...'
     : reaction === 'love'
@@ -978,6 +1087,18 @@ export function PetsTab({ me, cfg, reload }: Props) {
   return (
     <section className={card + ' grid gap-3'}>
       <style>{`
+        @keyframes pet-dance {
+          0%   { transform: translate(0,0) rotate(0deg) scale(1.06,0.9); }
+          12%  { transform: translate(-6px,-22px) rotate(-9deg) scale(0.95,1.08); }
+          25%  { transform: translate(-9px,0) rotate(-6deg) scale(1.07,0.9); }
+          37%  { transform: translate(-4px,-14px) rotate(-2deg) scale(0.97,1.05); }
+          50%  { transform: translate(0,0) rotate(0deg) scale(1.06,0.9); }
+          62%  { transform: translate(6px,-22px) rotate(9deg) scale(0.95,1.08); }
+          75%  { transform: translate(9px,0) rotate(6deg) scale(1.07,0.9); }
+          87%  { transform: translate(4px,-14px) rotate(2deg) scale(0.97,1.05); }
+          100% { transform: translate(0,0) rotate(0deg) scale(1.06,0.9); }
+        }
+        @media (prefers-reduced-motion: reduce) { .pet-dancing { animation-duration: 2.4s !important; } }
         @keyframes pet-breathe { 0%,100%{transform:scaleY(1)} 50%{transform:scaleY(1.028)} }
         @keyframes pet-breathe-slow { 0%,100%{transform:scaleY(1)} 50%{transform:scaleY(1.02)} }
         @keyframes pet-tail { 0%,100%{transform:rotate(-5deg)} 50%{transform:rotate(8deg)} }
@@ -1170,7 +1291,7 @@ export function PetsTab({ me, cfg, reload }: Props) {
       <div className="grid grid-cols-4 gap-1.5">
         {ROOMS.map((r) => {
           const active = room === r.id;
-          const alert = r.id === 'bath' && (pet.mess > 0 || live.hygiene < 30 || live.potty < 25 || live.teeth < 30);
+          const alert = (r.id === 'bath' && (pet.mess > 0 || live.hygiene < 30 || live.potty < 25 || live.teeth < 30)) || (r.id === 'kitchen' && freshNotes > 0);
           return (
             <button
               key={r.id}
@@ -1212,7 +1333,29 @@ export function PetsTab({ me, cfg, reload }: Props) {
           puddle={live.potty <= 3}
           onClean={handleCleanMess}
           onPuddle={handlePuddle}
+          weather={wx?.kind ?? null}
+          frameSrc={frame.src}
+          onFrame={frame.count > 1 ? frame.next : undefined}
+          notes={notesLive}
+          freshNotes={freshNotes}
+          onFridge={openFridge}
+          dreams={dreams}
         />
+
+        {/* Погода за окном: тап — переключить город */}
+        {wx && (room === 'living' || room === 'kitchen') && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (cityCount > 1) setCityIdx((i) => i + 1);
+            }}
+            className="absolute top-3 right-3.5 z-10 rounded-full bg-black/30 px-2.5 py-0.5 text-[10px] text-lilac/80 ring-1 ring-white/10 active:scale-95"
+          >
+            {WX_EMOJI[wx.kind]} {wx.city} {wx.temp > 0 ? `+${wx.temp}` : wx.temp}°
+          </button>
+        )}
+        {dancing && <MusicNotes />}
 
         {/* Свечение: пара рядом / высокий уровень */}
         <div className="pointer-events-none absolute top-[46%] left-1/2 -translate-x-1/2 -translate-y-1/2">
@@ -1247,17 +1390,40 @@ export function PetsTab({ me, cfg, reload }: Props) {
 
         {/* Сам питомец (растёт с уровнем) */}
         <div className="relative z-[1]" style={{ transform: `scale(${petScale})`, transformOrigin: '50% 92%' }}>
-          <div style={hop ? { animation: 'pet-hop 0.45s ease-out' } : potting ? { animation: 'pet-to-toilet 3.2s ease-in-out forwards' } : undefined}>
+          <div
+            className="relative"
+            style={
+              hop
+                ? { animation: 'pet-hop 0.45s ease-out' }
+                : potting
+                  ? { animation: 'pet-to-toilet 3.2s ease-in-out forwards' }
+                  : dancing
+                    ? { animation: 'pet-dance 1.2s ease-in-out infinite', transformOrigin: '50% 100%', willChange: 'transform' }
+                    : undefined
+            }
+          >
             <CutePetAvatar
               species={pet.species}
               coat={pet.coat}
-              accessory={pet.accessory}
+              accessory={postman ? 'cap' : pet.accessory}
                       outfit={pet.outfit}
               mood={mood}
               squish={squish}
               stage={grow.stage.id}
               dirty={live.hygiene < 35}
             />
+            {dancing && <Headphones species={pet.species} />}
+            {postman && (
+              <PostmanLetter
+                onOpen={() => {
+                  if (onOpenLetters) onOpenLetters();
+                  else {
+                    window.dispatchEvent(new CustomEvent('pet:open-letters'));
+                    flash('Письмо ждёт тебя на главной 💌');
+                  }
+                }}
+              />
+            )}
           </div>
         </div>
 
@@ -1507,6 +1673,27 @@ export function PetsTab({ me, cfg, reload }: Props) {
         ))}
       </div>
 
+      {/* ───── ЗАПИСКИ И ОТКРЫТКИ ───── */}
+      <div className="grid grid-cols-2 gap-1.5">
+        <button
+          type="button"
+          onClick={openFridge}
+          className="relative flex items-center justify-center gap-1.5 rounded-2xl bg-white/5 px-2 py-2 text-[11px] font-medium text-lilac/85 ring-1 ring-white/15 transition active:scale-95"
+        >
+          <span className="text-base leading-none">🧲</span>
+          <span>Записки{notesLive.length ? ` (${notesLive.length})` : ''}</span>
+          {freshNotes > 0 && <span className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-coral ring-2 ring-ink" />}
+        </button>
+        <button
+          type="button"
+          onClick={() => setCardsOpen(true)}
+          className="flex items-center justify-center gap-1.5 rounded-2xl bg-white/5 px-2 py-2 text-[11px] font-medium text-lilac/85 ring-1 ring-white/15 transition active:scale-95"
+        >
+          <span className="text-base leading-none">🗺️</span>
+          <span>Открытки{cards.length ? ` (${cards.length})` : ''}</span>
+        </button>
+      </div>
+
       {/* ───── ЗАДАНИЯ ДНЯ (общие на двоих) + НАГРАДЫ ───── */}
       <div className="grid gap-2 rounded-2xl bg-ink/45 p-3 ring-1 ring-white/10">
         <div className="flex items-center justify-between">
@@ -1681,6 +1868,12 @@ export function PetsTab({ me, cfg, reload }: Props) {
                 )}
                 {walkRes.loc === 'fair' && <p className="mt-1 text-[11px] text-lilac/60">🦷 Сладости с ярмарки чуть испортили зубки</p>}
                 {walkRes.duo && <p className="mt-1 text-xs text-coral">Гуляли вместе — бонус за дуэт 💞</p>}
+                {lastCard && lastCard.loc === walkRes.loc && (
+                  <div className="mt-3 text-left">
+                    <p className="mb-1 text-center text-xs font-semibold text-gold">💌 Малыш принёс открытку!</p>
+                    <PostcardView card={lastCard} />
+                  </div>
+                )}
                 <button
                   type="button"
                   onClick={() => setWalkRes(null)}
@@ -1872,6 +2065,10 @@ export function PetsTab({ me, cfg, reload }: Props) {
           </div>
         </Portal>
       )}
+      {fridgeOpen && (
+        <FridgePanel me={me} notes={notesLive} now={now} busy={fridgeBusy} onAdd={(t, c) => void stickNote(t, c)} onRemove={(id) => void tearNote(id)} onClose={() => setFridgeOpen(false)} />
+      )}
+      {cardsOpen && <CardsAlbum cards={cards} onClose={() => setCardsOpen(false)} />}
     </section>
   );
 }

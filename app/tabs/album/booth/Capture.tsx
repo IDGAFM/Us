@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Camera, Check, ImagePlus, RefreshCw, X } from 'lucide-react';
+import { renderPetBitmap, type PetLook } from '../../pets/petBitmap';
 import { SHOTS } from './types';
 
 export interface Shot {
@@ -50,7 +51,7 @@ function applyFilter(ctx: CanvasRenderingContext2D, size: number, id: FilterId) 
   ctx.putImageData(img, 0, 0);
 }
 
-export function BmpView({ bmp, className }: { bmp: ImageBitmap | null; className?: string }) {
+export function BmpView({ bmp, className, style }: { bmp: ImageBitmap | null; className?: string; style?: CSSProperties }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const c = ref.current;
@@ -59,10 +60,24 @@ export function BmpView({ bmp, className }: { bmp: ImageBitmap | null; className
     c.height = bmp.height;
     c.getContext('2d')?.drawImage(bmp, 0, 0);
   }, [bmp]);
-  return <canvas ref={ref} className={className} />;
+  return <canvas ref={ref} className={className} style={style} />;
 }
 
-async function squareFromBitmap(src: ImageBitmap | HTMLVideoElement, sw: number, sh: number, mirror: boolean, filter: FilterId): Promise<Shot | null> {
+interface PetOverlay {
+  bmp: ImageBitmap;
+  side: 'left' | 'right';
+}
+const PET_W = 0.46; // ширина питомца в долях кадра
+const PET_PAD = 0.02;
+
+async function squareFromBitmap(
+  src: ImageBitmap | HTMLVideoElement,
+  sw: number,
+  sh: number,
+  mirror: boolean,
+  filter: FilterId,
+  pet?: PetOverlay | null,
+): Promise<Shot | null> {
   const S = 720;
   const cv = document.createElement('canvas');
   cv.width = cv.height = S;
@@ -77,6 +92,12 @@ async function squareFromBitmap(src: ImageBitmap | HTMLVideoElement, sw: number,
   ctx.drawImage(src, (sw - m) / 2, (sh - m) / 2, m, m, 0, 0, S, S);
   ctx.restore();
   applyFilter(ctx, S, filter);
+  if (pet) {
+    // питомец стоит у «шва» ленты: на левой половине справа, на правой — слева, так он оказывается между вами
+    const pw = S * PET_W;
+    const ph = (pw * pet.bmp.height) / pet.bmp.width;
+    ctx.drawImage(pet.bmp, pet.side === 'left' ? S - pw - S * PET_PAD : S * PET_PAD, S - ph - S * PET_PAD, pw, ph);
+  }
   const blob = await new Promise<Blob | null>((res) => cv.toBlob(res, 'image/jpeg', 0.88));
   if (!blob) return null;
   return { blob, bmp: await createImageBitmap(cv) };
@@ -87,11 +108,13 @@ interface Props {
   side: 'left' | 'right';
   /** Кадры партнёра для «стыковки» (пусто, если снимаем первыми). */
   ghost: (ImageBitmap | null)[];
+  /** Питомец пары (в актуальном окрасе и одежде) — можно поставить рядом на снимке. */
+  pet?: PetLook | null;
   onDone: (shots: Shot[]) => void;
   onCancel: () => void;
 }
 
-export function Capture({ side, ghost, onDone, onCancel }: Props) {
+export function Capture({ side, ghost, pet, onDone, onCancel }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -106,6 +129,24 @@ export function Capture({ side, ghost, onDone, onCancel }: Props) {
   const [filter, setFilter] = useState<FilterId>('none');
   const filterRef = useRef(filter);
   filterRef.current = filter;
+  const [petBmp, setPetBmp] = useState<ImageBitmap | null>(null);
+  const [withPet, setWithPet] = useState(true);
+  const petRef = useRef<PetOverlay | null>(null);
+  petRef.current = withPet && petBmp ? { bmp: petBmp, side } : null;
+  const petKey = pet ? `${pet.species}|${pet.coat}|${pet.accessory}|${pet.outfit}|${pet.stage}` : '';
+  useEffect(() => {
+    if (!pet) {
+      setPetBmp(null);
+      return;
+    }
+    let alive = true;
+    void renderPetBitmap(pet).then((b) => alive && setPetBmp(b));
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [petKey]);
+
   const [shots, setShots] = useState<(Shot | null)[]>(() => Array(SHOTS).fill(null));
   const [cur, setCur] = useState(0);
   const [count, setCount] = useState(0);
@@ -168,7 +209,7 @@ export function Capture({ side, ghost, onDone, onCancel }: Props) {
   const grab = async (): Promise<Shot | null> => {
     const v = videoRef.current;
     if (!v || !v.videoWidth) return null;
-    return squareFromBitmap(v, v.videoWidth, v.videoHeight, facingRef.current === 'user', filterRef.current);
+    return squareFromBitmap(v, v.videoWidth, v.videoHeight, facingRef.current === 'user', filterRef.current, petRef.current);
   };
 
   const run = async (list: number[]) => {
@@ -205,7 +246,7 @@ export function Capture({ side, ghost, onDone, onCancel }: Props) {
     if (!file || !missing.length) return;
     try {
       const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' } as ImageBitmapOptions);
-      const s = await squareFromBitmap(bmp, bmp.width, bmp.height, false, filterRef.current);
+      const s = await squareFromBitmap(bmp, bmp.width, bmp.height, false, filterRef.current, petRef.current);
       const idx = missing[0];
       if (s) {
         setShots((prev) => prev.map((x, k) => (k === idx ? s : x)));
@@ -229,6 +270,14 @@ export function Capture({ side, ghost, onDone, onCancel }: Props) {
         style={{ transform: facing === 'user' ? 'scaleX(-1)' : undefined, filter: css }}
       />
       {shown && <BmpView bmp={shown} className="absolute inset-0 h-full w-full object-cover" />}
+      {!shown && withPet && petBmp && (
+        <BmpView
+          bmp={petBmp}
+          className="pointer-events-none absolute h-auto drop-shadow-[0_2px_6px_rgba(0,0,0,.35)]"
+          // та же геометрия, что и при «запекании» в кадр
+          style={{ width: `${PET_W * 100}%`, bottom: `${PET_PAD * 100}%`, [side === 'left' ? 'right' : 'left']: `${PET_PAD * 100}%` }}
+        />
+      )}
       {count > 0 && <div className="absolute inset-0 grid place-items-center text-8xl font-bold text-white drop-shadow-[0_2px_12px_rgba(0,0,0,.6)]">{count}</div>}
       {flash && <div className="absolute inset-0 bg-white" />}
       {camErr && <div className="absolute inset-0 grid place-items-center p-3 text-center text-xs text-lilac/80">{camErr}</div>}
@@ -300,6 +349,11 @@ export function Capture({ side, ghost, onDone, onCancel }: Props) {
             {f.label}
           </button>
         ))}
+        {petBmp && (
+          <button onClick={() => setWithPet((v) => !v)} disabled={running} className={`${chip} ${withPet ? 'bg-gold text-ink font-semibold' : ''}`}>
+            🐾 Питомец
+          </button>
+        )}
         <button onClick={() => setFacing((f) => (f === 'user' ? 'environment' : 'user'))} disabled={running} className={chip} aria-label="Сменить камеру">
           <RefreshCw size={14} />
         </button>

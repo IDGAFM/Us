@@ -8,6 +8,8 @@ import { Capture, type Shot } from './Capture';
 import { Decorate, type Editable } from './Decorate';
 import { StripCanvas } from './StripCanvas';
 import { StripMetaEditor, extractWeatherCities, type BoothTrack } from './StripMetaEditor';
+import { isEggAt, parsePet, stageInfo } from '../../pets/logic';
+import type { PetLook } from '../../pets/petBitmap';
 import { SHOTS, THEMES, esc, parseStrips, uid, type Strip, type ThemeId } from './types';
 
 interface Props {
@@ -33,6 +35,12 @@ const chip = 'flex items-center gap-1.5 rounded-full px-3.5 py-2 text-sm ring-1 
 export function Booth({ me, cfg, sb, tracks, reloadCfg, sync, notify, toAlbum }: Props) {
   const strips = useMemo(() => parseStrips(cfg), [cfg]);
   const homeCities = useMemo(() => extractWeatherCities(cfg), [cfg]);
+  // Питомец пары: тот же окрас/шапка/одежда, что сейчас в гостиной (яйцо в кадр не ставим)
+  const petLook = useMemo<PetLook | null>(() => {
+    const p = parsePet(cfg.pet_state);
+    if (!p || isEggAt(p, Date.now())) return null;
+    return { species: p.species, coat: p.coat, accessory: p.accessory, outfit: p.outfit, stage: stageInfo(p, Date.now()).stage.id };
+  }, [cfg.pet_state]);
   const [setup, setSetup] = useState(false);
   const [draft, setDraft] = useState<{ style: ThemeId; title: string; sub: string; song: string }>({
     style: 'classic',
@@ -235,6 +243,7 @@ export function Booth({ me, cfg, sb, tracks, reloadCfg, sync, notify, toAlbum }:
         <Capture
           side={shoot.mode === 'new' ? 'left' : 'right'}
           ghost={shoot.mode === 'reply' ? shoot.ghost : []}
+          pet={petLook}
           onDone={(shots) => void onShotsDone(shots)}
           onCancel={() => setShoot(null)}
         />
