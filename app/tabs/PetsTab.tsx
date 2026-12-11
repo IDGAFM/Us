@@ -37,6 +37,7 @@ interface Props {
 }
 
 import { CutePetAvatar, PetEgg } from './pets/Avatar';
+import { BedPet } from './pets/BedPet';
 import { BathGame, TeethGame, WalkGame } from './pets/CareGames';
 import { CupsGame, type GameKind, GAMES, MemoryGame, RainGame } from './pets/MiniGames';
 import { FoodPanel, StatPill, WalkPicker, WardrobePanel } from './pets/Panels';
@@ -249,6 +250,10 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
     cozy: boolean;
   } | null>(null);
   const [potting, setPotting] = useState(false);
+  /** 0 — не ест, 1 — идёт к миске, 2 — жуёт */
+  const [eatStage, setEatStage] = useState<0 | 1 | 2>(0);
+  const [bowlFood, setBowlFood] = useState<string | null>(null);
+  const eatTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
 
   const flash = (text: string) => {
     const id = Date.now() + Math.random();
@@ -339,7 +344,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
       spawnBurst('♥', 2, s.x);
     } else if (s.kind === 'feed') {
       triggerReaction('eat');
-      spawnBurst(s.emoji ?? '🍖', 3);
+      startEat(s.emoji ?? '🍖');
       flash(`Половинка угощает ${nm} ${s.emoji ?? ''}`);
     } else if (s.kind === 'hug') {
       triggerReaction('love');
@@ -378,6 +383,29 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
     setShowWalks(false);
   };
 
+  /** Кухонная сценка: бежит к миске, еда падает, жуёт, крошки и сердечки */
+  const startEat = (emoji: string) => {
+    eatTimers.current.forEach(clearTimeout);
+    setRoom('kitchen');
+    setEatStage(1);
+    setBowlFood(emoji);
+    const at = (ms: number, fn: () => void) => eatTimers.current.push(setTimeout(fn, ms));
+    at(1100, () => setEatStage(2));
+    at(1500, () => spawnBurst('✨', 2, 18));
+    at(2100, () => spawnBurst('💛', 2, 20));
+    at(2700, () => spawnBurst('✨', 2, 16));
+    at(3500, () => {
+      setBowlFood(null);
+      setEatStage(0);
+    });
+  };
+  useEffect(() => () => eatTimers.current.forEach(clearTimeout), []);
+
+  /* уложили спать (мы или половинка, или зашли — а он уже спит) → идём в спальню */
+  useEffect(() => {
+    if (pet?.sleeping) setRoom('bedroom');
+  }, [pet?.sleeping]); // eslint-disable-line
+
   const handleFeed = (treat: Treat) => {
     if (!pet) return;
     if (computeLiveStats(pet, Date.now()).hunger >= 96) {
@@ -385,7 +413,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
       return;
     }
     triggerReaction('eat');
-    spawnBurst(treat.emoji, 4);
+    startEat(treat.emoji);
     if ((treat.joy ?? 0) < 0) flash(`${pet.name} морщится — это не его любимое 😖`);
     else if (treat.fav) flash(`${pet.name} в восторге — любимое! ❤️`);
     buzz(18);
@@ -817,16 +845,6 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
   if (!pet) {
     return (
       <section className={card + ' grid gap-4'}>
-        <style>{`
-          @keyframes pet-breathe { 0%,100%{transform:scaleY(1)} 50%{transform:scaleY(1.028)} }
-          @keyframes pet-breathe-slow { 0%,100%{transform:scaleY(1)} 50%{transform:scaleY(1.02)} }
-          @keyframes pet-tail { 0%,100%{transform:rotate(-5deg)} 50%{transform:rotate(8deg)} }
-          @keyframes pet-tail-fast { 0%,100%{transform:rotate(-12deg)} 50%{transform:rotate(14deg)} }
-          @keyframes pet-ear-l { 0%,90%,100%{transform:rotate(0deg)} 94%{transform:rotate(-7deg)} }
-          @keyframes pet-ear-r { 0%,86%,100%{transform:rotate(0deg)} 91%{transform:rotate(7deg)} }
-          @keyframes pet-blink { 0%,94%,100%{transform:scaleY(1)} 97%{transform:scaleY(0.08)} }
-        `}</style>
-
         <PageGuide page="petStart" />
 
         <div className="text-center">
@@ -931,13 +949,6 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
     return (
       <section className={card + ' grid gap-3'}>
         <style>{`
-          @keyframes pet-egg-wobble {
-            0%,100% { transform: rotate(0deg); }
-            20% { transform: rotate(-5deg); }
-            40% { transform: rotate(4deg); }
-            60% { transform: rotate(-2deg); }
-            80% { transform: rotate(1deg); }
-          }
           @keyframes pet-float-up {
             0% { transform: translateY(0px) scale(0.7); opacity: 0; }
             20% { opacity: 1; }
@@ -1046,9 +1057,11 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
     };
   })();
 
-  const mood: 'happy' | 'love' | 'sleep' | 'hungry' | 'normal' = pet.sleeping
+  const mood: 'happy' | 'love' | 'sleep' | 'hungry' | 'normal' | 'eat' = pet.sleeping
     ? 'sleep'
-    : reaction === 'love'
+    : eatStage === 2 && room === 'kitchen'
+      ? 'eat'
+      : reaction === 'love'
       ? 'love'
       : reaction === 'eat'
         ? 'happy'
@@ -1058,6 +1071,8 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
             ? 'happy'
             : 'normal';
 
+  const lying = pet.sleeping && room === 'bedroom';
+  const eatingNow = eatStage > 0 && room === 'kitchen' && !pet.sleeping;
   const awakeHere = !pet.sleeping && !isEggAt(pet, now);
   const dancing = music && awakeHere && room === 'living' && !potting && !hop;
   const postman = unreadLetter && awakeHere && room === 'living';
@@ -1094,13 +1109,6 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
           75%      { transform: translate(2px,-9px) rotate(1deg) scale(0.99,1.02); animation-timing-function: cubic-bezier(.6,0,.7,.4); }
         }
         @media (prefers-reduced-motion: reduce) { .pet-dancing { animation-duration: 2.4s !important; } }
-        @keyframes pet-breathe { 0%,100%{transform:scaleY(1)} 50%{transform:scaleY(1.028)} }
-        @keyframes pet-breathe-slow { 0%,100%{transform:scaleY(1)} 50%{transform:scaleY(1.02)} }
-        @keyframes pet-tail { 0%,100%{transform:rotate(-5deg)} 50%{transform:rotate(8deg)} }
-        @keyframes pet-tail-fast { 0%,100%{transform:rotate(-12deg)} 50%{transform:rotate(14deg)} }
-        @keyframes pet-ear-l { 0%,90%,100%{transform:rotate(0deg)} 94%{transform:rotate(-7deg)} }
-        @keyframes pet-ear-r { 0%,86%,100%{transform:rotate(0deg)} 91%{transform:rotate(7deg)} }
-        @keyframes pet-blink { 0%,94%,100%{transform:scaleY(1)} 97%{transform:scaleY(0.08)} }
         @keyframes pet-float-up {
           0% { transform: translateY(0px) scale(0.7); opacity: 0; }
           20% { opacity: 1; }
@@ -1112,9 +1120,10 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
           100% { transform: translate(14px, -34px) scale(1.15); opacity: 0; }
         }
         @keyframes pet-hop {
-          0% { transform: translateY(0); }
-          40% { transform: translateY(-14px); }
-          100% { transform: translateY(0); }
+          0%   { transform: translateY(0) scale(1.03,.96); animation-timing-function: cubic-bezier(.2,.8,.3,1); }
+          38%  { transform: translateY(-16px) scale(.98,1.03); animation-timing-function: cubic-bezier(.6,0,.8,.4); }
+          72%  { transform: translateY(0) scale(1.03,.96); animation-timing-function: ease-out; }
+          100% { transform: translateY(0) scale(1,1); }
         }
         @keyframes pet-glow {
           0%,100% { opacity: 0.6; transform: scale(0.94); }
@@ -1124,7 +1133,6 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
           0% { opacity: 1; transform: translate(0, 0) scale(1); }
           100% { opacity: 0; transform: translate(70px, -50px) scale(0.55); }
         }
-        @keyframes pet-twinkle { 0%,100% { opacity: 0.4; } 50% { opacity: 1; } }
         @keyframes pet-pop {
           0% { transform: scale(0.82); opacity: 0; }
           100% { transform: scale(1); opacity: 1; }
@@ -1133,6 +1141,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
           0% { transform: translateY(-12vh) rotate(0deg); opacity: 1; }
           100% { transform: translateY(112vh) rotate(360deg); opacity: 0.9; }
         }
+        @keyframes bed-settle { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: none; } }
         @keyframes pet-fade { 0% { opacity: 0; } 100% { opacity: 1; } }
         @keyframes pet-to-toilet {
           0% { transform: translateX(0); }
@@ -1144,14 +1153,29 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
         @keyframes walk-scroll { from { transform: translateX(0); } to { transform: translateX(-360px); } }
         @keyframes walk-drift { from { left: 108%; } to { left: -18%; } }
         @keyframes walk-bob {
-          0%,100% { transform: translateY(0) rotate(-1.5deg); }
-          50% { transform: translateY(-5px) rotate(1.5deg); }
+          0%,100% { transform: translateY(0) rotate(-1deg); }
+          50% { transform: translateY(-4px) rotate(1deg); }
         }
         @keyframes walk-snow { 0% { transform: translate(0, -10px); } 100% { transform: translate(14px, 290px); } }
         @keyframes walk-wave { 0%,100% { transform: translateX(0); } 50% { transform: translateX(-18px); } }
         @keyframes walk-spin { to { transform: rotate(360deg); } }
         @keyframes walk-float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
         @keyframes walk-car { from { transform: translateX(420px); } to { transform: translateX(-120px); } }
+        @keyframes food-eat {
+          0% { transform: translateY(-150px) scale(.7); opacity: 0; }
+          18% { transform: translateY(0) scale(1.15); opacity: 1; }
+          24% { transform: translateY(-5px) scale(1); }
+          30%, 38%, 46%, 54%, 62%, 70% { transform: translateY(-3px) scale(var(--s, 1)) rotate(-8deg); }
+          34%, 42%, 50%, 58%, 66%, 74% { transform: translateY(0) scale(var(--s, 1)) rotate(8deg); }
+          100% { transform: translateY(2px) scale(.15); opacity: 0; }
+        }
+        @keyframes walk-dust { 0% { transform: translateX(0) scale(.5); opacity: 0; } 20% { opacity: .7; } 100% { transform: translateX(-46px) translateY(-10px) scale(1.4); opacity: 0; } }
+        @keyframes pet-nod { 0%,100% { transform: translateY(0) rotate(0deg); } 50% { transform: translateY(6px) rotate(-3deg); } }
+        @keyframes bowl-drop { 0% { transform: translateY(-120px) scale(.6); opacity: 0; } 70% { opacity: 1; } 100% { transform: translateY(0) scale(1); opacity: 1; } }
+        @keyframes room-mote { 0%,100% { transform: translate(0,0); opacity: .1; } 50% { transform: translate(10px,-14px); opacity: .85; } }
+        @keyframes star-shoot { 0% { transform: translate(60px,10px); opacity: 0; } 4% { opacity: 1; } 14% { transform: translate(210px,70px); opacity: 0; } 100% { transform: translate(210px,70px); opacity: 0; } }
+        @keyframes bath-bubble { 0% { transform: translateY(0) scale(.5); opacity: 0; } 20% { opacity: .9; } 100% { transform: translateY(-46px) scale(1.15); opacity: 0; } }
+        @keyframes pet-shake { 0%,100% { transform: rotate(0); } 15% { transform: rotate(-9deg); } 30% { transform: rotate(9deg); } 45% { transform: rotate(-7deg); } 60% { transform: rotate(7deg); } 75% { transform: rotate(-3deg); } }
         @keyframes bath-drop { 0% { transform: translateY(0); opacity: 0; } 20% { opacity: 1; } 100% { transform: translateY(150px); opacity: 0; } }
       `}</style>
 
@@ -1352,6 +1376,25 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
         )}
         {dancing && <MusicNotes />}
 
+        {potting && (
+          <div className="pointer-events-none absolute top-[4.2rem] right-3 z-20" style={{ animation: 'pet-pop 0.3s ease-out' }}>
+            <div className="rounded-2xl rounded-br-sm bg-white/90 px-2.5 py-1.5 text-[11px] font-medium text-[#2A1B24] shadow-lg">Не подглядывай! 🙈</div>
+          </div>
+        )}
+
+        {/* Угощение в миске: падает, подпрыгивает при каждом укусе и постепенно «съедается» */}
+        {eatStage > 0 && room === 'kitchen' && bowlFood && (
+          <div className="pointer-events-none absolute z-[4]" style={{ left: 'calc(23% - 17px)', bottom: 24 }}>
+            <span
+              key={bowlFood}
+              className="block text-[32px] leading-none drop-shadow-lg"
+              style={{ animation: 'food-eat 3.4s ease-in-out both' }}
+            >
+              {bowlFood}
+            </span>
+          </div>
+        )}
+
         {/* Свечение: пара рядом / высокий уровень */}
         <div className="pointer-events-none absolute top-[46%] left-1/2 -translate-x-1/2 -translate-y-1/2">
           <div
@@ -1363,18 +1406,15 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
         {/* Zzz во сне */}
         {pet.sleeping && (
           <>
-            <span
-              style={{ animation: 'pet-zzz 2.6s ease-out infinite' }}
-              className="pointer-events-none absolute top-14 right-28 z-10 font-hand text-xl font-bold text-indigo-200/80"
-            >
-              z
-            </span>
-            <span
-              style={{ animation: 'pet-zzz 2.6s ease-out 1.1s infinite' }}
-              className="pointer-events-none absolute top-10 right-24 z-10 font-hand text-2xl font-bold text-indigo-200/80"
-            >
-              Z
-            </span>
+            {[0, 1, 2].map((i) => (
+              <span
+                key={i}
+                style={{ animation: `pet-zzz 3s ease-out ${i * 1}s infinite`, right: lying ? `${8 + i * 3}%` : `${28 + i}%`, top: lying ? `${28 - i * 2}%` : '3.5rem' }}
+                className="pointer-events-none absolute z-10 font-hand font-bold text-indigo-200/85"
+              >
+                <span style={{ fontSize: 16 + i * 6 }}>{i === 2 ? 'Z' : 'z'}</span>
+              </span>
+            ))}
           </>
         )}
 
@@ -1383,18 +1423,46 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
           {pet.sleeping ? 'Нажми, чтобы разбудить' : 'Погладь меня ♥'}
         </span>
 
+        {lying && (
+          <BedPet species={pet.species} coat={pet.coat} accessory={pet.accessory} outfit={pet.outfit} stage={grow.stage.id} />
+        )}
+        {!lying && (
+          <>
         {/* Сам питомец (растёт с уровнем) */}
-        <div className="relative z-[1]" style={{ transform: `scale(${petScale})`, transformOrigin: '50% 92%' }}>
+        <div
+          className="relative z-[2]"
+          style={{
+            transform: `translateX(${lying ? 4 : eatingNow ? -58 : 0}px)`,
+            transition: `transform ${lying || pet.sleeping ? 1.5 : 1}s cubic-bezier(.45,.05,.3,1)`,
+          }}
+        >
+        <div
+          style={{
+            transform: `translateY(${lying ? -98 : 0}px)`,
+            transition: 'transform 1.3s cubic-bezier(.34,1.5,.64,1)',
+          }}
+        >
+        <div
+          style={{
+            transform: lying
+              ? `rotate(90deg) scale(${petScale * 0.62})`
+              : `rotate(${eatingNow ? -3 : 0}deg) scale(${petScale})`,
+            transformOrigin: '50% 92%',
+            transition: 'transform 1.4s cubic-bezier(.45,.05,.3,1)',
+          }}
+        >
           <div
             className="relative"
             style={
-              hop
-                ? { animation: 'pet-hop 0.45s ease-out' }
+              hop && !lying
+                ? { animation: 'pet-hop 0.5s linear', transformOrigin: '50% 100%' }
                 : potting
                   ? { animation: 'pet-to-toilet 3.2s ease-in-out forwards' }
-                  : dancing
-                    ? { animation: 'pet-dance 1.1s linear infinite', transformOrigin: '50% 100%', willChange: 'transform' }
-                    : undefined
+                  : eatStage === 2 && room === 'kitchen'
+                    ? { animation: 'pet-nod 0.8s cubic-bezier(.37,0,.63,1) infinite', transformOrigin: '50% 100%' }
+                    : dancing
+                      ? { animation: 'pet-dance 1.1s linear infinite', transformOrigin: '50% 100%', willChange: 'transform' }
+                      : undefined
             }
           >
             <CutePetAvatar
@@ -1406,6 +1474,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
               squish={squish}
               stage={grow.stage.id}
               dirty={live.hygiene < 35}
+              cozy={lying}
             />
             {dancing && <Headphones species={pet.species} />}
             {postman && (
@@ -1421,6 +1490,11 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
             )}
           </div>
         </div>
+        </div>
+        </div>
+
+          </>
+        )}
 
         {/* Всплывающие сердечки и вкусняшки */}
         {particles.map((pt) => (

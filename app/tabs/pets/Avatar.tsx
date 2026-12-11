@@ -1,4 +1,5 @@
-import { type ReactNode, useRef } from 'react';
+import { memo, type ReactNode, useRef } from 'react';
+import { ensurePetMotion } from './petMotion';
 import { HATS } from './items';
 import { COATS } from './species';
 import { type AccessoryId, type CoatId, type OutfitId, type Species } from './types';
@@ -314,7 +315,7 @@ export function HatArt({ id }: { id: AccessoryId }) {
 
 export type Stage = 'baby' | 'kid' | 'adult';
 
-export function CutePetAvatar({
+function CutePetAvatarBase({
   species,
   coat,
   accessory,
@@ -324,19 +325,29 @@ export function CutePetAvatar({
   stage = 'adult',
   foam = 0,
   dirty = false,
+  cozy = false,
+  className = 'mx-auto h-52 w-56',
+  still = false,
 }: {
   species: Species;
   coat: CoatId;
   accessory: AccessoryId;
   outfit?: OutfitId;
-  mood: 'happy' | 'love' | 'sleep' | 'hungry' | 'normal';
+  mood: 'happy' | 'love' | 'sleep' | 'hungry' | 'normal' | 'eat';
   squish: boolean;
   stage?: Stage;
   /** 0..1 — сколько пены на питомце (купание) */
   foam?: number;
   /** грязные пятнышки и запах */
   dirty?: boolean;
+  /** ночной колпачок (когда лежит в кроватке) */
+  cozy?: boolean;
+  /** размеры обёртки (по умолчанию 224×208) */
+  className?: string;
+  /** без собственного дыхания (когда им управляет родитель) */
+  still?: boolean;
 }) {
+  ensurePetMotion();
   // Уникальные id градиентов: иначе несколько аватаров на странице берут цвета у первого SVG
   const uid = useRef(`pet${Math.random().toString(36).slice(2, 9)}`).current;
   const g = (n: string) => `${uid}-${n}`;
@@ -344,7 +355,7 @@ export function CutePetAvatar({
 
   const p = COATS[coat];
   const s = species;
-  const joyful = mood === 'happy' || mood === 'love';
+  const joyful = mood === 'happy' || mood === 'love' || mood === 'eat';
   const white = '#FFFDF9';
   const dark = '#2A1B24';
   const foxDark = '#3B2820';
@@ -557,10 +568,10 @@ export function CutePetAvatar({
     // Крылышки-ласты по бокам, машут когда радуется
     frontPaws = (
       <g>
-        <g style={{ transformOrigin: '72px 122px', animation: joyful ? 'pet-ear-l 0.6s ease-in-out infinite' : undefined }}>
+        <g style={{ transformOrigin: '72px 122px', animation: joyful ? 'pet-flap-l 0.7s cubic-bezier(.37,0,.63,1) infinite' : undefined }}>
           <ellipse cx="66" cy="144" rx="9" ry="26" transform="rotate(20 66 144)" fill={url('body')} />
         </g>
-        <g style={{ transformOrigin: '148px 122px', animation: joyful ? 'pet-ear-r 0.6s ease-in-out infinite' : undefined }}>
+        <g style={{ transformOrigin: '148px 122px', animation: joyful ? 'pet-flap-r 0.7s cubic-bezier(.37,0,.63,1) infinite' : undefined }}>
           <ellipse cx="154" cy="144" rx="9" ry="26" transform="rotate(-20 154 144)" fill={url('body')} />
         </g>
       </g>
@@ -604,7 +615,7 @@ export function CutePetAvatar({
   /* ── УШИ ── */
   const earAnim = (side: 'l' | 'r', o: string, dur: string) => ({
     transformOrigin: o,
-    animation: `pet-ear-${side} ${dur} ease-in-out infinite`,
+    animation: `pet-ear-${side} ${dur} linear infinite`,
   });
   let ears: ReactNode = null;
   if (s === 'cat') {
@@ -1005,11 +1016,13 @@ export function CutePetAvatar({
   const headTop = s === 'bunny' || s === 'hamster' ? 54 : s === 'bear' || s === 'panda' ? 50 : s === 'fox' ? 44 : 48;
 
   return (
+    <div className={`pet-root ${still ? 'pet-root--still' : mood === 'sleep' ? 'pet-root--sleep' : ''} ${className}`}>
     <svg
       viewBox="0 0 220 205"
-      className={`mx-auto h-52 w-56 select-none overflow-visible transition-transform duration-200 ${
-        squish ? 'scale-x-[1.08] scale-y-[0.91]' : 'scale-100'
+      className={`block h-full w-full select-none overflow-visible transition-transform duration-300 ease-out ${
+        squish ? 'scale-x-[1.07] scale-y-[0.92]' : 'scale-100'
       }`}
+      style={{ transformOrigin: '50% 90%' }}
     >
       <defs>
         <clipPath id={g('bodyclip')}>
@@ -1057,20 +1070,14 @@ export function CutePetAvatar({
             mood === 'sleep'
               ? 'none'
               : joyful
-                ? `pet-tail-fast ${s === 'dog' ? '0.45s' : '0.85s'} ease-in-out infinite`
-                : 'pet-tail 2.4s ease-in-out infinite',
+                ? `pet-tail-fast ${s === 'dog' ? '0.5s' : '0.9s'} cubic-bezier(.37,0,.63,1) infinite`
+                : 'pet-tail 2.8s cubic-bezier(.37,0,.63,1) infinite',
         }}
       >
         {tail}
       </g>
 
-      <g
-        style={{
-          transformOrigin: '110px 182px',
-          animation:
-            mood === 'sleep' ? 'pet-breathe-slow 3.8s ease-in-out infinite' : 'pet-breathe 2.6s ease-in-out infinite',
-        }}
-      >
+      <g>
         <OutfitBack outfit={outfit} />
         {hindFeet}
         <path d={BODY[s]} fill={url('body')} />
@@ -1161,7 +1168,13 @@ export function CutePetAvatar({
         )}
 
         {whiskers}
-        {snout}
+        <g style={mood === 'eat' ? { transformBox: 'fill-box', transformOrigin: '50% 20%', animation: 'pet-chew 0.42s cubic-bezier(.37,0,.63,1) infinite' } : undefined}>{snout}</g>
+        {mood === 'eat' && (
+          <g fill="#FF7A93" opacity="0.5" style={{ animation: 'pet-twinkle 0.42s ease-in-out infinite' }}>
+            <ellipse cx={blush.x - 2} cy={blush.y + 2} rx="10" ry="6" />
+            <ellipse cx={mirrorX(blush.x) + 2} cy={blush.y + 2} rx="10" ry="6" />
+          </g>
+        )}
 
         {accessory === 'bow' && (
           <g transform={`translate(140, ${headTop + 8}) rotate(18)`}>
@@ -1205,6 +1218,16 @@ export function CutePetAvatar({
           </g>
         )}
 
+        {cozy && mood === 'sleep' && !HATS.includes(accessory) && stage !== 'baby' && (
+          <g transform={`translate(110, ${headTop + 4})`}>
+            <path d="M -27 6 C -26 -20, 10 -34, 34 -8 C 40 -2, 38 6, 30 8 Z" fill="#7B8CFF" />
+            <path d="M -27 6 C -26 -20, 10 -34, 34 -8" fill="none" stroke="#A9B6FF" strokeWidth="2" strokeLinecap="round" opacity="0.7" />
+            <rect x="-30" y="2" width="64" height="9" rx="4.5" fill="#FFFFFF" />
+            <circle cx="40" cy="2" r="7" fill="#FFFFFF" />
+            <path d="M -12 -8 l 2 4 l 4.4 .6 l -3.2 3 l .8 4.4 l -4 -2.2 l -4 2.2 l .8 -4.4 l -3.2 -3 l 4.4 -.6 z" fill="#FFE27A" transform="translate(6 -4) scale(.8)" />
+          </g>
+        )}
+
         {/* Запах: пора купаться */}
         {dirty && (
           <g fill="none" stroke="#8FB04A" strokeWidth="2.4" strokeLinecap="round" style={{ animation: 'pet-twinkle 1.6s ease-in-out infinite' }}>
@@ -1224,11 +1247,16 @@ export function CutePetAvatar({
           ))}
       </g>
     </svg>
+    </div>
   );
 }
 
+/** memo: useNow тикает каждую секунду, а аватар — тяжёлый SVG; без memo он перерисовывался впустую */
+export const CutePetAvatar = memo(CutePetAvatarBase);
+
 /* ───────────────────── ЯЙЦО ───────────────────── */
 export function PetEgg({ coat, progress, shake }: { coat: CoatId; progress: number; shake: boolean }) {
+  ensurePetMotion();
   const uid = useRef(`egg${Math.random().toString(36).slice(2, 9)}`).current;
   const p = COATS[coat];
   const speed = progress > 0.9 ? 0.5 : progress > 0.6 ? 1.1 : 2.4;
@@ -1252,7 +1280,7 @@ export function PetEgg({ coat, progress, shake }: { coat: CoatId; progress: numb
       <g
         style={{
           transformOrigin: '110px 180px',
-          animation: `pet-egg-wobble ${shake ? 0.35 : speed}s ease-in-out infinite`,
+          animation: `pet-egg-wobble ${shake ? 0.4 : speed}s cubic-bezier(.37,0,.63,1) infinite`,
         }}
       >
         <path

@@ -12,6 +12,48 @@ export const Stars = ({ list, op = 0.9 }: { list: number[][]; op?: number }) => 
   </g>
 );
 
+
+/** Гирлянда с разноцветными лампочками */
+export const FairyLights = ({ y = 10, sag = 22, n = 11 }: { y?: number; sag?: number; n?: number }) => {
+  const cols = ['#FF8FA3', '#FFD58A', '#7FD6C2', '#A594FF', '#7FB8FF'];
+  const pts = Array.from({ length: n }, (_, i) => {
+    const t = (i + 0.5) / n;
+    return [t * 360, y + 4 * Math.sin(t * Math.PI) * 0 + sag * 4 * t * (1 - t)] as const;
+  });
+  return (
+    <g>
+      <path d={`M 0 ${y} Q 180 ${y + sag * 2} 360 ${y}`} fill="none" stroke="#3A2A4A" strokeOpacity="0.6" strokeWidth="1.5" />
+      {pts.map(([x, yy], i) => (
+        <g key={i}>
+          <circle cx={x} cy={yy + 5} r="9" fill={cols[i % 5]} opacity="0.18" style={{ animation: `pet-twinkle ${1.6 + (i % 4) * 0.5}s ease-in-out ${i * 0.17}s infinite` }} />
+          <circle cx={x} cy={yy + 5} r="3.2" fill={cols[i % 5]} style={{ animation: `pet-twinkle ${1.6 + (i % 4) * 0.5}s ease-in-out ${i * 0.17}s infinite` }} />
+        </g>
+      ))}
+    </g>
+  );
+};
+
+/** Пылинки в луче света */
+export const Motes = ({ list }: { list: number[][] }) => (
+  <g fill="#FFF6D6">
+    {list.map(([x, y, r], i) => (
+      <circle key={i} cx={x} cy={y} r={r} style={{ animation: `room-mote ${6 + (i % 4) * 1.5}s ease-in-out ${i * 0.7}s infinite` }} />
+    ))}
+  </g>
+);
+
+export const WallClock = ({ x, y }: { x: number; y: number }) => (
+  <g transform={`translate(${x} ${y})`}>
+    <circle r="15" fill="#FFF8EA" stroke="#C9A06E" strokeWidth="3" />
+    {Array.from({ length: 12 }, (_, i) => (
+      <line key={i} x1="0" y1="-12" x2="0" y2={i % 3 ? -11 : -9.5} stroke="#8A6F4A" strokeWidth="1.2" transform={`rotate(${i * 30})`} />
+    ))}
+    <line x1="0" y1="0" x2="0" y2="-8" stroke="#5A424E" strokeWidth="2.4" strokeLinecap="round" style={{ animation: 'walk-spin 720s linear infinite', transformOrigin: '0 0' }} />
+    <line x1="0" y1="0" x2="0" y2="-11.5" stroke="#E5629A" strokeWidth="1.6" strokeLinecap="round" style={{ animation: 'walk-spin 60s linear infinite', transformOrigin: '0 0' }} />
+    <circle r="1.8" fill="#5A424E" />
+  </g>
+);
+
 export function LivingArt({
   night,
   weather,
@@ -147,6 +189,17 @@ export function LivingArt({
         <path d="M 24 124 L 56 124 L 50 100 L 30 100 Z" fill="#FFE2A8" />
       </g>
 
+      {/* большое растение */}
+      <g transform="translate(206 206)">
+        <path d="M -16 0 L -12 -26 L 12 -26 L 16 0 Z" fill="#E58F6B" />
+        <rect x="-14" y="-30" width="28" height="6" rx="3" fill="#C96F4C" />
+        {[[-18, -64, -30], [-6, -78, -10], [8, -72, 14], [20, -56, 34], [0, -52, 0]].map(([x, y, r], i) => (
+          <path key={i} d={`M 0 -28 Q ${x} ${y + 24} ${x} ${y}`} stroke="#4FA86B" strokeWidth="9" strokeLinecap="round" fill="none" style={{ transformOrigin: '0 -28px', animation: `pet-ear-${i % 2 ? 'r' : 'l'} ${5 + i}s ease-in-out infinite` }} transform={`rotate(${r * 0.3})`} />
+        ))}
+      </g>
+      <FairyLights y={6} sag={14} n={12} />
+      <Motes list={[[60, 60, 1.6], [96, 110, 1.2], [150, 90, 1.4], [210, 140, 1.1], [300, 100, 1.5]]} />
+
       {/* ковёр */}
       <ellipse cx="180" cy="252" rx="132" ry="21" fill="#C94F6E" opacity="0.55" />
       <ellipse cx="180" cy="252" rx="104" ry="15" fill="none" stroke="#FFD58A" strokeOpacity="0.5" strokeWidth="2" strokeDasharray="6 5" />
@@ -157,6 +210,7 @@ export function LivingArt({
 export function KitchenArt({
   night,
   full,
+  bowlFood,
   weather,
   notes = [],
   fresh = 0,
@@ -164,6 +218,7 @@ export function KitchenArt({
 }: {
   night: boolean;
   full: boolean;
+  bowlFood?: string | null;
   weather?: WeatherKind | null;
   notes?: FridgeNote[];
   fresh?: number;
@@ -194,6 +249,7 @@ export function KitchenArt({
       <rect y="98" width="360" height="62" fill="url(#kt-tile)" />
       <rect y="204" width="360" height="76" fill="url(#kt-floor)" />
 
+      <g transform="translate(236 24)"><WallClock x={0} y={0} /></g>
       {/* верхние шкафчики */}
       {[14, 60, 106].map((x, i) => (
         <g key={x}>
@@ -260,13 +316,18 @@ export function KitchenArt({
       </g>
 
       {/* мисочки */}
-      <g transform="translate(60 262)">
+      <g transform="translate(104 262)">
         <ellipse cx="0" cy="4" rx="26" ry="7" fill="#000000" opacity="0.18" />
         <path d="M -24 -2 Q 0 18 24 -2 L 20 -10 L -20 -10 Z" fill="#FF8FA3" stroke="#E5629A" strokeWidth="2" />
         <ellipse cx="0" cy="-10" rx="20" ry="5" fill="#C9456E" />
-        {full && <path d="M -15 -10 Q -8 -22 0 -20 Q 8 -22 15 -10 Z" fill="#C98A52" />}
+        {full && !bowlFood && <path d="M -15 -10 Q -8 -22 0 -20 Q 8 -22 15 -10 Z" fill="#C98A52" />}
+        {bowlFood && (
+          <text key={bowlFood} x="0" y="-8" textAnchor="middle" fontSize="26" style={{ animation: 'bowl-drop 0.7s cubic-bezier(.3,1.6,.5,1) both' }}>
+            {bowlFood}
+          </text>
+        )}
       </g>
-      <g transform="translate(112 264)">
+      <g transform="translate(158 264)">
         <ellipse cx="0" cy="3" rx="20" ry="6" fill="#000000" opacity="0.18" />
         <path d="M -18 -2 Q 0 14 18 -2 L 15 -9 L -15 -9 Z" fill="#7FB8FF" stroke="#4F8BE0" strokeWidth="2" />
         <ellipse cx="0" cy="-9" rx="15" ry="4" fill="#AEE0FF" />
@@ -338,6 +399,18 @@ export function BathArt({ night, loo }: { night: boolean; loo: 'tray' | 'pad' | 
         <text x="96" y="156" fontSize="22">🐥</text>
       </g>
 
+      {/* пузырьки над ванной */}
+      <g fill="#FFFFFF" stroke="#BFE6FF" strokeWidth="1" opacity="0.9">
+        {[[30, 0], [60, 1], [90, 2], [118, 3], [46, 4], [104, 5]].map(([x, i]) => (
+          <circle key={i} cx={x} cy="150" r={3 + (i % 3)} style={{ animation: `bath-bubble ${3 + (i % 3)}s ease-in ${i * 0.6}s infinite` }} />
+        ))}
+      </g>
+      {/* свечка */}
+      <g transform="translate(222 124)">
+        <rect x="-5" y="0" width="10" height="14" rx="2" fill="#FFE9C2" />
+        <path d="M 0 -9 Q 5 -3 0 0 Q -5 -3 0 -9 Z" fill="#FFB454" style={{ transformOrigin: '0 0', animation: 'pet-twinkle 0.9s ease-in-out infinite' }} />
+        <circle cy="-4" r="12" fill="#FFD58A" opacity="0.22" />
+      </g>
       {/* коврик */}
       <ellipse cx="180" cy="258" rx="76" ry="13" fill="#FFB5C8" opacity="0.85" />
       <ellipse cx="180" cy="258" rx="58" ry="9" fill="none" stroke="#FFFFFF" strokeOpacity="0.6" strokeDasharray="5 4" />
@@ -419,7 +492,7 @@ export function BedroomArt({ sleeping }: { sleeping: boolean }) {
       ))}
 
       {/* окно с луной */}
-      <g transform="translate(138 44)">
+      <g transform="translate(74 44)">
         <rect width="84" height="92" rx="40" ry="14" fill="#E6D9FF" />
         <rect x="6" y="6" width="72" height="80" rx="36" ry="10" fill="#141848" />
         <Stars list={[[20, 26, 1.4], [58, 20, 1.2], [30, 56, 1.1], [62, 52, 1.5], [44, 34, 1]]} />
@@ -440,21 +513,54 @@ export function BedroomArt({ sleeping }: { sleeping: boolean }) {
         <path d="M 28 140 L 60 140 L 54 120 L 34 120 Z" fill="#FFE2A8" />
       </g>
 
-      {/* кровать */}
-      <g>
-        <rect x="250" y="96" width="98" height="92" rx="12" fill="#7A5AA8" />
-        <rect x="244" y="150" width="112" height="38" rx="12" fill="#CDBDF3" />
-        <ellipse cx="278" cy="150" rx="26" ry="10" fill="#FFFFFF" />
-        <rect x="244" y="162" width="112" height="28" rx="9" fill="#FF9EC0" />
-        {[258, 278, 298, 318, 338].map((x) => (
-          <line key={x} x1={x} y1="164" x2={x} y2="188" stroke="#FFFFFF" strokeOpacity="0.4" strokeWidth="3" />
+      {/* кровать: большая, с пышным матрасом и подушкой */}
+      <g transform="translate(-34 0)">
+        <rect x="200" y="98" width="152" height="106" rx="16" fill="#7A5AA8" />
+        <rect x="208" y="106" width="136" height="60" rx="10" fill="#8D6DBE" />
+        {[222, 252, 282, 312].map((x) => (
+          <circle key={x} cx={x} cy="122" r="3" fill="#FFD58A" opacity="0.8" />
         ))}
-        <rect x="248" y="188" width="8" height="14" rx="2" fill="#5A4090" />
-        <rect x="346" y="188" width="8" height="14" rx="2" fill="#5A4090" />
+        <rect x="190" y="176" width="166" height="30" rx="10" fill="#A78BE0" />
+        <rect x="194" y="158" width="158" height="26" rx="12" fill="#F6F0FF" />
+        <rect x="194" y="176" width="158" height="6" rx="3" fill="#D9CBF5" />
+        <rect x="196" y="204" width="9" height="14" rx="2" fill="#5A4090" />
+        <rect x="342" y="204" width="9" height="14" rx="2" fill="#5A4090" />
+        <ellipse cx="296" cy="157" rx="30" ry="13" fill="#FFFFFF" stroke="#E2D8F8" strokeWidth="2" />
+        <ellipse cx="296" cy="154" rx="18" ry="5" fill="#F1EAFF" />
+        {!sleeping && (
+          <g>
+            <rect x="204" y="150" width="84" height="26" rx="10" fill="#FF9EC0" />
+            {[222, 244, 266].map((x) => (
+              <line key={x} x1={x} y1="152" x2={x} y2="174" stroke="#FFFFFF" strokeOpacity="0.4" strokeWidth="4" />
+            ))}
+            <circle cx="250" cy="140" r="9" fill="#FFD58A" />
+            <circle cx="247" cy="137" r="1.5" fill="#8C5811" />
+            <circle cx="253" cy="137" r="1.5" fill="#8C5811" />
+          </g>
+        )}
       </g>
 
+      {/* мобиль со звёздами над кроватью */}
+      <g transform="translate(246 0)"><g style={{ transformOrigin: '0 0', animation: 'pet-tail 5s ease-in-out infinite' }}>
+        <line x1="0" y1="0" x2="0" y2="40" stroke="#C9A06E" strokeWidth="1.5" />
+        <line x1="-26" y1="40" x2="26" y2="40" stroke="#C9A06E" strokeWidth="2" strokeLinecap="round" />
+        {[[-24, 14, '#FFD58A'], [0, 26, '#FF9EC0'], [24, 12, '#7FD6C2']].map(([dx, h, c]) => (
+          <g key={dx as number}>
+            <line x1={dx as number} y1="40" x2={dx as number} y2={40 + (h as number)} stroke="#C9A06E" strokeWidth="1" />
+            <path transform={`translate(${dx} ${46 + (h as number)})`} d="M 0 -7 l 2.2 4.6 l 5 .7 l -3.6 3.4 l .9 5 l -4.5 -2.4 l -4.5 2.4 l .9 -5 l -3.6 -3.4 l 5 -.7 z" fill={c as string} />
+          </g>
+        ))}
+      </g></g>
+
+      {/* падающая звезда */}
+      <g style={{ animation: 'star-shoot 7s ease-in 2s infinite' }}>
+        <line x1="0" y1="0" x2="-26" y2="-9" stroke="#FFF6C9" strokeWidth="2" strokeLinecap="round" opacity="0.8" />
+        <circle r="2.4" fill="#FFFFFF" />
+      </g>
+      <Motes list={[[100, 80, 1.4], [170, 150, 1.2], [230, 60, 1.5]]} />
+
       {/* ящик с игрушками */}
-      <g transform="translate(92 168)">
+      <g transform="translate(84 168)">
         <rect width="46" height="34" rx="5" fill="#FFB86B" stroke="#E5953A" strokeWidth="2" />
         <rect y="8" width="46" height="5" fill="#E5953A" opacity="0.7" />
         <circle cx="12" cy="-4" r="8" fill="#FF8FA3" />
@@ -462,14 +568,14 @@ export function BedroomArt({ sleeping }: { sleeping: boolean }) {
         <path d="M 38 -2 l 3 -8 l 3 8 z" fill="#FFD58A" />
       </g>
 
-      {/* корзинка для питомца */}
-      <ellipse cx="180" cy="252" rx="98" ry="22" fill="#6E50A8" />
-      <ellipse cx="180" cy="250" rx="82" ry="16" fill="#A68FE0" />
-      <ellipse cx="180" cy="249" rx="62" ry="11" fill="#C6B6F0" />
+      {/* мягкий коврик */}
+      <ellipse cx="120" cy="252" rx="108" ry="18" fill="#6E50A8" />
+      <ellipse cx="120" cy="250" rx="90" ry="13" fill="#A68FE0" />
+      <ellipse cx="120" cy="249" rx="64" ry="9" fill="#C6B6F0" />
       {sleeping && (
         <>
-          <path d="M 150 44 L 118 190 L 252 190 L 222 44 Z" fill="url(#bd-beam)" />
-          <rect width="360" height="280" fill="#080420" opacity="0.4" />
+          <path d="M 150 44 L 190 200 L 340 200 L 222 44 Z" fill="url(#bd-beam)" />
+          <rect width="360" height="280" fill="#080420" opacity="0.3" />
         </>
       )}
     </>
@@ -495,6 +601,7 @@ export function RoomScene({
   freshNotes,
   onFridge,
   dreams,
+  bowlFood,
 }: {
   room: RoomId;
   level: number;
@@ -513,13 +620,14 @@ export function RoomScene({
   freshNotes?: number;
   onFridge?: () => void;
   dreams?: DreamItem[];
+  bowlFood?: string | null;
 }) {
   return (
     <>
       <div key={room} className="pointer-events-none absolute inset-0" style={{ animation: 'pet-fade 0.45s ease-out' }}>
         <svg viewBox="0 0 360 280" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full">
           {room === 'living' && <LivingArt night={night} weather={weather} frameSrc={frameSrc} onFrame={onFrame} />}
-          {room === 'kitchen' && <KitchenArt night={night} full={full} weather={weather} notes={notes} fresh={freshNotes} onFridge={onFridge} />}
+          {room === 'kitchen' && <KitchenArt night={night} full={full} bowlFood={bowlFood} weather={weather} notes={notes} fresh={freshNotes} onFridge={onFridge} />}
           {room === 'bath' && <BathArt night={night} loo={loo} />}
           {room === 'bedroom' && <BedroomArt sleeping={sleeping} />}
         </svg>
@@ -536,6 +644,24 @@ export function RoomScene({
             {it.text ?? it.emoji}
           </span>
         ))}
+
+      {room === 'bedroom' && sleeping && (
+        <svg viewBox="0 0 360 280" preserveAspectRatio="xMidYMid slice" className="pointer-events-none absolute inset-0 z-[3] h-full w-full" style={{ animation: 'pet-fade 1.2s ease-out 1.5s both' }}>
+          <defs>
+            <linearGradient id="bd-quilt" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stopColor="#FFB3CE" />
+              <stop offset="1" stopColor="#FF8FB5" />
+            </linearGradient>
+          </defs>
+          <g style={{ transformOrigin: '206px 207px', animation: 'bed-breathe 4.6s cubic-bezier(.37,0,.63,1) infinite' }}>
+            <path d="M 166 202 C 164 166, 172 142, 196 137 C 212 134, 226 135, 238 140 C 247 147, 249 166, 249 178 C 258 184, 258 198, 252 204 C 248 207, 240 207, 232 207 L 174 207 C 168 207, 166 205, 166 202 Z" fill="url(#bd-quilt)" />
+            {[184, 202, 220].map((x) => (
+              <path key={x} d={`M ${x} 140 Q ${x + 5} 172 ${x} 202`} fill="none" stroke="#FFFFFF" strokeOpacity="0.4" strokeWidth="3.5" strokeLinecap="round" />
+            ))}
+            <path d="M 238 140 C 247 147, 249 166, 249 178" fill="none" stroke="#FFFFFF" strokeOpacity="0.6" strokeWidth="5" strokeLinecap="round" />
+          </g>
+        </svg>
+      )}
 
       {room === 'bedroom' && sleeping && dreams && dreams.length > 0 && <DreamCloud items={dreams} />}
 

@@ -116,18 +116,36 @@ export function BathGame({
         }}
         className="relative h-[22rem] cursor-pointer overflow-hidden rounded-3xl ring-1 ring-white/20 select-none"
       >
-        <span className="pointer-events-none absolute top-2 right-5 text-4xl">🚿</span>
-        {phase === 'rinse' &&
-          [0, 1, 2, 3, 4, 5].map((i) => (
-            <span
-              key={i}
-              style={{ right: `${1.2 + i * 0.5}rem`, top: '3rem', animation: `bath-drop 0.9s linear ${i * 0.15}s infinite` }}
-              className="pointer-events-none absolute text-sm"
-            >
-              💧
-            </span>
+        {/* окошко, плитка и лейка */}
+        <div className="pointer-events-none absolute top-3 left-4 h-14 w-16 rounded-xl bg-gradient-to-b from-sky-200 to-sky-100 ring-4 ring-white/90">
+          <span className="absolute top-1 right-1.5 text-lg" style={{ animation: 'walk-float 3s ease-in-out infinite' }}>☀️</span>
+        </div>
+        <svg viewBox="0 0 60 70" className="pointer-events-none absolute top-0 right-6 h-20 w-16">
+          <path d="M 30 0 V 18 Q 30 26 40 26" fill="none" stroke="#9DB6C0" strokeWidth="4" strokeLinecap="round" />
+          <path d="M 28 24 L 52 24 L 56 34 L 24 34 Z" fill="#C9D6DC" stroke="#9DB6C0" strokeWidth="2" strokeLinejoin="round" />
+          {[28, 34, 40, 46, 52].map((x) => (
+            <circle key={x} cx={x} cy="38" r="1.2" fill="#9DB6C0" />
           ))}
-        <div className="pointer-events-none absolute bottom-16 left-1/2 w-56 origin-bottom -translate-x-1/2 scale-[0.85]">
+        </svg>
+        {phase === 'rinse' &&
+          [0, 1, 2, 3, 4, 5, 6].map((i) => (
+            <span
+              key={`s${i}`}
+              style={{ right: `${1.6 + i * 0.42}rem`, top: '4.2rem', animation: `bath-drop 0.7s linear ${i * 0.1}s infinite` }}
+              className="pointer-events-none absolute h-3 w-0.5 rounded-full bg-sky-300/90"
+            />
+          ))}
+        {/* пузырьки всплывают сами */}
+        {[8, 22, 40, 58, 74, 90].map((l, i) => (
+          <span
+            key={l}
+            style={{ left: `${l}%`, bottom: '5.5rem', animation: `bath-bubble ${2.6 + (i % 3) * 0.7}s ease-in ${i * 0.45}s infinite` }}
+            className="pointer-events-none absolute text-lg"
+          >
+            🫧
+          </span>
+        ))}
+        <div className="pointer-events-none absolute bottom-16 left-1/2 w-56 origin-bottom -translate-x-1/2 scale-[0.85]" style={finished ? { animation: 'pet-shake 0.55s ease-in-out 3', transformOrigin: '50% 100%' } : undefined}>
           <CutePetAvatar
             species={species}
             coat={coat}
@@ -158,8 +176,19 @@ export function BathGame({
           </span>
         ))}
         {finished && (
-          <div className="absolute inset-0 z-10 grid place-items-center bg-white/25 backdrop-blur-[1px]">
-            <p style={{ animation: 'pet-pop 0.3s ease-out' }} className="font-hand text-5xl text-sky-900">
+          <>
+            {['💦', '💦', '💦', '💦', '💦', '💦'].map((d, i) => (
+              <span key={i} style={{ left: `${18 + i * 13}%`, top: '45%', animation: `pet-float-up 0.9s ease-out ${i * 0.12}s infinite` }} className="pointer-events-none absolute z-10 text-xl">{d}</span>
+            ))}
+            <span style={{ animation: 'pet-pop 0.6s ease-out' }} className="pointer-events-none absolute top-6 left-1/2 z-10 -translate-x-1/2 text-6xl">🌈</span>
+            {['✨', '⭐', '✨', '💫'].map((d, i) => (
+              <span key={i} style={{ left: `${14 + i * 24}%`, top: `${22 + (i % 2) * 22}%`, animation: `pet-twinkle 0.9s ease-in-out ${i * 0.2}s infinite` }} className="pointer-events-none absolute z-10 text-2xl">{d}</span>
+            ))}
+          </>
+        )}
+        {finished && (
+          <div className="absolute inset-x-0 bottom-28 z-10 grid place-items-center">
+            <p style={{ animation: 'pet-pop 0.3s ease-out' }} className="rounded-full bg-white/80 px-4 font-hand text-4xl text-sky-900 shadow">
               Чистенький! ✨
             </p>
           </div>
@@ -488,8 +517,15 @@ export function WalkGame({
           <path d="M 29 76 Q 14 74 0 58" fill="none" stroke="#FF6B8B" strokeWidth="2.4" vectorEffect="non-scaling-stroke" strokeLinecap="round" />
         </svg>
 
+        {/* пыль из-под лап и следы */}
+        {[0, 1, 2].map((i) => (
+          <span key={i} style={{ animation: `walk-dust 1.2s ease-out ${i * 0.4}s infinite` }} className="pointer-events-none absolute bottom-6 left-[9%] z-[1] text-lg opacity-0">💨</span>
+        ))}
+        {duo && ['💞', '💗'].map((h, i) => (
+          <span key={h} style={{ animation: `pet-float-up 2.6s ease-out ${i * 1.3}s infinite` }} className="pointer-events-none absolute bottom-40 left-[22%] z-[3] text-xl">{h}</span>
+        ))}
         {/* питомец шагает */}
-        <div className="pointer-events-none absolute bottom-5 left-[8%] z-[2] w-56 origin-bottom-left scale-[0.62]" style={{ animation: 'walk-bob 0.6s ease-in-out infinite' }}>
+        <div className="pointer-events-none absolute bottom-5 left-[8%] z-[2] w-56 origin-bottom-left scale-[0.62]" style={{ animation: 'walk-bob 0.7s cubic-bezier(.37,0,.63,1) infinite' }}>
           <CutePetAvatar species={species} coat={coat} accessory={accessory} outfit={outfit} mood={wantPotty ? 'hungry' : 'happy'} squish={false} />
         </div>
         {wantPotty && (
