@@ -33,10 +33,25 @@ import { PageGuide } from './PageGuide';
 import { DistanceWeather } from './DistanceWeather';
 import { LettersCard } from './LettersCard';
 import { SurprisePicker } from './SurprisePicker';
+import { PetWidget } from './PetWidget';
 
 type SongOfDay = { trackId: string; note?: string };
 type WishCat = 'place' | 'games' | 'movies' | 'try';
-type WishItem = { id: string; text: string; cat: WishCat; done: boolean };
+type WishStatus = 'planned' | 'watching' | 'done';
+type WishItem = {
+  id: string;
+  text: string;
+  cat: WishCat;
+  done: boolean;
+  /** Для игр и фильмов/сериалов: planned → watching (смотрим/проходим) → done */
+  status?: WishStatus;
+  /** Всего серий/этапов (необязательно) */
+  total?: number;
+  /** На какой серии каждый из вас: userId → номер */
+  progress?: Record<string, number>;
+  /** Оценка после финала, 1–5 сердечек: userId → оценка */
+  rating?: Record<string, number>;
+};
 type DoodleEntry = {
   img?: string;
   path?: string;
@@ -570,7 +585,18 @@ function VinylTurntableCard({
   );
 }
 
-export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise: () => void; pl: ReturnType<typeof usePlayer> }) {
+export function HomeTab({
+  me = 'me',
+  onSurprise,
+  pl,
+  onOpenPets,
+}: {
+  me?: string;
+  onSurprise: () => void;
+  pl: ReturnType<typeof usePlayer>;
+  /** Открыть вкладку питомца (по тапу на виджет). Не обязательно. */
+  onOpenPets?: () => void;
+}) {
   const now = useNow();
   const [view, setView] = useState<HomeView>('main');
   const [datesOpen, setDatesOpen] = useState(false);
@@ -755,11 +781,28 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
               : x.cat === 'place' || x.cat === 'games' || x.cat === 'movies' || x.cat === 'try'
                 ? x.cat
                 : 'place';
+          const numMap = (o: unknown, min: number, max: number): Record<string, number> | undefined => {
+            if (!o || typeof o !== 'object') return undefined;
+            const out: Record<string, number> = {};
+            for (const [k, v] of Object.entries(o as Record<string, unknown>)) {
+              const n = Number(v);
+              if (Number.isFinite(n) && n >= min) out[k] = Math.min(max, Math.round(n));
+            }
+            return Object.keys(out).length ? out : undefined;
+          };
+          const done = Boolean(x.done);
+          const status: WishStatus | undefined =
+            done ? 'done' : x.status === 'watching' || x.status === 'planned' ? x.status : undefined;
+          const total = Number.isFinite(Number(x.total)) && Number(x.total) > 0 ? Math.min(999, Math.round(Number(x.total))) : undefined;
           return {
             id: x.id,
             text: x.text,
             cat,
-            done: Boolean(x.done),
+            done,
+            ...(status ? { status } : {}),
+            ...(total ? { total } : {}),
+            ...(numMap(x.progress, 0, 999) ? { progress: numMap(x.progress, 0, 999) } : {}),
+            ...(numMap(x.rating, 1, 5) ? { rating: numMap(x.rating, 1, 5) } : {}),
           };
         });
     } catch {
@@ -802,7 +845,13 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
 
   const toggleWish = (id: string) => {
     const target = wishlist.find((w) => w.id === id);
-    void saveWishlist(wishlist.map((w) => (w.id === id ? { ...w, done: !w.done } : w)));
+    void saveWishlist(
+      wishlist.map((w) => {
+        if (w.id !== id) return w;
+        const done = !w.done;
+        return { ...w, done, status: done ? 'done' : w.progress && Object.values(w.progress).some((n) => n > 0) ? 'watching' : undefined };
+      }),
+    );
     if (target && !target.done) {
       notifyPartner(me, `✅ <b>Выполнено из списка желаний:</b> ${esc(target.text)}`);
     }
@@ -810,16 +859,107 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
 
   const removeWish = (id: string) => saveWishlist(wishlist.filter((w) => w.id !== id));
 
+  /* ───── трекер «Сейчас смотрим / проходим» ───── */
+  const partnerId = useMemo(() => {
+    const ids = new Set<string>();
+    try {
+      Object.keys(JSON.parse(cfg.vibe_check || '{}')).forEach((k) => ids.add(k));
+    } catch {
+      /* нет vibe_check */
+    }
+    for (const k of Object.keys(cfg)) if (k.startsWith('city:')) ids.add(k.slice(5));
+    for (const w of wishlist) {
+      Object.keys(w.progress ?? {}).forEach((k) => ids.add(k));
+      Object.keys(w.rating ?? {}).forEach((k) => ids.add(k));
+    }
+    ids.delete(me);
+    return Array.from(ids)[0] ?? 'partner';
+  }, [cfg, wishlist, me]);
+
+  const unitOf = (cat: WishCat) => (cat === 'games' ? 'эт.' : 'сер.');
+  const trackable = (w: WishItem) => w.cat === 'movies' || w.cat === 'games';
+  const myPos = (w: WishItem) => w.progress?.[me] ?? 0;
+  const herPos = (w: WishItem) => w.progress?.[partnerId] ?? 0;
+  const clampPos = (w: WishItem, n: number) => Math.max(0, w.total ? Math.min(w.total, n) : n);
+
+  const patchWish = (id: string, fn: (w: WishItem) => WishItem) =>
+    saveWishlist(wishlist.map((w) => (w.id === id ? fn(w) : w)));
+
+  const startWish = (id: string) => {
+    const t = wishlist.find((w) => w.id === id);
+    if (!t) return;
+    void patchWish(id, (w) => ({ ...w, status: 'watching', progress: { [me]: myPos(w), [partnerId]: herPos(w) } }));
+    notifyPartner(me, `▶️ <b>Начали ${t.cat === 'games' ? 'проходить' : 'смотреть'}:</b> ${WISH_CATS[t.cat].emoji} ${esc(t.text)}`);
+  };
+
+  const stepWish = (id: string, together: boolean) => {
+    const t = wishlist.find((w) => w.id === id);
+    if (!t) return;
+    const nextMe = clampPos(t, myPos(t) + 1);
+    const nextHer = together ? clampPos(t, herPos(t) + 1) : herPos(t);
+    if (nextMe === myPos(t) && nextHer === herPos(t)) return;
+    void patchWish(id, (w) => ({ ...w, progress: { ...(w.progress ?? {}), [me]: nextMe, [partnerId]: nextHer } }));
+    const u = unitOf(t.cat);
+    notifyPartner(
+      me,
+      together
+        ? `📺 <b>Посмотрели вместе:</b> ${esc(t.text)} — ${nextMe}${t.total ? ` из ${t.total}` : ''} ${u}`
+        : `📺 <b>Я на ${nextMe}${t.total ? ` из ${t.total}` : ''} ${u}:</b> ${esc(t.text)}`,
+    );
+  };
+
+  const undoStep = (id: string) => {
+    void patchWish(id, (w) => ({ ...w, progress: { ...(w.progress ?? {}), [me]: Math.max(0, myPos(w) - 1) } }));
+  };
+
+  const setTotal = (id: string, raw: string) => {
+    const n = Math.round(Number(raw));
+    void patchWish(id, (w) => {
+      const { total: _t, ...rest } = w;
+      return n > 0 ? { ...rest, total: Math.min(999, n) } : rest;
+    });
+  };
+
+  const finishWish = (id: string) => {
+    const t = wishlist.find((w) => w.id === id);
+    if (!t) return;
+    void patchWish(id, (w) => ({
+      ...w,
+      done: true,
+      status: 'done',
+      progress: w.total ? { ...(w.progress ?? {}), [me]: w.total, [partnerId]: w.total } : w.progress,
+    }));
+    notifyPartner(me, `🏁 <b>Финал!</b> ${WISH_CATS[t.cat].emoji} ${esc(t.text)} — поставь оценку ♥`);
+  };
+
+  const rateWish = (id: string, n: number) => {
+    const t = wishlist.find((w) => w.id === id);
+    if (!t) return;
+    void patchWish(id, (w) => ({ ...w, rating: { ...(w.rating ?? {}), [me]: n } }));
+    notifyPartner(me, `♥ <b>Оценил(а) «${esc(t.text)}»:</b> ${n}/5`);
+  };
+
+  const avgRating = (w: WishItem) => {
+    const v = Object.values(w.rating ?? {});
+    return v.length ? Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 10) / 10 : null;
+  };
+
   const visibleWishes = useMemo(() => {
     const list = wishFilter === 'all' ? wishlist : wishlist.filter((w) => w.cat === wishFilter);
-    return [...list].sort((a, b) => Number(a.done) - Number(b.done));
+    // то, что сейчас смотрим/проходим, живёт в отдельном блоке сверху
+    return [...list].filter((w) => w.done || w.status !== 'watching').sort((a, b) => Number(a.done) - Number(b.done));
   }, [wishlist, wishFilter]);
+
+  const watchingWishes = useMemo(
+    () => wishlist.filter((w) => !w.done && w.status === 'watching' && (wishFilter === 'all' || w.cat === wishFilter)),
+    [wishlist, wishFilter],
+  );
 
   const activeWishCount = useMemo(() => wishlist.filter((w) => !w.done).length, [wishlist]);
   const doneWishCount = wishlist.length - activeWishCount;
 
   const roulettePool = useMemo(() => {
-    const eligible = wishlist.filter((w) => !w.done && (w.cat === 'games' || w.cat === 'movies'));
+    const eligible = wishlist.filter((w) => !w.done && w.status !== 'watching' && (w.cat === 'games' || w.cat === 'movies'));
     if (wishFilter === 'games' || wishFilter === 'movies') {
       return eligible.filter((w) => w.cat === wishFilter);
     }
@@ -1230,6 +1370,9 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
               </section>
             )}
 
+            {/* 2.5 Питомец — двигай этот блок куда нравится */}
+            <PetWidget cfg={cfg} music={pl.playing} onOpen={onOpenPets} />
+
             {/* 3. Письма */}
             <LettersCard me={me} cfg={cfg} reload={reload} pl={pl} />
 
@@ -1494,6 +1637,19 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
                         <span>Ещё раз</span>
                       </button>
                     )}
+                    {trackable(activeWinner) && activeWinner.status !== 'watching' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          startWish(activeWinner.id);
+                          setWinnerId(null);
+                        }}
+                        className="flex items-center gap-1 rounded-full bg-coral px-3 py-1 text-xs font-semibold text-ink transition active:scale-95"
+                      >
+                        <Play size={12} />
+                        <span>Начать</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => toggleWish(activeWinner.id)}
@@ -1506,6 +1662,108 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
                 </motion.div>
               ) : null}
             </AnimatePresence>
+
+            {watchingWishes.length > 0 && (
+              <div className="grid gap-2">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-coral">▶ Сейчас смотрим / проходим</p>
+                {watchingWishes.map((w) => {
+                  const u = unitOf(w.cat);
+                  const mine = myPos(w);
+                  const her = herPos(w);
+                  const lead = mine - her;
+                  const pct = (n: number) => (w.total ? Math.min(100, Math.round((n / w.total) * 100)) : 0);
+                  return (
+                    <div key={w.id} className="grid gap-2.5 rounded-2xl bg-gradient-to-br from-coral/15 via-ink/70 to-ink/70 p-3 ring-1 ring-coral/35">
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="min-w-0 text-sm font-semibold text-lilac">
+                          {WISH_CATS[w.cat].emoji} {w.text}
+                        </p>
+                        <label className="flex shrink-0 items-center gap-1 text-[10px] text-lilac/50">
+                          всего
+                          <input
+                            key={`${w.id}:${w.total ?? 0}`}
+                            type="number"
+                            inputMode="numeric"
+                            min={0}
+                            max={999}
+                            defaultValue={w.total ?? ''}
+                            placeholder="?"
+                            onBlur={(e) => {
+                              if (String(w.total ?? '') !== e.target.value) setTotal(w.id, e.target.value);
+                            }}
+                            className="w-11 rounded-lg bg-ink/70 px-1.5 py-0.5 text-center text-[11px] text-lilac ring-1 ring-white/10 outline-none focus:ring-gold/60"
+                          />
+                        </label>
+                      </div>
+
+                      {[
+                        { label: 'Я', n: mine, color: 'bg-gold' },
+                        { label: 'Половинка', n: her, color: 'bg-coral' },
+                      ].map((r) => (
+                        <div key={r.label} className="grid gap-1">
+                          <div className="flex items-center justify-between text-[11px] text-lilac/75">
+                            <span>{r.label}</span>
+                            <span className="font-semibold text-lilac">
+                              {r.n}
+                              {w.total ? ` / ${w.total}` : ''} {u}
+                            </span>
+                          </div>
+                          {w.total ? (
+                            <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
+                              <div className={`h-full rounded-full transition-all ${r.color}`} style={{ width: `${pct(r.n)}%` }} />
+                            </div>
+                          ) : null}
+                        </div>
+                      ))}
+
+                      {lead !== 0 && (
+                        <p className="text-[11px] text-lilac/60">
+                          {lead > 0
+                            ? `Ты убежал(а) вперёд на ${lead} ${u} — не спойлери 🤫`
+                            : `Половинка впереди на ${-lead} ${u} — догоняй 🏃`}
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => stepWish(w.id, true)}
+                          className="flex items-center gap-1 rounded-full bg-coral px-3 py-1.5 text-xs font-semibold text-ink transition active:scale-95"
+                        >
+                          <Heart size={12} />
+                          <span>+1 вместе</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => stepWish(w.id, false)}
+                          className="rounded-full bg-white/10 px-3 py-1.5 text-xs font-medium text-lilac transition hover:bg-white/15 active:scale-95"
+                        >
+                          Я +1
+                        </button>
+                        {mine > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => undoStep(w.id)}
+                            aria-label="Отменить мою серию"
+                            className="rounded-full bg-white/5 px-2.5 py-1.5 text-xs text-lilac/60 transition hover:text-lilac active:scale-95"
+                          >
+                            −1
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => finishWish(w.id)}
+                          className="ml-auto flex items-center gap-1 rounded-full bg-gold px-3 py-1.5 text-xs font-semibold text-ink transition active:scale-95"
+                        >
+                          <Check size={12} />
+                          <span>Завершить</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
 
             <div className="grid gap-2">
               <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
@@ -1548,10 +1806,12 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
               <div className="grid gap-1.5">
                 {visibleWishes.map((w) => {
                   const isWinner = activeWinner?.id === w.id;
+                  const avg = avgRating(w);
+                  const myRate = w.rating?.[me] ?? 0;
                   return (
                     <div
                       key={w.id}
-                      className={`flex items-center gap-2.5 rounded-2xl px-3 py-2.5 transition ${
+                      className={`flex flex-wrap items-center gap-x-2.5 gap-y-1.5 rounded-2xl px-3 py-2.5 transition ${
                         w.done
                           ? 'bg-ink/30 opacity-60'
                           : isWinner
@@ -1573,6 +1833,21 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
                       <span className={`min-w-0 flex-1 text-sm ${w.done ? 'line-through text-lilac/50' : 'text-lilac'}`}>
                         {w.text}
                       </span>
+                      {w.done && avg !== null && (
+                        <span className="shrink-0 rounded-full bg-coral/20 px-2 py-0.5 text-[11px] font-semibold text-coral">♥ {avg}</span>
+                      )}
+                      {!w.done && trackable(w) && (
+                        <button
+                          type="button"
+                          onClick={() => startWish(w.id)}
+                          aria-label="Начать"
+                          title="Начать смотреть/проходить"
+                          className="flex shrink-0 items-center gap-1 rounded-full bg-white/10 px-2 py-1 text-[11px] text-lilac transition hover:bg-coral/30 active:scale-95"
+                        >
+                          <Play size={10} />
+                          Начать
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => removeWish(w.id)}
@@ -1581,6 +1856,22 @@ export function HomeTab({ me = 'me', onSurprise, pl }: { me?: string; onSurprise
                       >
                         <Trash2 size={14} />
                       </button>
+                      {w.done && trackable(w) && (
+                        <div className="flex w-full items-center gap-1 pl-[34px]">
+                          <span className="mr-1 text-[10px] text-lilac/45">твоя оценка</span>
+                          {[1, 2, 3, 4, 5].map((n) => (
+                            <button
+                              key={n}
+                              type="button"
+                              onClick={() => rateWish(w.id, n)}
+                              aria-label={`Оценка ${n} из 5`}
+                              className="p-0.5 transition active:scale-90"
+                            >
+                              <Heart size={15} className={n <= myRate ? 'fill-coral text-coral' : 'text-lilac/30'} />
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
