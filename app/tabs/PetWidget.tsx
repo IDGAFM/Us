@@ -28,6 +28,8 @@ function Stat({ emoji, value, color }: { emoji: string; value: number; color: st
 export function PetWidget({ cfg, music = false, onOpen }: Props) {
   const now = useNow();
   const pet = useMemo(() => parsePet(cfg.pet_state), [cfg.pet_state]);
+  // Питомца ещё нет (не усыновили) — parsePet вернул null, виджет не показываем
+  if (!pet) return null;
   const egg = isEggAt(pet, now);
   const live = computeLiveStats(pet, now);
   const grow = stageInfo(pet, now);
