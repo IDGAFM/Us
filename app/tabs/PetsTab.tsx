@@ -457,6 +457,13 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
     if (want) setRoom('bedroom');
     spawnBurst(want ? '💤' : '☀️', 2);
     act((p) => applyCare(p, me, 'sleep', { sleep: want }));
+    // укладываем / будим всех питомцев пары разом
+    const t = Date.now();
+    slots.forEach((sp, i) => {
+      if (!sp || i === activeSlot || isEggAt(sp, t) || sp.sleeping === want) return;
+      pending.current.push({ key: PET_KEYS[i], fn: (p) => applyCare(p, me, 'sleep', { sleep: want }) });
+    });
+    void flush();
   };
 
   const handleHug = () => {
@@ -752,15 +759,12 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
   };
 
   /* ───── Праздники: новый уровень / награда — видно обоим ───── */
-  const seen = useRef<{ level: number; ach: number } | null>(null);
+  const seen = useRef<Record<string, { level: number; ach: number }>>({});
   useEffect(() => {
-    if (!pet) {
-      seen.current = null;
-      return;
-    }
+    if (!pet) return;
     const cur = { level: levelOf(pet.xp), ach: pet.ach.length };
-    const prev = seen.current;
-    seen.current = cur;
+    const prev = seen.current[activeKey];
+    seen.current[activeKey] = cur;
     if (!prev) return;
     if (cur.level > prev.level) {
       const opened = [
@@ -777,19 +781,16 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
       const a = ACHIEVEMENTS.find((x) => x.id === pet.ach[pet.ach.length - 1]);
       if (a) flash(`🏆 Награда: ${a.emoji} ${a.label}`);
     }
-  }, [pet?.xp, pet?.ach.length]);
+  }, [pet?.xp, pet?.ach.length, activeKey]);
 
   /* ───── Вылупление и новые стадии роста ───── */
   const eggNow = pet ? isEggAt(pet, now) : false;
   const stageNow = pet && !eggNow ? stageInfo(pet, now).stage.id : null;
-  const seenGrow = useRef<{ egg: boolean; stage: string | null } | null>(null);
+  const seenGrow = useRef<Record<string, { egg: boolean; stage: string | null }>>({});
   useEffect(() => {
-    if (!pet) {
-      seenGrow.current = null;
-      return;
-    }
-    const prev = seenGrow.current;
-    seenGrow.current = { egg: eggNow, stage: stageNow };
+    if (!pet) return;
+    const prev = seenGrow.current[activeKey];
+    seenGrow.current[activeKey] = { egg: eggNow, stage: stageNow };
     if (!prev) return;
     if (prev.egg && !eggNow) {
       buzz(60);
@@ -798,7 +799,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
       const st = STAGES.find((x) => x.id === stageNow)!;
       setCelebrate({ title: `${st.emoji} ${st.label}!`, sub: `${pet.name} подрос` });
     }
-  }, [eggNow, stageNow]); // eslint-disable-line
+  }, [eggNow, stageNow, activeKey]); // eslint-disable-line
 
   useEffect(() => {
     if (!celebrate) return;
