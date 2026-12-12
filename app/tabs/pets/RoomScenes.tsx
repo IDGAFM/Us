@@ -2,7 +2,7 @@ import { DreamCloud, FridgeStickies, WindowWeather } from './ExtrasUI';
 import { type DreamItem, type FridgeNote, type WeatherKind } from './petExtras';
 import { ROOM_ITEMS } from './logic';
 import { type RoomId } from './types';
-import { SCENE_H } from './stageGeom';
+import { BED_Y, BOWL_Y, rowXs, SCENE_H } from './stageGeom';
 
 /* ───────────────────── КОМНАТЫ ДОМА ───────────────────── */
 export const Stars = ({ list, op = 0.9 }: { list: number[][]; op?: number }) => (
@@ -210,6 +210,7 @@ export function LivingArt({
 }
 
 export function KitchenArt({
+  count = 1,
   night,
   full,
   bowlFood,
@@ -218,6 +219,7 @@ export function KitchenArt({
   fresh = 0,
   onFridge,
 }: {
+  count?: number;
   night: boolean;
   full: boolean;
   bowlFood?: string | null;
@@ -317,23 +319,22 @@ export function KitchenArt({
         {onFridge && <FridgeStickies notes={notes} fresh={fresh} onOpen={onFridge} />}
       </g>
 
-      {/* мисочки */}
-      <g transform="translate(112 330)">
-        <ellipse cx="0" cy="4" rx="26" ry="7" fill="#000000" opacity="0.18" />
-        <path d="M -24 -2 Q 0 18 24 -2 L 20 -10 L -20 -10 Z" fill="#FF8FA3" stroke="#E5629A" strokeWidth="2" />
-        <ellipse cx="0" cy="-10" rx="20" ry="5" fill="#C9456E" />
-        {full && !bowlFood && <path d="M -15 -10 Q -8 -22 0 -20 Q 8 -22 15 -10 Z" fill="#C98A52" />}
-        {bowlFood && (
-          <text key={bowlFood} x="0" y="-8" textAnchor="middle" fontSize="26" style={{ animation: 'bowl-drop 0.7s cubic-bezier(.3,1.6,.5,1) both' }}>
-            {bowlFood}
-          </text>
-        )}
-      </g>
-      <g transform="translate(168 332)">
-        <ellipse cx="0" cy="3" rx="20" ry="6" fill="#000000" opacity="0.18" />
-        <path d="M -18 -2 Q 0 14 18 -2 L 15 -9 L -15 -9 Z" fill="#7FB8FF" stroke="#4F8BE0" strokeWidth="2" />
-        <ellipse cx="0" cy="-9" rx="15" ry="4" fill="#AEE0FF" />
-      </g>
+      {/* мисочки: у каждого питомца своя */}
+      {rowXs(count).map((bx, k) => (
+        <g key={bx} transform={`translate(${bx} ${BOWL_Y})`}>
+          <g transform="translate(-14 0)">
+            <ellipse cx="0" cy="4" rx="26" ry="7" fill="#000000" opacity="0.18" />
+            <path d="M -24 -2 Q 0 18 24 -2 L 20 -10 L -20 -10 Z" fill={['#FF8FA3', '#FFB86B', '#A594FF'][k % 3]} stroke="#00000022" strokeWidth="2" />
+            <ellipse cx="0" cy="-10" rx="20" ry="5" fill={['#C9456E', '#C9782A', '#6C58D6'][k % 3]} />
+            {full && <path d="M -15 -10 Q -8 -22 0 -20 Q 8 -22 15 -10 Z" fill="#C98A52" />}
+          </g>
+          <g transform="translate(34 2)">
+            <ellipse cx="0" cy="3" rx="16" ry="5" fill="#000000" opacity="0.18" />
+            <path d="M -15 -2 Q 0 11 15 -2 L 12 -8 L -12 -8 Z" fill="#7FB8FF" stroke="#4F8BE0" strokeWidth="2" />
+            <ellipse cx="0" cy="-8" rx="12" ry="3.4" fill="#AEE0FF" />
+          </g>
+        </g>
+      ))}
       {night && <rect width="360" height={SCENE_H} fill="#0B0620" opacity="0.22" />}
     </>
   );
@@ -451,7 +452,7 @@ export function BathArt({ night, loo }: { night: boolean; loo: 'tray' | 'pad' | 
   );
 }
 
-export function BedroomArt({ sleeping }: { sleeping: boolean }) {
+export function BedroomArt({ sleeping, count = 1 }: { sleeping: boolean; count?: number }) {
   return (
     <>
       <defs>
@@ -515,33 +516,6 @@ export function BedroomArt({ sleeping }: { sleeping: boolean }) {
         <path d="M 28 140 L 60 140 L 54 120 L 34 120 Z" fill="#FFE2A8" />
       </g>
 
-      {/* кровать: большая, с пышным матрасом и подушкой */}
-      <g transform="translate(-34 0)">
-        <rect x="200" y="98" width="152" height="106" rx="16" fill="#7A5AA8" />
-        <rect x="208" y="106" width="136" height="60" rx="10" fill="#8D6DBE" />
-        {[222, 252, 282, 312].map((x) => (
-          <circle key={x} cx={x} cy="122" r="3" fill="#FFD58A" opacity="0.8" />
-        ))}
-        <rect x="190" y="176" width="166" height="30" rx="10" fill="#A78BE0" />
-        <rect x="194" y="158" width="158" height="26" rx="12" fill="#F6F0FF" />
-        <rect x="194" y="176" width="158" height="6" rx="3" fill="#D9CBF5" />
-        <rect x="196" y="204" width="9" height="14" rx="2" fill="#5A4090" />
-        <rect x="342" y="204" width="9" height="14" rx="2" fill="#5A4090" />
-        <ellipse cx="296" cy="157" rx="30" ry="13" fill="#FFFFFF" stroke="#E2D8F8" strokeWidth="2" />
-        <ellipse cx="296" cy="154" rx="18" ry="5" fill="#F1EAFF" />
-        {!sleeping && (
-          <g>
-            <rect x="204" y="150" width="84" height="26" rx="10" fill="#FF9EC0" />
-            {[222, 244, 266].map((x) => (
-              <line key={x} x1={x} y1="152" x2={x} y2="174" stroke="#FFFFFF" strokeOpacity="0.4" strokeWidth="4" />
-            ))}
-            <circle cx="250" cy="140" r="9" fill="#FFD58A" />
-            <circle cx="247" cy="137" r="1.5" fill="#8C5811" />
-            <circle cx="253" cy="137" r="1.5" fill="#8C5811" />
-          </g>
-        )}
-      </g>
-
       {/* мобиль со звёздами над кроватью */}
       <g transform="translate(246 0)"><g style={{ transformOrigin: '0 0', animation: 'pet-tail 5s ease-in-out infinite' }}>
         <line x1="0" y1="0" x2="0" y2="40" stroke="#C9A06E" strokeWidth="1.5" />
@@ -574,6 +548,21 @@ export function BedroomArt({ sleeping }: { sleeping: boolean }) {
       <ellipse cx="170" cy="304" rx="140" ry="36" fill="#6E50A8" />
       <ellipse cx="170" cy="301" rx="118" ry="28" fill="#A68FE0" />
       <ellipse cx="170" cy="299" rx="84" ry="19" fill="#C6B6F0" />
+      {/* у каждого питомца своя кроватка */}
+      {rowXs(count).map((bx, k) => (
+        <g key={bx} transform={`translate(${bx} ${BED_Y})`}>
+          <ellipse cx="0" cy="16" rx="62" ry="9" fill="#000000" opacity="0.25" />
+          <ellipse cx="0" cy="6" rx="58" ry="22" fill={['#7A5AA8', '#A8584F', '#4F7FA8'][k % 3]} />
+          <ellipse cx="0" cy="1" rx="50" ry="17" fill={['#A78BE0', '#E0958B', '#8BBBE0'][k % 3]} />
+          <ellipse cx="0" cy="-1" rx="42" ry="13" fill="#F6F0FF" />
+          <ellipse cx="28" cy="-5" rx="15" ry="8" fill="#FFFFFF" stroke="#E2D8F8" strokeWidth="1.5" />
+          <path d="M -58 6 Q 0 44 58 6" fill="none" stroke={['#5A4090', '#85403A', '#3A5F85'][k % 3]} strokeWidth="5" strokeLinecap="round" />
+          <circle cx="-44" cy="12" r="2" fill="#FFD58A" />
+          <circle cx="0" cy="22" r="2" fill="#FFD58A" />
+          <circle cx="44" cy="12" r="2" fill="#FFD58A" />
+        </g>
+      ))}
+
       {sleeping && (
         <>
           <path d="M 150 44 L 160 330 L 340 330 L 222 44 Z" fill="url(#bd-beam)" />
@@ -586,6 +575,7 @@ export function BedroomArt({ sleeping }: { sleeping: boolean }) {
 
 /** Комната: фон-иллюстрация + предметы + «сюрпризы» */
 export function RoomScene({
+  count = 1,
   room,
   level,
   night,
@@ -605,6 +595,7 @@ export function RoomScene({
   dreams,
   bowlFood,
 }: {
+  count?: number;
   room: RoomId;
   level: number;
   night: boolean;
@@ -629,9 +620,9 @@ export function RoomScene({
       <div key={room} className="pointer-events-none absolute inset-0" style={{ animation: 'pet-fade 0.45s ease-out' }}>
         <svg viewBox={`0 0 360 ${SCENE_H}`} preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full">
           {room === 'living' && <LivingArt night={night} weather={weather} frameSrc={frameSrc} onFrame={onFrame} />}
-          {room === 'kitchen' && <KitchenArt night={night} full={full} bowlFood={bowlFood} weather={weather} notes={notes} fresh={freshNotes} onFridge={onFridge} />}
+          {room === 'kitchen' && <KitchenArt count={count} night={night} full={full} bowlFood={bowlFood} weather={weather} notes={notes} fresh={freshNotes} onFridge={onFridge} />}
           {room === 'bath' && <BathArt night={night} loo={loo} />}
-          {room === 'bedroom' && <BedroomArt sleeping={sleeping} />}
+          {room === 'bedroom' && <BedroomArt sleeping={sleeping} count={count} />}
         </svg>
       </div>
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/30 to-transparent" />
@@ -646,24 +637,6 @@ export function RoomScene({
             {it.text ?? it.emoji}
           </span>
         ))}
-
-      {room === 'bedroom' && sleeping && (
-        <svg viewBox={`0 0 360 ${SCENE_H}`} preserveAspectRatio="xMidYMid slice" className="pointer-events-none absolute inset-0 z-[3] h-full w-full" style={{ animation: 'pet-fade 1.2s ease-out 1.5s both' }}>
-          <defs>
-            <linearGradient id="bd-quilt" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stopColor="#FFB3CE" />
-              <stop offset="1" stopColor="#FF8FB5" />
-            </linearGradient>
-          </defs>
-          <g style={{ transformOrigin: '206px 210px', animation: 'bed-breathe 4.6s cubic-bezier(.37,0,.63,1) infinite' }}>
-            <path d="M 160 208 C 156 164, 166 124, 196 116 C 212 112, 226 116, 236 124 C 244 134, 246 162, 244 176 C 254 184, 256 200, 250 206 C 246 210, 238 210, 230 210 L 170 210 C 163 210, 160 210, 160 208 Z" fill="url(#bd-quilt)" />
-            {[178, 196, 214].map((x) => (
-              <path key={x} d={`M ${x} 122 Q ${x + 6} 168 ${x} 206`} fill="none" stroke="#FFFFFF" strokeOpacity="0.4" strokeWidth="3.5" strokeLinecap="round" />
-            ))}
-            <path d="M 236 124 C 244 134, 246 162, 244 176" fill="none" stroke="#FFFFFF" strokeOpacity="0.6" strokeWidth="5" strokeLinecap="round" />
-          </g>
-        </svg>
-      )}
 
       {room === 'bedroom' && sleeping && dreams && dreams.length > 0 && <DreamCloud items={dreams} />}
 

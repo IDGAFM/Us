@@ -2,7 +2,7 @@
 import { forwardRef, type ReactNode, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { CutePetAvatar, PetEgg, type Stage } from './Avatar';
 import { Headphones } from './ExtrasUI';
-import { depthScale, FLOOR_BOT, FLOOR_TOP, SCENE_H, SCENE_W } from './stageGeom';
+import { BED_Y, bedPos, bowlPos, depthScale, FLOOR_BOT, FLOOR_TOP, rowXs, SCENE_H, SCENE_W } from './stageGeom';
 import { type PetState, type RoomId, type Species } from './types';
 
 /* ═══════════════════════ ИГРОВАЯ КОМНАТА ═══════════════════════
@@ -47,10 +47,9 @@ interface SpotDef {
   ambient?: boolean;
 }
 
-export const BOWL = { x: 112, y: 330 };
 export const LOO_STAND: [number, number] = [298, 292];
 
-const SPOTS: Record<RoomId, SpotDef[]> = {
+const BASE_SPOTS: Record<RoomId, SpotDef[]> = {
   living: [
     { id: 'sofa', hit: [226, 140, 134, 66], stand: [292, 214], perch: [296, 190], kind: 'sit', emoji: '💤', line: 'Мягко… 😌', ambient: true },
     { id: 'lamp', hit: [14, 96, 52, 96], stand: [62, 226], kind: 'toggle', emoji: '💡', ambient: false },
@@ -58,7 +57,6 @@ const SPOTS: Record<RoomId, SpotDef[]> = {
     { id: 'window', hit: [246, 24, 96, 112], stand: [250, 228], kind: 'look', emoji: '🐦', line: 'Птичка! 🐦', ambient: true },
   ],
   kitchen: [
-    { id: 'bowl', hit: [84, 312, 104, 40], stand: [150, 336], kind: 'sniff', emoji: '🍽️', call: 'feed' },
     { id: 'stove', hit: [146, 108, 50, 46], stand: [176, 224], kind: 'look', emoji: '😋', line: 'Ммм, чем это пахнет? 😋', ambient: true },
     { id: 'window', hit: [166, 26, 68, 76], stand: [200, 228], kind: 'look', emoji: '🦋', line: 'Бабочка! 🦋', ambient: true },
   ],
@@ -69,11 +67,23 @@ const SPOTS: Record<RoomId, SpotDef[]> = {
     { id: 'loo', hit: [258, 250, 80, 46], stand: LOO_STAND, kind: 'sniff', emoji: '🚽', call: 'potty' },
   ],
   bedroom: [
-    { id: 'bed', hit: [164, 98, 156, 110], stand: [238, 226], kind: 'look', emoji: '💤', call: 'sleep' },
     { id: 'night', hit: [14, 116, 56, 90], stand: [76, 226], kind: 'toggle', emoji: '🌙', ambient: false },
     { id: 'toybox', hit: [82, 162, 52, 44], stand: [108, 226], kind: 'rummage', emoji: '🧸', line: 'Ого, игрушки! 🧸', ambient: true },
     { id: 'moon', hit: [60, 40, 110, 100], stand: [120, 226], kind: 'look', emoji: '⭐', line: 'Загадаю желание ⭐', ambient: true },
   ],
+};
+
+/** Предметы комнаты; у каждого питомца своя миска и своя кроватка */
+const spotsFor = (room: RoomId, count: number): SpotDef[] => {
+  const base = BASE_SPOTS[room] ?? [];
+  const xs = rowXs(count);
+  if (room === 'kitchen') {
+    return [...xs.map((x, i): SpotDef => ({ id: `bowl${i}`, hit: [x - 50, 312, 104, 40], stand: [x, 348], kind: 'sniff', emoji: '🍽️', call: 'feed' })), ...base];
+  }
+  if (room === 'bedroom') {
+    return [...xs.map((x, i): SpotDef => ({ id: `bed${i}`, hit: [x - 60, BED_Y - 24, 120, 50], stand: [x, 348], kind: 'look', emoji: '💤', call: 'sleep' })), ...base];
+  }
+  return base;
 };
 
 /* ───── стиль походки по виду ───── */
@@ -88,6 +98,7 @@ const GAIT: Record<Species, { h: number; t: number; tilt: number; speed: number 
   hamster: { h: 5, t: 0.24, tilt: 3, speed: 92 },
 };
 
+const BOWL_Y_FOOD = 296;
 const STYLE_ID = 'playroom-styles';
 const CSS = `
 .mp-gait { transform-origin: 50% 92%; }
@@ -103,6 +114,7 @@ const CSS = `
 .mp-gait[data-g="dip"]  { animation: mp-sit 1.2s cubic-bezier(.37,0,.63,1) infinite; }
 .mp-gait[data-g="play"] { animation: mp-play .7s cubic-bezier(.3,.7,.4,1) infinite; }
 .mp-gait[data-g="roll"] { animation: mp-roll 1.6s cubic-bezier(.45,.05,.3,1) infinite; }
+.mp-gait[data-g="lie"]{ transform-origin: 50% 62%; animation: mp-lie 4.6s cubic-bezier(.37,0,.63,1) infinite; }
 .mp-gait[data-g="snooze"]{ animation: mp-snooze 4.6s cubic-bezier(.37,0,.63,1) infinite; }
 @keyframes mp-hop {
   0%, 100% { transform: translateY(0) rotate(calc(var(--tilt) * -1deg)) scale(1.05, .93); }
@@ -115,6 +127,7 @@ const CSS = `
 @keyframes mp-rummage { 0%,100% { transform: rotate(-3deg) translateY(1px); } 50% { transform: rotate(5deg) translateY(-3px); } }
 @keyframes mp-play { 0%,100% { transform: translateY(0) scale(1.04,.94); } 40% { transform: translateY(-10px) rotate(-6deg) scale(.97,1.05); } 70% { transform: translateY(-3px) rotate(5deg); } }
 @keyframes mp-roll { 0% { transform: rotate(0); } 45% { transform: rotate(-14deg) translateY(3px); } 55% { transform: rotate(14deg) translateY(3px); } 100% { transform: rotate(0); } }
+@keyframes mp-lie { 0%,100% { transform: rotate(88deg) translate(-4px,12px) scale(1.02,.98); } 50% { transform: rotate(88deg) translate(-4px,12px) scale(1,1.015); } }
 @keyframes mp-snooze { 0%,100% { transform: scale(1.03,.94) translateY(2px); } 50% { transform: scale(1.01,.97) translateY(1px); } }
 @keyframes mp-fx { 0% { transform: translate(-50%,0) scale(.6); opacity: 0; } 20% { opacity: 1; } 100% { transform: translate(calc(-50% + var(--dx)), -46px) scale(1.15); opacity: 0; } }
 @keyframes mp-ring { 0%,100% { transform: scale(.85); opacity: .35; } 50% { transform: scale(1.25); opacity: .9; } }
@@ -262,7 +275,8 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
       if (m.pet.sleeping && !m.egg) {
         if (a.job !== 'snooze') {
           a.job = 'snooze';
-          go(a, 130 + m.slot * 52, 318 + (m.slot % 2) * 12, 'walk');
+          const [nx, ny] = nestOf(m.slot);
+          go(a, nx, ny, 'walk');
         }
       } else if (a.job === 'snooze') {
         a.job = null;
@@ -291,8 +305,7 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
       a.spot = null;
       a.z = 0;
       if (a.job === 'snooze') {
-        a.x = 130 + a.slot * 52;
-        a.y = 318 + (a.slot % 2) * 12;
+        [a.x, a.y] = nestOf(a.slot);
         a.st = 'idle';
         return;
       }
@@ -302,6 +315,17 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
     });
     // eslint-disable-next-line
   }, [room]);
+
+  /** где спит питомец: в своей кроватке (спальня) или на ковре в других комнатах */
+  function nestOf(slot: number): [number, number] {
+    const pr = P.current;
+    const idx = Math.max(0, pr.mates.findIndex((m) => m.slot === slot));
+    if (pr.room === 'bedroom') {
+      const [x, y] = bedPos(pr.mates.length, idx);
+      return [x - 4, y - 2];
+    }
+    return [130 + slot * 52, 318 + (slot % 2) * 12];
+  }
 
   function go(a: Agent, tx: number, ty: number, mode: 'walk' | 'run' | 'chase' = 'walk', onArrive?: () => void) {
     a.tx = clamp(tx, 28, SCENE_W - 28);
@@ -318,7 +342,8 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
     if (!a) return;
     if (eat > 0 && room === 'kitchen') {
       a.job = 'eat';
-      go(a, BOWL.x + 34, BOWL.y + 4, 'run');
+      const [bx, by] = bowlPos(P.current.mates.length, Math.max(0, P.current.mates.findIndex((m) => m.slot === P.current.activeSlot)));
+      go(a, bx - 12, by + 16, 'run');
     } else if (a.job === 'eat') {
       a.job = null;
       a.st = 'idle';
@@ -368,8 +393,7 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
     // eslint-disable-next-line
   }, []);
 
-  const spotsNow = () => SPOTS[P.current.room] ?? [];
-
+  
   const runSpot = (a: Agent, s: SpotDef, fromTap: boolean) => {
     const done = () => {
       emitRef.current(s.emoji ?? '✨', s.perch ? s.perch[0] : a.x, a.y - 52, 2);
@@ -453,7 +477,7 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
       if (a.st === 'idle') {
         a.t -= dt * 1000;
         if (a.job === 'dance') a.g = 'dance';
-        else if (a.job === 'snooze') a.g = 'snooze';
+        else if (a.job === 'snooze') a.g = pr.room === 'bedroom' ? 'lie' : 'snooze';
         else if (a.job === 'potty') a.g = 'squat';
         else if (a.job === 'eat') a.g = pr.eatStage === 2 ? 'eat' : 'sniff';
         else if (a.g !== 'idle' && a.g !== 'sit') a.g = 'idle';
@@ -624,7 +648,7 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
       a.g = 'roll';
       a.t = 1700;
     } else if (r < 0.92) {
-      const list = (SPOTS[pr.room] ?? []).filter((s) => s.ambient);
+      const list = spotsFor(pr.room, pr.mates.length).filter((s) => s.ambient);
       const s = list[Math.floor(Math.random() * list.length)];
       if (s) {
         a.spot = s;
@@ -728,7 +752,7 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
         <div className="pointer-events-auto absolute inset-x-0" style={{ top: FLOOR_TOP - 6, bottom: 0, zIndex: 1 }} onClick={onFloor} />
 
         {/* интерактивные предметы */}
-        {(SPOTS[room] ?? []).map((s) => {
+        {spotsFor(room, mates.length).map((s) => {
           const [x, y, w, h] = s.hit;
           const hot = s.id === 'duck' ? 3 : 2;
           return (
@@ -774,7 +798,7 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
 
         {/* миска с едой */}
         {room === 'kitchen' && props.bowlFood && props.eatStage > 0 && (
-          <div className="pointer-events-none absolute" style={{ left: BOWL.x - 16, top: BOWL.y - 36, zIndex: 400 }}>
+          <div className="pointer-events-none absolute" style={{ left: bowlPos(mates.length, Math.max(0, mates.findIndex((m) => m.slot === activeSlot)))[0] - 30, top: BOWL_Y_FOOD, zIndex: 400 }}>
             <span key={props.bowlFood} className="block text-[30px] leading-none drop-shadow-lg" style={{ animation: 'food-eat 3.4s ease-in-out both' }}>
               {props.bowlFood}
             </span>
@@ -864,6 +888,24 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
             </div>
           );
         })}
+
+        {/* одеяльца поверх спящих в кроватках */}
+        {room === 'bedroom' &&
+          mates.map((m, i) => {
+            if (!m.pet.sleeping || m.egg) return null;
+            const [bx, by] = bedPos(mates.length, i);
+            return (
+              <svg key={`q${m.slot}`} className="pointer-events-none absolute" width="96" height="56" viewBox="-60 -34 96 56" style={{ left: bx - 60, top: by - 34, zIndex: 600, overflow: 'visible' }}>
+                <g style={{ transformOrigin: '-10px 8px', animation: 'bed-breathe 4.6s cubic-bezier(.37,0,.63,1) infinite' }}>
+                  <path d="M -52 6 C -54 -14, -40 -22, -22 -20 C -6 -20, 6 -14, 8 -2 C 10 8, 6 14, -4 15 L -44 15 C -50 15, -52 12, -52 6 Z" fill={['#FFB3CE', '#FFD58A', '#9FD3FF'][i % 3]} />
+                  {[-38, -24, -10].map((x) => (
+                    <path key={x} d={`M ${x} -17 Q ${x + 3} -2 ${x} 13`} fill="none" stroke="#FFFFFF" strokeOpacity="0.45" strokeWidth="3" strokeLinecap="round" />
+                  ))}
+                  <path d="M 8 -2 C 10 8, 6 14, -4 15" fill="none" stroke="#FFFFFF" strokeOpacity="0.6" strokeWidth="4" strokeLinecap="round" />
+                </g>
+              </svg>
+            );
+          })}
 
         {/* всплывающие эффекты */}
         {fx.map((f) => (

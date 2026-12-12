@@ -60,7 +60,6 @@ import {
 } from './pets/petExtras';
 import { RoomScene } from './pets/RoomScenes';
 import { PET_KEYS, parseSlots } from './pets/slots';
-import { BedPet } from './pets/BedPet';
 import { Playroom, type Mood, type SpotCall, type StageHandle, type StageMate } from './pets/Playroom';
 import { SCENE_H, SCENE_W } from './pets/stageGeom';
 import { PetSwitcher } from './pets/PetSwitcher';
@@ -1137,7 +1136,6 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
             ? 'happy'
             : 'normal';
 
-  const lying = pet.sleeping && room === 'bedroom';
 
   /* все питомцы пары — маленькие, бегают по комнате; активный — «звезда» сцены */
   const mates: StageMate[] = slots.flatMap((sp, i) => {
@@ -1451,6 +1449,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
         className="relative mx-auto cursor-pointer overflow-hidden rounded-3xl ring-1 ring-white/15 select-none"
       >
         <RoomScene
+          count={mates.length}
           room={room}
           level={live.level}
           night={night}
@@ -1499,36 +1498,17 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
           />
         </div>
 
-        {/* Zzz во сне (в кроватке) */}
-        {pet.sleeping && lying && (
-          <>
-            {[0, 1, 2].map((i) => (
-              <span
-                key={i}
-                style={{ animation: `pet-zzz 3s ease-out ${i * 1}s infinite`, right: `${8 + i * 3}%`, top: `${24 - i * 2}%` }}
-                className="pointer-events-none absolute z-10 font-hand font-bold text-indigo-200/85"
-              >
-                <span style={{ fontSize: 16 + i * 6 }}>{i === 2 ? 'Z' : 'z'}</span>
-              </span>
-            ))}
-          </>
-        )}
-
         {/* Подсказка */}
         <span className="pointer-events-none absolute top-3 left-3.5 z-10 rounded-full bg-black/25 px-2.5 py-0.5 text-[10px] text-lilac/70 ring-1 ring-white/10">
           {pet.sleeping ? 'Нажми, чтобы разбудить' : 'Тапай по комнате и вещам ✨'}
         </span>
-
-        {lying && (
-          <BedPet species={pet.species} coat={pet.coat} accessory={pet.accessory} outfit={pet.outfit} stage={grow.stage.id} />
-        )}
 
         <Playroom
           ref={stageRef}
           room={room}
           mates={mates}
           activeSlot={activeSlot}
-          lying={lying}
+          lying={false}
           squish={squish}
           hop={hop}
           potting={potting}
