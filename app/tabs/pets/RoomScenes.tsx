@@ -2,6 +2,7 @@ import { DreamCloud, FridgeStickies, WindowWeather } from './ExtrasUI';
 import { type DreamItem, type FridgeNote, type WeatherKind } from './petExtras';
 import { ROOM_ITEMS } from './logic';
 import { type RoomId } from './types';
+import { SCENE_H } from './stageGeom';
 
 /* ───────────────────── КОМНАТЫ ДОМА ───────────────────── */
 export const Stars = ({ list, op = 0.9 }: { list: number[][]; op?: number }) => (
@@ -85,7 +86,7 @@ export function LivingArt({
           <stop offset="1" stopColor="#FFD58A" stopOpacity="0" />
         </radialGradient>
       </defs>
-      <rect width="360" height="280" fill="url(#lv-wall)" />
+      <rect width="360" height={SCENE_H} fill="url(#lv-wall)" />
       {Array.from({ length: 15 }, (_, i) => (
         <rect key={i} x={i * 24 + 10} y="0" width="6" height="190" fill="#FFFFFF" opacity="0.04" />
       ))}
@@ -93,12 +94,12 @@ export function LivingArt({
       <line x1="0" y1="150" x2="360" y2="150" stroke="#FFFFFF" strokeOpacity="0.2" strokeWidth="2" />
 
       {/* пол */}
-      <rect y="190" width="360" height="90" fill="url(#lv-floor)" />
-      {[204, 222, 242, 264].map((y, i) => (
+      <rect y="190" width="360" height={SCENE_H - 190} fill="url(#lv-floor)" />
+      {[204, 222, 243, 267, 296, 330, 368].map((y, i) => (
         <g key={y}>
           <line x1="0" y1={y} x2="360" y2={y} stroke="#000000" strokeOpacity="0.16" />
           {Array.from({ length: 6 }, (_, k) => (
-            <line key={k} x1={k * 64 + (i % 2) * 32 + 10} y1={y - 16} x2={k * 64 + (i % 2) * 32 + 10} y2={y} stroke="#000000" strokeOpacity="0.1" />
+            <line key={k} x1={k * 64 + (i % 2) * 32 + 10} y1={y - 16 - i * 3} x2={k * 64 + (i % 2) * 32 + 10} y2={y} stroke="#000000" strokeOpacity="0.1" />
           ))}
         </g>
       ))}
@@ -201,8 +202,9 @@ export function LivingArt({
       <Motes list={[[60, 60, 1.6], [96, 110, 1.2], [150, 90, 1.4], [210, 140, 1.1], [300, 100, 1.5]]} />
 
       {/* ковёр */}
-      <ellipse cx="180" cy="252" rx="132" ry="21" fill="#C94F6E" opacity="0.55" />
-      <ellipse cx="180" cy="252" rx="104" ry="15" fill="none" stroke="#FFD58A" strokeOpacity="0.5" strokeWidth="2" strokeDasharray="6 5" />
+      <ellipse cx="180" cy="302" rx="150" ry="40" fill="#C94F6E" opacity="0.6" />
+      <ellipse cx="180" cy="302" rx="128" ry="31" fill="none" stroke="#FFD58A" strokeOpacity="0.55" strokeWidth="2" strokeDasharray="7 6" />
+      <ellipse cx="180" cy="302" rx="70" ry="16" fill="#FFD58A" opacity="0.12" />
     </>
   );
 }
@@ -245,9 +247,9 @@ export function KitchenArt({
           <stop offset="1" stopColor="#FFE9A8" stopOpacity="0" />
         </radialGradient>
       </defs>
-      <rect width="360" height="280" fill="url(#kt-wall)" />
+      <rect width="360" height={SCENE_H} fill="url(#kt-wall)" />
       <rect y="98" width="360" height="62" fill="url(#kt-tile)" />
-      <rect y="204" width="360" height="76" fill="url(#kt-floor)" />
+      <rect y="204" width="360" height={SCENE_H - 204} fill="url(#kt-floor)" />
 
       <g transform="translate(236 24)"><WallClock x={0} y={0} /></g>
       {/* верхние шкафчики */}
@@ -316,7 +318,7 @@ export function KitchenArt({
       </g>
 
       {/* мисочки */}
-      <g transform="translate(104 262)">
+      <g transform="translate(112 330)">
         <ellipse cx="0" cy="4" rx="26" ry="7" fill="#000000" opacity="0.18" />
         <path d="M -24 -2 Q 0 18 24 -2 L 20 -10 L -20 -10 Z" fill="#FF8FA3" stroke="#E5629A" strokeWidth="2" />
         <ellipse cx="0" cy="-10" rx="20" ry="5" fill="#C9456E" />
@@ -327,12 +329,12 @@ export function KitchenArt({
           </text>
         )}
       </g>
-      <g transform="translate(158 264)">
+      <g transform="translate(168 332)">
         <ellipse cx="0" cy="3" rx="20" ry="6" fill="#000000" opacity="0.18" />
         <path d="M -18 -2 Q 0 14 18 -2 L 15 -9 L -15 -9 Z" fill="#7FB8FF" stroke="#4F8BE0" strokeWidth="2" />
         <ellipse cx="0" cy="-9" rx="15" ry="4" fill="#AEE0FF" />
       </g>
-      {night && <rect width="360" height="280" fill="#0B0620" opacity="0.22" />}
+      {night && <rect width="360" height={SCENE_H} fill="#0B0620" opacity="0.22" />}
     </>
   );
 }
@@ -355,9 +357,9 @@ export function BathArt({ night, loo }: { night: boolean; loo: 'tray' | 'pad' | 
           <stop offset="1" stopColor="#7BCDE6" />
         </linearGradient>
       </defs>
-      <rect width="360" height="280" fill="url(#bt-tile)" />
+      <rect width="360" height={SCENE_H} fill="url(#bt-tile)" />
       <rect y="82" width="360" height="10" fill="#7CC8D6" />
-      <rect y="206" width="360" height="74" fill="url(#bt-floor)" />
+      <rect y="206" width="360" height={SCENE_H - 206} fill="url(#bt-floor)" />
       <rect y="202" width="360" height="6" fill="#FFFFFF" opacity="0.7" />
 
       {/* матовое окошко */}
@@ -412,11 +414,11 @@ export function BathArt({ night, loo }: { night: boolean; loo: 'tray' | 'pad' | 
         <circle cy="-4" r="12" fill="#FFD58A" opacity="0.22" />
       </g>
       {/* коврик */}
-      <ellipse cx="180" cy="258" rx="76" ry="13" fill="#FFB5C8" opacity="0.85" />
-      <ellipse cx="180" cy="258" rx="58" ry="9" fill="none" stroke="#FFFFFF" strokeOpacity="0.6" strokeDasharray="5 4" />
+      <ellipse cx="150" cy="300" rx="104" ry="24" fill="#FFB5C8" opacity="0.88" />
+      <ellipse cx="150" cy="300" rx="82" ry="17" fill="none" stroke="#FFFFFF" strokeOpacity="0.6" strokeDasharray="5 4" />
 
       {/* туалет питомца */}
-      <g transform="translate(300 250)">
+      <g transform="translate(298 272)">
         {loo === 'tray' && (
           <g>
             <rect x="-34" y="-4" width="68" height="20" rx="7" fill="#6EC6C0" stroke="#4FA6A0" strokeWidth="2" />
@@ -444,7 +446,7 @@ export function BathArt({ night, loo }: { night: boolean; loo: 'tray' | 'pad' | 
           </g>
         )}
       </g>
-      {night && <rect width="360" height="280" fill="#0B0620" opacity="0.18" />}
+      {night && <rect width="360" height={SCENE_H} fill="#0B0620" opacity="0.18" />}
     </>
   );
 }
@@ -470,13 +472,13 @@ export function BedroomArt({ sleeping }: { sleeping: boolean }) {
           <stop offset="1" stopColor="#DCE6FF" stopOpacity="0" />
         </linearGradient>
       </defs>
-      <rect width="360" height="280" fill="url(#bd-wall)" />
+      <rect width="360" height={SCENE_H} fill="url(#bd-wall)" />
       {/* звёздные обои */}
       <Stars
         list={[[20, 20, 1.3], [60, 54, 1.1], [100, 24, 1.4], [300, 20, 1.2], [330, 58, 1.1], [260, 34, 1.5], [20, 110, 1.1], [92, 120, 1.2], [236, 120, 1.1]]}
         op={0.45}
       />
-      <rect y="190" width="360" height="90" fill="url(#bd-floor)" />
+      <rect y="190" width="360" height={SCENE_H - 190} fill="url(#bd-floor)" />
       <rect y="186" width="360" height="6" fill="#6B55A0" opacity="0.7" />
 
       {/* гирлянда со звёздами */}
@@ -569,13 +571,13 @@ export function BedroomArt({ sleeping }: { sleeping: boolean }) {
       </g>
 
       {/* мягкий коврик */}
-      <ellipse cx="120" cy="252" rx="108" ry="18" fill="#6E50A8" />
-      <ellipse cx="120" cy="250" rx="90" ry="13" fill="#A68FE0" />
-      <ellipse cx="120" cy="249" rx="64" ry="9" fill="#C6B6F0" />
+      <ellipse cx="170" cy="304" rx="140" ry="36" fill="#6E50A8" />
+      <ellipse cx="170" cy="301" rx="118" ry="28" fill="#A68FE0" />
+      <ellipse cx="170" cy="299" rx="84" ry="19" fill="#C6B6F0" />
       {sleeping && (
         <>
-          <path d="M 150 44 L 190 200 L 340 200 L 222 44 Z" fill="url(#bd-beam)" />
-          <rect width="360" height="280" fill="#080420" opacity="0.3" />
+          <path d="M 150 44 L 160 330 L 340 330 L 222 44 Z" fill="url(#bd-beam)" />
+          <rect width="360" height={SCENE_H} fill="#080420" opacity="0.3" />
         </>
       )}
     </>
@@ -625,7 +627,7 @@ export function RoomScene({
   return (
     <>
       <div key={room} className="pointer-events-none absolute inset-0" style={{ animation: 'pet-fade 0.45s ease-out' }}>
-        <svg viewBox="0 0 360 280" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full">
+        <svg viewBox={`0 0 360 ${SCENE_H}`} preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full">
           {room === 'living' && <LivingArt night={night} weather={weather} frameSrc={frameSrc} onFrame={onFrame} />}
           {room === 'kitchen' && <KitchenArt night={night} full={full} bowlFood={bowlFood} weather={weather} notes={notes} fresh={freshNotes} onFridge={onFridge} />}
           {room === 'bath' && <BathArt night={night} loo={loo} />}
@@ -646,7 +648,7 @@ export function RoomScene({
         ))}
 
       {room === 'bedroom' && sleeping && (
-        <svg viewBox="0 0 360 280" preserveAspectRatio="xMidYMid slice" className="pointer-events-none absolute inset-0 z-[3] h-full w-full" style={{ animation: 'pet-fade 1.2s ease-out 1.5s both' }}>
+        <svg viewBox={`0 0 360 ${SCENE_H}`} preserveAspectRatio="xMidYMid slice" className="pointer-events-none absolute inset-0 z-[3] h-full w-full" style={{ animation: 'pet-fade 1.2s ease-out 1.5s both' }}>
           <defs>
             <linearGradient id="bd-quilt" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0" stopColor="#FFB3CE" />
@@ -666,7 +668,7 @@ export function RoomScene({
       {room === 'bedroom' && sleeping && dreams && dreams.length > 0 && <DreamCloud items={dreams} />}
 
       {room === 'bath' && mess > 0 && (
-        <div className="absolute right-[6%] bottom-[3.4rem] z-[5] flex gap-0.5">
+        <div className="absolute z-[5] flex gap-0.5" style={{ left: '72%', top: '79%' }}>
           {Array.from({ length: mess }, (_, i) => (
             <button
               key={i}

@@ -357,13 +357,13 @@ export function DreamCloud({ items }: { items: DreamItem[] }) {
 }
 
 /* ───────────────────── МУЗЫКА: наушники и нотки ───────────────────── */
-export function Headphones({ species }: { species: Species }) {
+export function Headphones({ species, className = 'h-52 w-56' }: { species: Species; className?: string }) {
   const { half, top, cy } = HP_GEOM[species];
   const l = 110 - half;
   const r = 110 + half;
   const d = `M ${l} ${cy - 8} Q ${l} ${top} 110 ${top} Q ${r} ${top} ${r} ${cy - 8}`;
   return (
-    <svg viewBox="0 0 220 205" className="pointer-events-none absolute top-0 left-0 z-[2] h-52 w-56 overflow-visible">
+    <svg viewBox="0 0 220 205" className={`pointer-events-none absolute top-0 left-0 z-[2] overflow-visible ${className}`}>
       <path d={d} fill="none" stroke="#2A1B24" strokeWidth="7" strokeLinecap="round" />
       <path d={d} fill="none" stroke="#FF8FB5" strokeWidth="3" strokeLinecap="round" />
       {[l, r].map((x) => (

@@ -1,0 +1,7 @@
+/** Геометрия сцены: SVG-комнаты рисуются в 360×380, пол — от FLOOR_TOP до FLOOR_BOT (по нему бегают питомцы). */
+export const SCENE_W = 360;
+export const SCENE_H = 380;
+export const FLOOR_TOP = 208;
+export const FLOOR_BOT = 354;
+/** Масштаб питомца по глубине: у стены мельче, у «камеры» крупнее */
+export const depthScale = (y: number) => 0.74 + 0.4 * Math.max(0, Math.min(1, (y - FLOOR_TOP) / (FLOOR_BOT - FLOOR_TOP)));

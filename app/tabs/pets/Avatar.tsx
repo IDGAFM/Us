@@ -1022,12 +1022,23 @@ function CutePetAvatarBase({
       className={`block h-full w-full select-none overflow-visible transition-transform duration-300 ease-out ${
         squish ? 'scale-x-[1.07] scale-y-[0.92]' : 'scale-100'
       }`}
-      style={{ transformOrigin: '50% 90%' }}
+      style={{ transformOrigin: '50% 90%', filter: 'drop-shadow(0 0 0.7px rgba(50, 24, 42, 0.62))' }}
     >
       <defs>
         <clipPath id={g('bodyclip')}>
           <path d={BODY[s]} />
         </clipPath>
+        <clipPath id={g('headclip')}>
+          <path d={HEAD[s]} />
+        </clipPath>
+        <radialGradient id={g('gloss')} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.55" />
+          <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id={g('under')} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#3A1F2E" stopOpacity="0" />
+          <stop offset="100%" stopColor="#3A1F2E" stopOpacity="0.2" />
+        </linearGradient>
         <radialGradient id={g('body')} cx="42%" cy="28%" r="72%">
           <stop offset="0%" stopColor={bodyTop} />
           <stop offset="72%" stopColor={bodyBottom} />
@@ -1081,6 +1092,9 @@ function CutePetAvatarBase({
         <OutfitBack outfit={outfit} />
         {hindFeet}
         <path d={BODY[s]} fill={url('body')} />
+        <g clipPath={`url(#${g('bodyclip')})`} style={{ pointerEvents: 'none' }}>
+          <ellipse cx="82" cy="128" rx="26" ry="11" transform="rotate(-18 82 128)" fill={url('gloss')} opacity="0.8" />
+        </g>
         {belly}
 
         {s === 'cat' && (
@@ -1124,6 +1138,11 @@ function CutePetAvatarBase({
         {frontPaws}
         {ears}
         <path d={HEAD[s]} fill={url('head')} />
+        {/* объём: мягкий блик сверху и тень под подбородком */}
+        <g clipPath={`url(#${g('headclip')})`} style={{ pointerEvents: 'none' }}>
+          <ellipse cx="86" cy="62" rx="36" ry="15" transform="rotate(-16 86 62)" fill={url('gloss')} />
+          <rect x="40" y="100" width="140" height="30" fill={url('under')} />
+        </g>
         {faceMarks}
         {eyes}
 
