@@ -653,12 +653,12 @@ export function RoomScene({
               <stop offset="1" stopColor="#FF8FB5" />
             </linearGradient>
           </defs>
-          <g style={{ transformOrigin: '206px 207px', animation: 'bed-breathe 4.6s cubic-bezier(.37,0,.63,1) infinite' }}>
-            <path d="M 166 202 C 164 166, 172 142, 196 137 C 212 134, 226 135, 238 140 C 247 147, 249 166, 249 178 C 258 184, 258 198, 252 204 C 248 207, 240 207, 232 207 L 174 207 C 168 207, 166 205, 166 202 Z" fill="url(#bd-quilt)" />
-            {[184, 202, 220].map((x) => (
-              <path key={x} d={`M ${x} 140 Q ${x + 5} 172 ${x} 202`} fill="none" stroke="#FFFFFF" strokeOpacity="0.4" strokeWidth="3.5" strokeLinecap="round" />
+          <g style={{ transformOrigin: '206px 210px', animation: 'bed-breathe 4.6s cubic-bezier(.37,0,.63,1) infinite' }}>
+            <path d="M 160 208 C 156 164, 166 124, 196 116 C 212 112, 226 116, 236 124 C 244 134, 246 162, 244 176 C 254 184, 256 200, 250 206 C 246 210, 238 210, 230 210 L 170 210 C 163 210, 160 210, 160 208 Z" fill="url(#bd-quilt)" />
+            {[178, 196, 214].map((x) => (
+              <path key={x} d={`M ${x} 122 Q ${x + 6} 168 ${x} 206`} fill="none" stroke="#FFFFFF" strokeOpacity="0.4" strokeWidth="3.5" strokeLinecap="round" />
             ))}
-            <path d="M 238 140 C 247 147, 249 166, 249 178" fill="none" stroke="#FFFFFF" strokeOpacity="0.6" strokeWidth="5" strokeLinecap="round" />
+            <path d="M 236 124 C 244 134, 246 162, 244 176" fill="none" stroke="#FFFFFF" strokeOpacity="0.6" strokeWidth="5" strokeLinecap="round" />
           </g>
         </svg>
       )}
