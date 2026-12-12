@@ -2,6 +2,7 @@ import { DreamCloud, FridgeStickies, WindowWeather } from './ExtrasUI';
 import { type DreamItem, type FridgeNote, type WeatherKind } from './petExtras';
 import { ROOM_ITEMS } from './logic';
 import { type RoomId } from './types';
+import { BedBack, BedFront } from './BedArt';
 import { BED_Y, BOWL_Y, rowXs, SCENE_H } from './stageGeom';
 
 /* ───────────────────── КОМНАТЫ ДОМА ───────────────────── */
@@ -548,18 +549,11 @@ export function BedroomArt({ sleeping, count = 1 }: { sleeping: boolean; count?:
       <ellipse cx="170" cy="304" rx="140" ry="36" fill="#6E50A8" />
       <ellipse cx="170" cy="301" rx="118" ry="28" fill="#A68FE0" />
       <ellipse cx="170" cy="299" rx="84" ry="19" fill="#C6B6F0" />
-      {/* у каждого питомца своя кроватка */}
+      {/* у каждого питомца своя настоящая кроватка у стены */}
       {rowXs(count).map((bx, k) => (
         <g key={bx} transform={`translate(${bx} ${BED_Y})`}>
-          <ellipse cx="0" cy="16" rx="62" ry="9" fill="#000000" opacity="0.25" />
-          <ellipse cx="0" cy="6" rx="58" ry="22" fill={['#7A5AA8', '#A8584F', '#4F7FA8'][k % 3]} />
-          <ellipse cx="0" cy="1" rx="50" ry="17" fill={['#A78BE0', '#E0958B', '#8BBBE0'][k % 3]} />
-          <ellipse cx="0" cy="-1" rx="42" ry="13" fill="#F6F0FF" />
-          <ellipse cx="28" cy="-5" rx="15" ry="8" fill="#FFFFFF" stroke="#E2D8F8" strokeWidth="1.5" />
-          <path d="M -58 6 Q 0 44 58 6" fill="none" stroke={['#5A4090', '#85403A', '#3A5F85'][k % 3]} strokeWidth="5" strokeLinecap="round" />
-          <circle cx="-44" cy="12" r="2" fill="#FFD58A" />
-          <circle cx="0" cy="22" r="2" fill="#FFD58A" />
-          <circle cx="44" cy="12" r="2" fill="#FFD58A" />
+          <BedBack i={k} />
+          <BedFront i={k} occupied={false} />
         </g>
       ))}
 

@@ -2,7 +2,8 @@
 import { forwardRef, type ReactNode, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { CutePetAvatar, PetEgg, type Stage } from './Avatar';
 import { Headphones } from './ExtrasUI';
-import { BED_Y, bedPos, bowlPos, depthScale, FLOOR_BOT, FLOOR_TOP, rowXs, SCENE_H, SCENE_W } from './stageGeom';
+import { BedFront } from './BedArt';
+import { BED_Y, bedPos, roomFloorTop, bowlPos, depthScale, FLOOR_BOT, FLOOR_TOP, rowXs, SCENE_H, SCENE_W } from './stageGeom';
 import { type PetState, type RoomId, type Species } from './types';
 
 /* ═══════════════════════ ИГРОВАЯ КОМНАТА ═══════════════════════
@@ -81,7 +82,7 @@ const spotsFor = (room: RoomId, count: number): SpotDef[] => {
     return [...xs.map((x, i): SpotDef => ({ id: `bowl${i}`, hit: [x - 50, 312, 104, 40], stand: [x, 348], kind: 'sniff', emoji: '🍽️', call: 'feed' })), ...base];
   }
   if (room === 'bedroom') {
-    return [...xs.map((x, i): SpotDef => ({ id: `bed${i}`, hit: [x - 60, BED_Y - 24, 120, 50], stand: [x, 348], kind: 'look', emoji: '💤', call: 'sleep' })), ...base];
+    return [...xs.map((x, i): SpotDef => ({ id: `bed${i}`, hit: [x - 56, BED_Y - 92, 112, 130], stand: [x, BED_Y + 62], kind: 'look', emoji: '💤', call: 'sleep' })), ...base];
   }
   return base;
 };
@@ -114,7 +115,7 @@ const CSS = `
 .mp-gait[data-g="dip"]  { animation: mp-sit 1.2s cubic-bezier(.37,0,.63,1) infinite; }
 .mp-gait[data-g="play"] { animation: mp-play .7s cubic-bezier(.3,.7,.4,1) infinite; }
 .mp-gait[data-g="roll"] { animation: mp-roll 1.6s cubic-bezier(.45,.05,.3,1) infinite; }
-.mp-gait[data-g="lie"]{ transform-origin: 50% 62%; animation: mp-lie 4.6s cubic-bezier(.37,0,.63,1) infinite; }
+.mp-gait[data-g="bedsleep"]{ animation: mp-bedsleep 4.6s cubic-bezier(.37,0,.63,1) infinite; }
 .mp-gait[data-g="snooze"]{ animation: mp-snooze 4.6s cubic-bezier(.37,0,.63,1) infinite; }
 @keyframes mp-hop {
   0%, 100% { transform: translateY(0) rotate(calc(var(--tilt) * -1deg)) scale(1.05, .93); }
@@ -127,7 +128,7 @@ const CSS = `
 @keyframes mp-rummage { 0%,100% { transform: rotate(-3deg) translateY(1px); } 50% { transform: rotate(5deg) translateY(-3px); } }
 @keyframes mp-play { 0%,100% { transform: translateY(0) scale(1.04,.94); } 40% { transform: translateY(-10px) rotate(-6deg) scale(.97,1.05); } 70% { transform: translateY(-3px) rotate(5deg); } }
 @keyframes mp-roll { 0% { transform: rotate(0); } 45% { transform: rotate(-14deg) translateY(3px); } 55% { transform: rotate(14deg) translateY(3px); } 100% { transform: rotate(0); } }
-@keyframes mp-lie { 0%,100% { transform: rotate(88deg) translate(-4px,12px) scale(1.02,.98); } 50% { transform: rotate(88deg) translate(-4px,12px) scale(1,1.015); } }
+@keyframes mp-bedsleep { 0%,100% { transform: rotate(-5deg) scale(1.03,.97); } 50% { transform: rotate(-5deg) scale(1.01,1); } }
 @keyframes mp-snooze { 0%,100% { transform: scale(1.03,.94) translateY(2px); } 50% { transform: scale(1.01,.97) translateY(1px); } }
 @keyframes mp-fx { 0% { transform: translate(-50%,0) scale(.6); opacity: 0; } 20% { opacity: 1; } 100% { transform: translate(calc(-50% + var(--dx)), -46px) scale(1.15); opacity: 0; } }
 @keyframes mp-ring { 0%,100% { transform: scale(.85); opacity: .35; } 50% { transform: scale(1.25); opacity: .9; } }
@@ -172,7 +173,8 @@ interface Agent {
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
-const floorPoint = (): [number, number] => [rand(34, SCENE_W - 34), rand(FLOOR_TOP + 10, FLOOR_BOT - 4)];
+let curRoom = 'living';
+const floorPoint = (): [number, number] => [rand(34, SCENE_W - 34), rand(roomFloorTop(curRoom) + 10, FLOOR_BOT - 4)];
 
 interface Ball { x: number; y: number; z: number; vx: number; vy: number; vz: number; moving: boolean; kickedAt: number; spin: number }
 
@@ -211,6 +213,7 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
   const agents = useRef<Map<string, Agent>>(new Map());
   const P = useRef(props);
   P.current = props;
+  curRoom = props.room;
   const ballRef = useRef<Ball>({ x: 150, y: 310, z: 0, vx: 0, vy: 0, vz: 0, moving: false, kickedAt: 0, spin: 0 });
   const ballEl = useRef<HTMLDivElement>(null);
   const ballInner = useRef<HTMLSpanElement>(null);
@@ -322,14 +325,14 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
     const idx = Math.max(0, pr.mates.findIndex((m) => m.slot === slot));
     if (pr.room === 'bedroom') {
       const [x, y] = bedPos(pr.mates.length, idx);
-      return [x - 4, y - 2];
+      return [x, y - 12];
     }
     return [130 + slot * 52, 318 + (slot % 2) * 12];
   }
 
   function go(a: Agent, tx: number, ty: number, mode: 'walk' | 'run' | 'chase' = 'walk', onArrive?: () => void) {
     a.tx = clamp(tx, 28, SCENE_W - 28);
-    a.ty = clamp(ty, FLOOR_TOP, FLOOR_BOT);
+    a.ty = a.job === 'snooze' ? ty : clamp(ty, roomFloorTop(P.current.room), FLOOR_BOT);
     a.st = mode;
     a.perch = null;
     a.onArrive = onArrive ?? null;
@@ -477,7 +480,7 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
       if (a.st === 'idle') {
         a.t -= dt * 1000;
         if (a.job === 'dance') a.g = 'dance';
-        else if (a.job === 'snooze') a.g = pr.room === 'bedroom' ? 'lie' : 'snooze';
+        else if (a.job === 'snooze') a.g = pr.room === 'bedroom' ? 'bedsleep' : 'snooze';
         else if (a.job === 'potty') a.g = 'squat';
         else if (a.job === 'eat') a.g = pr.eatStage === 2 ? 'eat' : 'sniff';
         else if (a.g !== 'idle' && a.g !== 'sit') a.g = 'idle';
@@ -578,7 +581,7 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
         }
       }
       a.x = clamp(a.x, 26, SCENE_W - 26);
-      a.y = clamp(a.y, FLOOR_TOP - 30, FLOOR_BOT + 4);
+      if (!(a.job === 'snooze' && pr.room === 'bedroom')) a.y = clamp(a.y, roomFloorTop(pr.room) - 4, FLOOR_BOT + 4);
 
       /* отрисовка (напрямую в DOM, без перерисовок React) */
       const ds = a.st === 'perch' || (a.st === 'jump' && a.perch) ? depthScale(Math.max(a.y, FLOOR_TOP + 6)) : depthScale(a.y);
@@ -878,7 +881,7 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
                 )}
               </div>
               {/* имя */}
-              <div className="absolute left-0 whitespace-nowrap" style={{ top: 8, transform: 'translateX(-50%)' }}>
+              <div className="absolute left-0 whitespace-nowrap" style={{ top: sleepy && room === 'bedroom' ? 56 : 8, transform: 'translateX(-50%)', zIndex: 700 }}>
                 <span
                   className={`rounded-full px-1.5 py-px font-hand leading-none ${isActive ? 'bg-black/35 text-[13px] text-gold ring-1 ring-gold/40' : 'bg-black/25 text-[11px] text-lilac/80'}`}
                 >
@@ -889,20 +892,14 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
           );
         })}
 
-        {/* одеяльца поверх спящих в кроватках */}
+        {/* одеяльца и изножье поверх спящих в кроватках */}
         {room === 'bedroom' &&
           mates.map((m, i) => {
             if (!m.pet.sleeping || m.egg) return null;
             const [bx, by] = bedPos(mates.length, i);
             return (
-              <svg key={`q${m.slot}`} className="pointer-events-none absolute" width="96" height="56" viewBox="-60 -34 96 56" style={{ left: bx - 60, top: by - 34, zIndex: 600, overflow: 'visible' }}>
-                <g style={{ transformOrigin: '-10px 8px', animation: 'bed-breathe 4.6s cubic-bezier(.37,0,.63,1) infinite' }}>
-                  <path d="M -52 6 C -54 -14, -40 -22, -22 -20 C -6 -20, 6 -14, 8 -2 C 10 8, 6 14, -4 15 L -44 15 C -50 15, -52 12, -52 6 Z" fill={['#FFB3CE', '#FFD58A', '#9FD3FF'][i % 3]} />
-                  {[-38, -24, -10].map((x) => (
-                    <path key={x} d={`M ${x} -17 Q ${x + 3} -2 ${x} 13`} fill="none" stroke="#FFFFFF" strokeOpacity="0.45" strokeWidth="3" strokeLinecap="round" />
-                  ))}
-                  <path d="M 8 -2 C 10 8, 6 14, -4 15" fill="none" stroke="#FFFFFF" strokeOpacity="0.6" strokeWidth="4" strokeLinecap="round" />
-                </g>
+              <svg key={`q${m.slot}`} className="pointer-events-none absolute" width="120" height="70" viewBox="-60 -34 120 70" style={{ left: bx - 60, top: by - 34, zIndex: 600, overflow: 'visible' }}>
+                <BedFront i={i} occupied />
               </svg>
             );
           })}
