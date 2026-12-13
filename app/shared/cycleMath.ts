@@ -89,7 +89,7 @@ export function computeStats(periods: Period[], s: Pick<CycleSettings, 'cycle_le
   const spread = recent.length >= 3 ? Math.max(...recent) - Math.min(...recent) : 0;
   return {
     cycleLen: recent.length ? median(recent) : s.cycle_len,
-    periodLen: lens.length ? avg(lens) : s.period_len,
+    periodLen: s.period_len,
     spread,
     regular: spread <= 7,
     samples: recent.length,
