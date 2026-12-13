@@ -4,9 +4,12 @@ import { SCENE_H } from './stageGeom';
 /** Улица: детская площадка. Обычный сезон — бассейн и трава, новогодний — снег, ёлка и каток. */
 export const POOL = { x: 262, y: 364, rx: 92, ry: 32 };
 export const RINK = { x: 196, y: 356, rx: 150, ry: 40 };
-export const SWING_SEAT: [number, number] = [50, 224];
-export const SLIDE_TOP: [number, number] = [296, 196];
-export const SLIDE_END: [number, number] = [334, 292];
+/** шарниры качелей (сцена 360×420): перекладина, длина подвеса */
+export const SWING_PIVOT_Y = 144.5;
+export const SWING_X = [36, 64, 92];
+export const SWING_LEN = 72;
+/** горка: сдвиг группы, лесенка, площадка и дуга спуска (в координатах сцены) */
+export const SLIDE_X = 246;
 
 
 export const OutdoorArt = memo(function OutdoorArt({ ny, night }: { ny: boolean; night: boolean }) {
@@ -145,21 +148,14 @@ export const OutdoorArt = memo(function OutdoorArt({ ny, night }: { ny: boolean;
       )}
 
       {/* ─── качели ─── */}
-      <g transform="translate(14 262)">
-        <ellipse cx="46" cy="4" rx="54" ry="6" fill="#000" opacity="0.18" />
-        <path d="M 4 4 L 24 -116 L 44 4 M 88 4 L 68 -116 L 48 4" fill="none" stroke="#E5629A" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" />
-        <rect x="14" y="-122" width="68" height="9" rx="4.5" fill="#FF8FB5" stroke="#C94F7E" strokeWidth="1.4" />
-        {[34, 62].map((x, k) => (
-          <g key={x} style={{ transformOrigin: `${x}px -118px`, animation: `od-sway ${2.6 + k * 0.5}s ease-in-out infinite` }}>
-            <line x1={x - 6} y1="-116" x2={x - 6} y2="-44" stroke="#8A8AA0" strokeWidth="1.6" />
-            <line x1={x + 6} y1="-116" x2={x + 6} y2="-44" stroke="#8A8AA0" strokeWidth="1.6" />
-            <rect x={x - 12} y="-46" width="24" height="6" rx="3" fill="#FFD84A" stroke="#C99A1A" strokeWidth="1.2" />
-          </g>
-        ))}
+      <g transform="translate(10 262)">
+        <ellipse cx="54" cy="4" rx="62" ry="6" fill="#000" opacity="0.18" />
+        <path d="M 0 4 L 20 -116 L 40 4 M 108 4 L 88 -116 L 68 4" fill="none" stroke="#E5629A" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" />
+        <rect x="12" y="-122" width="84" height="9" rx="4.5" fill="#FF8FB5" stroke="#C94F7E" strokeWidth="1.4" />
       </g>
 
       {/* ─── горка ─── */}
-      <g transform="translate(268 262)">
+      <g transform="translate(246 262)">
         <ellipse cx="34" cy="4" rx="56" ry="6" fill="#000" opacity="0.18" />
         <rect x="6" y="-78" width="8" height="82" rx="3" fill="#7B63C9" />
         <rect x="26" y="-78" width="8" height="82" rx="3" fill="#7B63C9" />

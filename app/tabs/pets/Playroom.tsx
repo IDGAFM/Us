@@ -4,6 +4,7 @@ import { CutePetAvatar, PetEgg, type Stage } from './Avatar';
 import { Headphones } from './ExtrasUI';
 import { BedFront } from './BedArt';
 import { FurnitureLayer, isOn } from './Furniture';
+import { POOL, RINK, SLIDE_X, SWING_LEN, SWING_PIVOT_Y, SWING_X } from './OutdoorArt';
 import { BED_Y, bedPos, bedScale, bedXs, roomFloorTop, bowlPos, depthScale, FLOOR_BOT, FLOOR_TOP, rowXs, SCENE_H, SCENE_W } from './stageGeom';
 import { type PetState, type RoomId, type Species } from './types';
 
@@ -49,7 +50,41 @@ interface SpotDef {
   toggle?: string;
   /** обычный тап по предмету, без ухода — можно и «сами по себе» ходить сюда */
   ambient?: boolean;
+  /** сценка с движением по траектории: качели, горка, коньки, бассейн… */
+  ride?: 'swing' | 'slide' | 'skate' | 'swim' | 'dig' | 'reach' | 'bounce' | 'hide' | 'toys';
+  /** реплики-эмодзи по таймеру после прихода: [мс, эмодзи] */
+  fx?: [number, string][];
+  /** несколько мест (диван, скамейка, песочница): каждый питомец садится на своё */
+  seats?: [number, number][];
 }
+
+/** дополнения к предметам: сценки и эффекты */
+const EXTRA: Record<string, Partial<SpotDef>> = {
+  'living.lamp': { ride: 'reach' },
+  'living.switch': { ride: 'reach' },
+  'living.curtains': { ride: 'reach' },
+  'living.chest': { ride: 'toys' },
+  'living.pouf': { ride: 'bounce', seats: [[238, 334], [264, 334]] },
+  'living.sofa': { seats: [[266, 190], [298, 190], [330, 190]] },
+  'living.tv': { fx: [[400, '📺'], [1600, '🎵']] },
+  'kitchen.stove': { fx: [[300, '♨️'], [1000, '😋'], [1700, '♨️']] },
+  'kitchen.micro': { ride: 'reach', fx: [[2500, '🔔']] },
+  'kitchen.toast': { ride: 'reach', fx: [[2400, '🍞']] },
+  'kitchen.switch': { ride: 'reach' },
+  'kitchen.curtains': { ride: 'reach' },
+  'kitchen.table': { fx: [[400, '🍽️'], [1300, '😋']] },
+  'kitchen.bin': { fx: [[500, '🗑️'], [1400, '🍌']] },
+  'bath.duck': { ride: 'bounce', fx: [[300, '🦆'], [1100, '💦']] },
+  'bath.washer': { ride: 'reach', fx: [[500, '🫧'], [1400, '🫧']] },
+  'bath.switch': { ride: 'reach' },
+  'bath.basket': { fx: [[600, '🧦']] },
+  'bedroom.ward': { ride: 'hide' },
+  'bedroom.curtains': { ride: 'reach' },
+  'bedroom.pend': { ride: 'reach' },
+  'bedroom.switch': { ride: 'reach' },
+  'bedroom.books': { fx: [[500, '📖'], [1500, '💡']] },
+  'bedroom.mirror': { fx: [[400, '✨'], [1200, '😍']] },
+};
 
 export const LOO_STAND: [number, number] = [298, 292];
 
@@ -95,7 +130,7 @@ const BASE_SPOTS: Record<RoomId, SpotDef[]> = {
 
 /** Предметы комнаты; у каждого питомца своя миска и своя кроватка */
 const spotsFor = (room: RoomId, count: number, ny = false): SpotDef[] => {
-  const base = BASE_SPOTS[room] ?? [];
+  const base = (BASE_SPOTS[room] ?? []).map((d) => ({ ...d, ...(EXTRA[`${room}.${d.id}`] ?? {}) }));
   const xs = rowXs(count);
   if (room === 'kitchen') {
     return [...xs.map((x, i): SpotDef => ({ id: `bowl${i}`, hit: [x - 50, 312, 104, 40], stand: [x, 348], kind: 'sniff', emoji: '🍽️', call: 'feed' })), ...base];
@@ -106,16 +141,16 @@ const spotsFor = (room: RoomId, count: number, ny = false): SpotDef[] => {
   }
   if (room === 'outdoor') {
     return [
-      { id: 'swing', hit: [14, 134, 92, 130], stand: [60, 284], perch: [60, 222], kind: 'sit', emoji: '🎠', line: 'Wiiii! Выше! 🎠', ambient: true },
-      { id: 'slide', hit: [262, 142, 100, 124], stand: [334, 286], perch: [290, 184], kind: 'sit', emoji: '🛝', line: 'Ииии-ха! 🛝', ambient: true },
-      { id: 'sand', hit: [104, 300, 92, 36], stand: [150, 344], kind: 'rummage', emoji: '🏖️', line: 'Куличики! 🏖️', ambient: true },
-      { id: 'bench', hit: [120, 220, 62, 36], stand: [150, 268], perch: [150, 248], kind: 'sit', emoji: '😌', line: 'Отдохнём 😌', ambient: true },
+      { id: 'swing', hit: [10, 134, 112, 130], stand: [64, 284], kind: 'sit', ride: 'swing', emoji: '🎠', ambient: true },
+      { id: 'slide', hit: [SLIDE_X, 142, 94, 124], stand: [SLIDE_X + 20, 280], kind: 'sit', ride: 'slide', emoji: '🛝', ambient: true },
+      { id: 'sand', hit: [104, 300, 92, 36], stand: [150, 346], kind: 'rummage', ride: 'dig', seats: [[130, 320], [153, 322], [176, 320]], emoji: '🏖️', ambient: true },
+      { id: 'bench', hit: [116, 220, 70, 36], stand: [150, 268], seats: [[134, 248], [151, 248], [168, 248]], kind: 'sit', emoji: '😌', line: 'Отдохнём 😌', ambient: true },
       ny
-        ? { id: 'rink', hit: [46, 322, 300, 84], stand: [196, 358], kind: 'dip', emoji: '⛸️', line: 'Скользим! ⛸️', ambient: true }
-        : { id: 'pool', hit: [168, 330, 200, 76], stand: [246, 346], kind: 'dip', emoji: '💦', line: 'Плюх! Брызги! 💦', ambient: true },
-    ];
+        ? { id: 'rink', hit: [46, 322, 300, 84], stand: [196, 358], kind: 'dip', ride: 'skate', emoji: '⛸️', ambient: true }
+        : { id: 'pool', hit: [168, 330, 200, 76], stand: [150, 378], kind: 'dip', ride: 'swim', emoji: '💦', ambient: true },
+    ].map((d) => ({ ...d, ...(EXTRA[`outdoor.${d.id}`] ?? {}) })) as SpotDef[];
   }
-  return base;
+  return base.map((d) => ({ ...d, ...(EXTRA[`${room}.${d.id}`] ?? {}) }));
 };
 
 /* ───── стиль походки по виду ───── */
@@ -148,6 +183,8 @@ const CSS = `
 .mp-gait[data-g="dip"]  { animation: mp-sit 1.2s cubic-bezier(.37,0,.63,1) infinite; }
 .mp-gait[data-g="play"] { animation: mp-play .7s cubic-bezier(.3,.7,.4,1) infinite; }
 .mp-gait[data-g="roll"] { animation: mp-roll 1.6s cubic-bezier(.45,.05,.3,1) infinite; }
+.mp-gait[data-g="skate"]{ animation: mp-skate 1.3s ease-in-out infinite; }
+.mp-gait[data-g="swim"] { animation: mp-swim 1.1s ease-in-out infinite; }
 .mp-gait[data-g="bedsleep"]{ animation: mp-bedsleep 4.6s cubic-bezier(.37,0,.63,1) infinite; }
 .mp-gait[data-g="snooze"]{ animation: mp-snooze 4.6s cubic-bezier(.37,0,.63,1) infinite; }
 @keyframes mp-hop {
@@ -168,6 +205,9 @@ const CSS = `
 @keyframes mp-spin { to { transform: rotate(360deg); } }
 @keyframes od-snow { from { transform: translate3d(0,-12px,0); } to { transform: translate3d(var(--sx),440px,0); } }
 @keyframes od-blink { 0%,100% { opacity: 1; } 50% { opacity: .25; } }
+@keyframes mp-skate { 0%,100% { transform: translateX(0) rotate(0deg); } 50% { transform: translateX(1.5px) rotate(1.5deg); } }
+@keyframes mp-swim { 0%,100% { transform: translateY(0) rotate(-2deg); } 50% { transform: translateY(-3px) rotate(2deg); } }
+@keyframes od-ripple { 0% { transform: scale(.55); opacity: .95; } 100% { transform: scale(1.25); opacity: 0; } }
 @keyframes od-sway { 0%,100% { transform: rotate(-9deg); } 50% { transform: rotate(9deg); } }
 @keyframes mp-ball-spin { to { transform: rotate(360deg); } }
 @keyframes mp-bubble { 0% { transform: translate(-50%,-100%) scale(.8); opacity: 0; } 100% { transform: translate(-50%,-100%) scale(1); opacity: 1; } }
@@ -182,7 +222,35 @@ function ensureStyles() {
 }
 
 /* ───── симуляция ───── */
-type AState = 'idle' | 'walk' | 'run' | 'chase' | 'act' | 'jump' | 'perch';
+type AState = 'idle' | 'walk' | 'run' | 'chase' | 'act' | 'jump' | 'perch' | 'ride';
+
+/** один кадр сценки: где питомец и как выглядит */
+interface RideFrame {
+  x: number;
+  y: number;
+  z?: number;
+  rot?: number;
+  face?: 1 | -1;
+  g?: string;
+  /** по пояс в воде */
+  clip?: boolean;
+  /** круги на воде */
+  ring?: boolean;
+  /** спрятался (в шкафу) */
+  hide?: boolean;
+  zi?: number;
+  /** по какой линии считать масштаб (глубину) */
+  by?: number;
+  /** качели: [номер, угол в градусах] */
+  swing?: [number, number];
+}
+interface Ride {
+  t0: number;
+  dur: number;
+  f: (ms: number) => RideFrame;
+  ev: { at: number; fn: () => void; done: boolean }[];
+  end?: () => void;
+}
 interface Agent {
   key: string;
   slot: number;
@@ -209,11 +277,23 @@ interface Agent {
   perchFrom: [number, number] | null;
   /** только что уложен спать (а не просто зашёл в комнату, где уже спят) */
   fresh: boolean;
+  ride: Ride | null;
+  seat: string | null;
+  rot: number;
+  zi: number | null;
+  by: number | null;
+  clip: boolean;
+  ring: boolean;
+  hide: boolean;
+  lastRot: number;
+  lastClip: boolean;
+  lastRing: boolean;
+  lastHide: boolean;
   sc: number;
   lastZ: number;
   spot: SpotDef | null;
   lastFriend: number;
-  els: { root?: HTMLDivElement | null; body?: HTMLDivElement | null; gait?: HTMLDivElement | null; flip?: HTMLDivElement | null; ov?: HTMLDivElement | null };
+  els: { root?: HTMLDivElement | null; body?: HTMLDivElement | null; gait?: HTMLDivElement | null; flip?: HTMLDivElement | null; ov?: HTMLDivElement | null; bub?: HTMLDivElement | null; ring?: HTMLDivElement | null };
   lastG: string;
   lastFace: number;
 }
@@ -243,7 +323,8 @@ export interface PlayroomProps {
   bowlFood: string | null;
   dancing: boolean;
   postman: ReactNode | null;
-  bubble: string | null;
+  /** реплики по слотам питомцев — говорят все */
+  bubbles: (string | null)[];
   toy: string;
   /** подпись/аксессуар активного (например, кепка почтальона) */
   accessoryOverride?: PetState['accessory'];
@@ -318,7 +399,7 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
         const [x, y] = floorPoint();
         a = {
           key, slot: m.slot, active: m.slot === activeSlot, species: m.pet.species, x: m.slot === activeSlot ? 180 : x, y: m.slot === activeSlot ? 316 : y, z: 0, tx: 0, ty: 0,
-          st: 'idle', g: 'idle', face: 1, t: rand(600, 2200), scale: m.scale, job: null, onArrive: null, perch: null, spot: null, lastFriend: 0, els: {}, lastG: '', lastFace: 0, enter: false, after: null, perchFrom: null, fresh: false, sc: 0, lastZ: 0,
+          st: 'idle', g: 'idle', face: 1, t: rand(600, 2200), scale: m.scale, job: null, onArrive: null, perch: null, spot: null, lastFriend: 0, els: {}, lastG: '', lastFace: 0, enter: false, after: null, perchFrom: null, fresh: false, ride: null, seat: null, rot: 0, zi: null, by: null, clip: false, ring: false, hide: false, lastRot: 0, lastClip: false, lastRing: false, lastHide: false, sc: 0, lastZ: 0,
         };
         A.set(key, a);
       }
@@ -367,6 +448,11 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
       a.perchFrom = null;
       a.z = 0;
       a.enter = true;
+      endRide(a, true);
+      a.seat = null;
+      a.st = 'idle';
+      a.g = 'idle';
+      a.rot = 0;
       if (a.job === 'snooze' && a.fresh && P.current.room === 'bedroom') {
         // уложили и сменили комнату: вбегает и забирается в свою кроватку
         a.st = 'idle';
@@ -434,8 +520,326 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
     a.t = 900;
   }
 
+  // тестовый хук для превью (в обычной работе не используется)
+  useEffect(() => {
+    const W = window as unknown as { __PRTEST?: boolean; __pr?: unknown };
+    if (!W.__PRTEST) return;
+    W.__pr = {
+      spot: (slot: number, id: string) => {
+        const a = agents.current.get(`s${slot}`);
+        const sp = spotsFor(P.current.room, P.current.mates.length, P.current.ny).find((x) => x.id === id);
+        if (!a || !sp) return;
+        a.job = null;
+        a.spot = sp;
+        go(a, sp.stand[0], sp.stand[1], 'run', runSpot(a, sp, true));
+      },
+    };
+  });
+
+  const swingUse = useRef<(string | null)[]>(SWING_X.map(() => null));
+  const swingEls = useRef<(SVGGElement | null)[]>(SWING_X.map(() => null));
+  const swingAng = useRef<number[]>(SWING_X.map(() => 0));
+
+  function endRide(a: Agent, silent = false) {
+    if (!a.ride) return;
+    const r = a.ride;
+    a.ride = null;
+    r.end?.();
+    a.seat = null;
+    a.z = 0;
+    a.rot = 0;
+    a.zi = null;
+    a.by = null;
+    a.clip = false;
+    a.ring = false;
+    a.hide = false;
+    if (!silent) {
+      a.st = 'idle';
+      a.g = 'idle';
+      a.t = rand(900, 1800);
+    }
+  }
+
+  /** свободное место на предмете (диван, скамейка, песочница) */
+  function pickSeat(a: Agent, s: SpotDef): [number, number] | null {
+    if (!s.seats) return null;
+    const taken = new Set<string>();
+    agents.current.forEach((o) => {
+      if (o !== a && o.seat) taken.add(o.seat);
+    });
+    for (let i = 0; i < s.seats.length; i++) {
+      const id = `${s.id}:${i}`;
+      if (!taken.has(id)) {
+        a.seat = id;
+        return s.seats[i];
+      }
+    }
+    return null;
+  }
+
+  const slideFree = useRef(0);
+
+  /** собрать сценку для предмета; null — если заняться нечем (всё занято) */
+  function buildRide(a: Agent, s: SpotDef, seat: [number, number] | null = null): Ride | null {
+    const t0 = performance.now();
+    const sx = a.x;
+    const sy = a.y;
+    const em = (e: string, dy = 52, n = 1) => emitRef.current(e, a.x, a.y - dy, n);
+    const lerp = (p: number, q: number, u: number) => p + (q - p) * u;
+    const arc = (u: number, h: number) => Math.sin(clamp(u, 0, 1) * Math.PI) * h;
+    const ev: Ride['ev'] = [];
+    const at = (ms: number, fn: () => void) => ev.push({ at: ms, fn, done: false });
+    const every = (from: number, to: number, step: number, fn: () => void) => {
+      for (let m = from; m < to; m += step) at(m, fn);
+    };
+    const mk = (dur: number, f: Ride['f'], end?: () => void): Ride => ({ t0, dur, f, ev, end });
+
+    switch (s.ride) {
+      case 'swing': {
+        const use = swingUse.current;
+        const idx = use.findIndex((u) => u === null || u === a.key);
+        if (idx < 0) return null;
+        use[idx] = a.key;
+        const px = SWING_X[idx];
+        const seat = (phi: number): [number, number] => {
+          const r = (phi * Math.PI) / 180;
+          return [px - SWING_LEN * Math.sin(r), SWING_PIVOT_Y + SWING_LEN * Math.cos(r) + 3];
+        };
+        const tIn = 480;
+        const tRide = 6400;
+        const tOut = 480;
+        at(tIn + 300, () => em('🎶', 70));
+        at(tIn + 2600, () => em('😆', 70));
+        at(tIn + tRide - 600, () => em('💖', 70));
+        return mk(tIn + tRide + tOut, (ms) => {
+          if (ms < tIn) {
+            const u = ms / tIn;
+            const [qx, qy] = seat(0);
+            return { x: lerp(sx, qx, u), y: lerp(sy, qy, u), z: arc(u, 22), g: 'walk', face: 1, by: 266 };
+          }
+          if (ms < tIn + tRide) {
+            const m = ms - tIn;
+            const amp = Math.min(1, m / 2000) * (m > tRide - 1000 ? (tRide - m) / 1000 : 1);
+            const phi = amp * 32 * Math.sin((2 * Math.PI * m) / 1750);
+            const [qx, qy] = seat(phi);
+            return { x: qx, y: qy, rot: phi, g: 'sit', face: 1, zi: 232, by: 266, swing: [idx, phi] };
+          }
+          const u = (ms - tIn - tRide) / tOut;
+          const [qx, qy] = seat(0);
+          return { x: lerp(qx, px, u), y: lerp(qy, 284, u), z: arc(u, 18), g: 'walk', face: 1, by: 266 };
+        }, () => {
+          if (use[idx] === a.key) use[idx] = null;
+          swingAng.current[idx] = 0;
+        });
+      }
+      case 'slide': {
+        const X0 = SLIDE_X;
+        const lad: [number, number] = [X0 + 20, 280];
+        const top: [number, number] = [X0 + 23, 178];
+        const P0: [number, number] = [X0 + 41, 193];
+        const P1: [number, number] = [X0 + 70, 203];
+        const P2: [number, number] = [X0 + 83, 268];
+        const T = { walk: 380, climb: 1150, sit: 480, hop: 170, slide: 1150, land: 380 };
+        const tClimb = T.walk;
+        const tSit = tClimb + T.climb;
+        const tHop = tSit + T.sit;
+        const tSlide = tHop + T.hop;
+        const tLand = tSlide + T.slide;
+        const total = tLand + T.land;
+        at(tSit + 80, () => em('🛝', 56));
+        at(tSlide + 500, () => em('🎉', 52));
+        return mk(total, (ms) => {
+          if (ms < tClimb) {
+            const u = ms / T.walk;
+            return { x: lerp(sx, lad[0], u), y: lerp(sy, lad[1], u), g: 'walk', face: 1, by: 270 };
+          }
+          if (ms < tSit) {
+            const m = ms - tClimb;
+            const u = m / T.climb;
+            return { x: lerp(lad[0], top[0], u), y: lerp(lad[1], top[1], u), z: Math.abs(Math.sin(m / 105)) * 4, rot: Math.sin(m / 130) * 7, g: 'idle', face: 1, zi: 330, by: 270 };
+          }
+          if (ms < tHop) return { x: top[0], y: top[1], g: 'sit', face: 1, zi: 330, by: 270 };
+          if (ms < tSlide) {
+            const u = (ms - tHop) / T.hop;
+            return { x: lerp(top[0], P0[0], u), y: lerp(top[1], P0[1], u), z: arc(u, 7), g: 'sit', face: 1, zi: 330, by: 270 };
+          }
+          if (ms < tLand) {
+            const u = (ms - tSlide) / T.slide;
+            const k = Math.pow(u, 1.45);
+            const bx = (1 - k) * (1 - k) * P0[0] + 2 * (1 - k) * k * P1[0] + k * k * P2[0];
+            const by = (1 - k) * (1 - k) * P0[1] + 2 * (1 - k) * k * P1[1] + k * k * P2[1];
+            const dx = 2 * (1 - k) * (P1[0] - P0[0]) + 2 * k * (P2[0] - P1[0]);
+            const dy = 2 * (1 - k) * (P1[1] - P0[1]) + 2 * k * (P2[1] - P1[1]);
+            const ang = clamp((Math.atan2(dy, dx) * 180) / Math.PI, 0, 40);
+            return { x: bx, y: by, rot: ang, g: 'sit', face: 1, zi: 330, by: 270 };
+          }
+          const u = (ms - tLand) / T.land;
+          return { x: lerp(P2[0], 330, u), y: lerp(P2[1], 274, u), z: arc(u, 14), g: 'walk', face: 1, by: 270 };
+        });
+      }
+      case 'skate': {
+        const cx = RINK.x;
+        const cy = RINK.y + 2;
+        const rx = 112;
+        const ry = 24;
+        const w = (2 * Math.PI) / 4200;
+        const psi0 = Math.random() * Math.PI * 2;
+        const dir = Math.random() < 0.5 ? 1 : -1;
+        const tIn = 420;
+        const tSkate = 7200;
+        const spin0 = 3300;
+        const pos = (m: number): [number, number, number] => {
+          const psi = psi0 + dir * w * m;
+          return [cx + rx * Math.cos(psi), cy + ry * Math.sin(psi), -dir * rx * Math.sin(psi)];
+        };
+        every(500, tSkate, 330, () => em('❄️', 6));
+        at(tIn + spin0 + 200, () => em('🤩', 60));
+        at(tIn + tSkate - 500, () => em('⛸️', 60));
+        return mk(tIn + tSkate, (ms) => {
+          if (ms < tIn) {
+            const u = ms / tIn;
+            const [qx, qy] = pos(0);
+            return { x: lerp(sx, qx, u), y: lerp(sy, qy, u), g: 'skate', z: arc(u, 6) };
+          }
+          const m = ms - tIn;
+          const [qx, qy, vx] = pos(m);
+          const spinning = m > spin0 && m < spin0 + 700;
+          const sp = spinning ? (m - spin0) / 700 : 0;
+          return {
+            x: qx, y: qy, z: spinning ? arc(sp, 20) : 0,
+            rot: spinning ? sp * 360 * dir : (vx > 0 ? 9 : -9),
+            face: vx >= 0 ? 1 : -1, g: 'skate',
+          };
+        });
+      }
+      case 'swim': {
+        const cx = POOL.x;
+        const cy = POOL.y;
+        const rx = 52;
+        const ry = 12;
+        const tIn = 560;
+        const tSwim = 6200;
+        const tOut = 560;
+        const w = (2 * Math.PI) / 5200;
+        const psi0 = Math.random() * Math.PI * 2;
+        const pos = (m: number): [number, number, number] => {
+          const psi = psi0 + w * m;
+          return [cx + rx * Math.cos(psi), cy + ry * Math.sin(psi), -rx * Math.sin(psi)];
+        };
+        const [sx0, sy0] = pos(0);
+        const [ex, ey] = pos(tSwim);
+        const exit: [number, number] = [150, 378];
+        at(tIn - 40, () => em('💦', 20, 3));
+        every(tIn + 600, tIn + tSwim, 900, () => em('💧', 34));
+        at(tIn + tSwim + 80, () => em('💦', 20, 3));
+        return mk(tIn + tSwim + tOut, (ms) => {
+          if (ms < tIn) {
+            const u = ms / tIn;
+            return { x: lerp(sx, sx0, u), y: lerp(sy, sy0, u), z: arc(u, 30), g: 'walk', clip: u > 0.92, ring: u > 0.92, face: 1 };
+          }
+          if (ms < tIn + tSwim) {
+            const m = ms - tIn;
+            const [qx, qy, vx] = pos(m);
+            return { x: qx, y: qy, z: Math.sin(m / 190) * 2, g: 'swim', clip: true, ring: true, face: vx >= 0 ? 1 : -1 };
+          }
+          const u = (ms - tIn - tSwim) / tOut;
+          return { x: lerp(ex, exit[0], u), y: lerp(ey, exit[1], u), z: arc(u, 30), g: 'walk', face: -1, clip: u < 0.1, ring: u < 0.1 };
+        });
+      }
+      case 'dig': {
+        const cx = seat ? seat[0] : 153;
+        const cy = seat ? seat[1] : 319;
+        const tIn = 440;
+        const tDig = 3000;
+        const tOut = 440;
+        const prize = ['🦴', '⭐', '🐚', '💎', '🧸'][Math.floor(Math.random() * 5)];
+        every(tIn + 250, tIn + tDig, 420, () => em('💨', 14));
+        at(tIn + tDig - 200, () => em(prize, 64));
+        return mk(tIn + tDig + tOut, (ms) => {
+          if (ms < tIn) {
+            const u = ms / tIn;
+            return { x: lerp(sx, cx, u), y: lerp(sy, cy, u), z: arc(u, 20), g: 'walk' };
+          }
+          if (ms < tIn + tDig) return { x: cx, y: cy, g: 'rummage', face: 1 };
+          const u = (ms - tIn - tDig) / tOut;
+          return { x: lerp(cx, sx, u), y: lerp(cy, sy, u), z: arc(u, 20), g: 'walk' };
+        });
+      }
+      case 'reach': {
+        at(240, () => em('👆', 58));
+        return mk(1100, (ms) => ({ x: sx, y: sy, z: Math.abs(Math.sin((ms / 550) * Math.PI)) * 26, g: 'idle' }));
+      }
+      case 'bounce': {
+        const to = seat ?? s.perch ?? [sx, sy];
+        const tIn = 440;
+        const tB = 2000;
+        const tOut = 440;
+        at(tIn + 100, () => em('💕', 56));
+        return mk(tIn + tB + tOut, (ms) => {
+          if (ms < tIn) {
+            const u = ms / tIn;
+            return { x: lerp(sx, to[0], u), y: lerp(sy, to[1], u), z: arc(u, 22), g: 'walk', zi: Math.round(to[1]) + 40 };
+          }
+          if (ms < tIn + tB) return { x: to[0], y: to[1], z: Math.abs(Math.sin(((ms - tIn) / 400) * Math.PI)) * 20, g: 'sit', zi: Math.round(to[1]) + 40 };
+          const u = (ms - tIn - tB) / tOut;
+          return { x: lerp(to[0], sx, u), y: lerp(to[1], sy, u), z: arc(u, 18), g: 'walk', zi: Math.round(to[1]) + 40 };
+        });
+      }
+      case 'hide': {
+        const outfit = ['🎀', '👑', '🧣', '🎩', '🧢', '🕶️'][Math.floor(Math.random() * 6)];
+        const tHop = 650;
+        const tIn = 1700;
+        at(tHop + 100, () => em('🚪', 50));
+        at(tHop + tIn - 100, () => em(outfit, 60, 2));
+        return mk(tHop + tIn + 500, (ms) => {
+          if (ms < tHop) return { x: sx, y: sy, z: Math.abs(Math.sin((ms / tHop) * Math.PI)) * 18, g: 'walk' };
+          if (ms < tHop + tIn) return { x: sx, y: sy, hide: true, g: 'idle' };
+          const u = (ms - tHop - tIn) / 500;
+          return { x: sx, y: sy, z: arc(u, 22), g: 'walk' };
+        });
+      }
+      case 'toys': {
+        const toysE = ['🧸', '🎲', '🪀', '🚂', '🪁', '🎈'];
+        every(300, 2400, 600, () => em(toysE[Math.floor(Math.random() * toysE.length)], 64));
+        return mk(3000, (ms) => ({ x: sx, y: sy, z: Math.abs(Math.sin(ms / 240)) * 7, g: 'play', face: ms % 1200 < 600 ? 1 : -1 }));
+      }
+    }
+    return null;
+  }
+
+  function startRide(a: Agent, s: SpotDef, seat: [number, number] | null = null): boolean {
+    let r = buildRide(a, s, seat);
+    if (!r) return false;
+    if (s.ride === 'slide') {
+      // очередь на горку: следующий лезет, когда предыдущий уже наверху
+      const now = performance.now();
+      const wait = Math.max(0, slideFree.current - now);
+      slideFree.current = now + wait + 2300;
+      if (wait > 0) {
+        const base = r;
+        const sx = a.x;
+        const sy = a.y;
+        r = {
+          ...base,
+          dur: base.dur + wait,
+          ev: base.ev.map((e) => ({ ...e, at: e.at + wait })),
+          f: (ms) => {
+            if (ms >= wait) return base.f(ms - wait);
+            const k = Math.min(1, ms / 250, (wait - ms) / 250);
+            return { x: sx - 18 * k, y: sy + 3 * k, g: 'idle', face: 1 };
+          },
+        };
+      }
+    }
+    a.ride = r;
+    a.st = 'ride';
+    a.job = null;
+    return true;
+  }
+
   /** слезть с дивана/горки/кроватки на пол плавным прыжком */
   function dismount(a: Agent) {
+    a.seat = null;
     const top = roomFloorTop(P.current.room);
     const to: [number, number] = a.perchFrom
       ? [clamp(a.perchFrom[0], 28, SCENE_W - 28), clamp(a.perchFrom[1], top, FLOOR_BOT)]
@@ -446,6 +850,10 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
   }
 
   function go(a: Agent, tx: number, ty: number, mode: 'walk' | 'run' | 'chase' = 'walk', onArrive?: () => void) {
+    if (a.st === 'ride') {
+      a.after = () => go(a, tx, ty, mode, onArrive);
+      return;
+    }
     if (a.st === 'perch' || (a.st === 'jump' && a.perch)) {
       // сначала спрыгнуть, потом идти — без резкого «снапа» на пол
       a.after = () => go(a, tx, ty, mode, onArrive);
@@ -529,7 +937,11 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
 
   const runSpot = (a: Agent, s: SpotDef, fromTap: boolean) => {
     const done = () => {
-      emitRef.current(s.emoji ?? '✨', s.perch ? s.perch[0] : a.x, a.y - 52, 2);
+      s.fx?.forEach(([ms, e]) => setTimeout(() => emitRef.current(e, a.x, a.y - 56, 1), ms));
+      const seat = pickSeat(a, s);
+      if (s.ride && startRide(a, s, seat)) return;
+      const perch = seat ?? s.perch ?? null;
+      emitRef.current(s.emoji ?? '✨', perch ? perch[0] : a.x, a.y - 52, 2);
       if (s.call && fromTap) {
         if (s.kind === 'dip' && s.perch) {
           a.perch = { from: [a.x, a.y], to: s.perch, t0: performance.now(), dur: 460, then: 'perch', hold: 1400 };
@@ -549,8 +961,8 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
         setWiggle(s.id);
         setTimeout(() => setWiggle(null), 700);
       }
-      if (s.perch) {
-        a.perch = { from: [a.x, a.y], to: s.perch, t0: performance.now(), dur: 460, then: 'perch' };
+      if (perch) {
+        a.perch = { from: [a.x, a.y], to: perch, t0: performance.now(), dur: 460, then: 'perch' };
         a.st = 'jump';
         a.g = 'sit';
       } else {
@@ -599,6 +1011,15 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
       ballEl.current.style.transform = `translate3d(${ball.x}px, ${ball.y}px, 0)`;
       ballEl.current.style.zIndex = String(Math.round(ball.y));
       if (ballInner.current) ballInner.current.style.transform = `translate(-50%, ${-ball.z - 11}px) rotate(${ball.spin}deg)`;
+    }
+    if (pr.room === 'outdoor') {
+      for (let i = 0; i < SWING_X.length; i++) {
+        const el = swingEls.current[i];
+        if (!el) continue;
+        const ridden = swingUse.current[i] !== null;
+        const ang = ridden ? swingAng.current[i] : 3.2 * Math.sin(nowMs / 900 + i * 1.7);
+        el.setAttribute('transform', `rotate(${ang.toFixed(2)} ${SWING_X[i]} ${SWING_PIVOT_Y})`);
+      }
     }
     const chasing = pr.room === 'living' && nowMs - ball.kickedAt < 9000;
 
@@ -665,6 +1086,34 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
             a.t = rand(700, 1800);
           }
         }
+      } else if (a.st === 'ride' && a.ride) {
+        const r = a.ride;
+        const ms = Math.max(0, nowMs - r.t0);
+        const fr = r.f(Math.min(ms, r.dur));
+        a.x = fr.x;
+        a.y = fr.y;
+        a.z = fr.z ?? 0;
+        a.rot = fr.rot ?? 0;
+        if (fr.face) a.face = fr.face;
+        if (fr.g) a.g = fr.g;
+        a.zi = fr.zi ?? null;
+        a.by = fr.by ?? null;
+        a.clip = !!fr.clip;
+        a.ring = !!fr.ring;
+        a.hide = !!fr.hide;
+        if (fr.swing) swingAng.current[fr.swing[0]] = fr.swing[1];
+        for (const e of r.ev) {
+          if (!e.done && ms >= e.at) {
+            e.done = true;
+            e.fn();
+          }
+        }
+        if (ms >= r.dur) {
+          endRide(a);
+          const f = a.after;
+          a.after = null;
+          f?.();
+        }
       } else if (a.st === 'perch') {
         a.t -= dt * 1000;
         if (a.t <= 0) dismount(a);
@@ -714,7 +1163,7 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
 
       /* мягкое расталкивание */
       for (const b of arr) {
-        if (b === a || a.job === 'snooze' || a.enter || a.st === 'jump' || b.st === 'jump' || a.st === 'perch' || b.st === 'perch') continue;
+        if (b === a || a.job === 'snooze' || a.enter || a.st === 'jump' || b.st === 'jump' || a.st === 'perch' || b.st === 'perch' || a.st === 'ride' || b.st === 'ride') continue;
         const ddx = a.x - b.x;
         const ddy = (a.y - b.y) * 1.6;
         const d = Math.hypot(ddx, ddy);
@@ -732,22 +1181,36 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
         a.x = clamp(a.x, 26, SCENE_W - 26);
       }
       // на прыжке, на насесте и в кроватке высоту ведёт анимация, а не граница пола
-      const free = a.st === 'jump' || a.st === 'perch' || (a.job === 'snooze' && pr.room === 'bedroom');
+      const free = a.st === 'jump' || a.st === 'perch' || a.st === 'ride' || (a.job === 'snooze' && pr.room === 'bedroom');
       if (!free) a.y = clamp(a.y, roomFloorTop(pr.room) - 4, FLOOR_BOT + 4);
 
       /* отрисовка (напрямую в DOM, без перерисовок React) */
-      const ds = a.st === 'perch' || (a.st === 'jump' && a.perch) ? depthScale(Math.max(a.y, FLOOR_TOP + 6)) : depthScale(a.y);
+      const ds = a.st === 'ride' && a.by != null ? depthScale(a.by) : a.st === 'perch' || (a.st === 'jump' && a.perch) ? depthScale(Math.max(a.y, FLOOR_TOP + 6)) : depthScale(a.y);
       const s = ds * a.scale * 0.36;
       const e = a.els;
       if (e.root) {
         e.root.style.transform = `translate3d(${a.x}px, ${a.y}px, 0)`;
-        e.root.style.zIndex = String(Math.round(a.y) + (a.st === 'perch' || a.st === 'jump' ? 40 : 0));
+        e.root.style.zIndex = String(a.zi ?? Math.round(a.y) + (a.st === 'perch' || a.st === 'jump' ? 40 : 0));
       }
-      if (e.body && (Math.abs(s - a.sc) > 0.002 || a.z !== a.lastZ)) {
-        e.body.style.transform = `translateY(${-a.z}px) scale(${s})`;
+      if (e.body && (Math.abs(s - a.sc) > 0.002 || a.z !== a.lastZ || a.rot !== a.lastRot)) {
+        e.body.style.transform = `translateY(${-a.z}px) rotate(${a.rot}deg) scale(${s})`;
         a.sc = s;
         a.lastZ = a.z;
+        a.lastRot = a.rot;
       }
+      if (e.body && a.clip !== a.lastClip) {
+        e.body.style.clipPath = a.clip ? 'inset(0 0 30% 0)' : '';
+        a.lastClip = a.clip;
+      }
+      if (e.ring && a.ring !== a.lastRing) {
+        e.ring.style.display = a.ring ? 'block' : 'none';
+        a.lastRing = a.ring;
+      }
+      if (e.root && a.hide !== a.lastHide) {
+        e.root.style.opacity = a.hide ? '0' : '1';
+        a.lastHide = a.hide;
+      }
+      if (e.bub) e.bub.style.transform = `translate3d(${clamp(a.x + (a.slot - 1) * 26, 64, SCENE_W - 64)}px, ${a.y - 150 * s - a.z - (a.slot === 1 ? 0 : 0)}px, 0)`;
       if (e.ov) {
         const lift = 150 * s + a.z;
         const dx = clamp(a.x, 74, SCENE_W - 74) - a.x;
@@ -831,7 +1294,7 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
     if (lying) return P.current.onTapSleeping(((e.clientX - rootRef.current!.getBoundingClientRect().left) / rootRef.current!.clientWidth) * 100);
     const a = agents.current.get(activeKey);
     if (a && a.job === 'dance') a.job = null;
-    if (!a || a.job || a.st === 'jump') return;
+    if (!a || a.job || a.st === 'jump' || a.st === 'ride') return;
     const [x, y] = sceneXY(e);
     a.spot = null;
     go(a, x, y, 'walk');
@@ -851,6 +1314,7 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
       return;
     }
     if (a.job && a.job !== 'dance') return;
+    if (a.st === 'ride') return;
     if (s.call) {
       // уход запускается сразу, без ожидания, пока питомец добежит
       emit(s.emoji ?? '✨', s.hit[0] + s.hit[2] / 2, s.hit[1] + s.hit[3] / 2, 1);
@@ -959,6 +1423,36 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
           );
         })}
 
+        {/* реплики всех питомцев — поверх остальных */}
+        <div className="pointer-events-none absolute left-0 top-0" style={{ zIndex: 880 }}>
+          {mates.filter(showActive).map((m) => {
+            const key = `s${m.slot}`;
+            const text = props.bubbles?.[m.slot];
+            return (
+              <div key={key} ref={regEl(key, 'bub')} className="absolute left-0 top-0" style={{ width: 0, height: 0, transform: 'translate3d(-80px,0,0)' }}>
+                {text && !m.pet.sleeping && !m.egg && (
+                  <div key={text} className="absolute left-0 top-0 w-max max-w-[120px]" style={{ animation: 'mp-bubble .3s ease-out both', transform: 'translate(-50%,-100%)', marginTop: -6 }}>
+                    <div className="rounded-2xl rounded-bl-sm bg-white/92 px-2 py-1 text-[10.5px] leading-snug font-medium text-[#2A1B24] shadow-lg">{text}</div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* качели: подвес с сиденьем — отдельный слой, двигается вместе с питомцем */}
+        {room === 'outdoor' && (
+          <svg width={SCENE_W} height={SCENE_H} viewBox={`0 0 ${SCENE_W} ${SCENE_H}`} className="pointer-events-none absolute left-0 top-0" style={{ zIndex: 200, overflow: 'visible' }}>
+            {SWING_X.map((px, i) => (
+              <g key={i} ref={(el) => { swingEls.current[i] = el; }}>
+                <line x1={px - 11} y1={SWING_PIVOT_Y} x2={px - 11} y2={SWING_PIVOT_Y + SWING_LEN + 3} stroke="#8A8AA0" strokeWidth="1.6" />
+                <line x1={px + 11} y1={SWING_PIVOT_Y} x2={px + 11} y2={SWING_PIVOT_Y + SWING_LEN + 3} stroke="#8A8AA0" strokeWidth="1.6" />
+                <rect x={px - 14} y={SWING_PIVOT_Y + SWING_LEN + 1} width="28" height="6" rx="3" fill="#FFD84A" stroke="#C99A1A" strokeWidth="1.2" />
+              </g>
+            ))}
+          </svg>
+        )}
+
         {/* новогодняя улица: снегопад и мигающая гирлянда — лёгкие CSS-слои */}
         {room === 'outdoor' && ny && (
           <>
@@ -1012,6 +1506,8 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
             <div key={key} data-agent={key} ref={regEl(key, 'root')} className="pointer-events-none absolute left-0 top-0" style={{ transform: 'translate3d(-60px,300px,0)', width: 0, height: 0, willChange: 'transform' }}>
               {/* подсветка активного */}
               {isActive && <span className="absolute rounded-[50%] bg-amber-200/20" style={{ left: -38, top: -8, width: 76, height: 20, filter: 'blur(2px)' }} />}
+              {/* круги на воде */}
+              <span ref={regEl(key, 'ring') as unknown as React.Ref<HTMLSpanElement>} className="absolute rounded-[50%]" style={{ left: -30, top: -8, width: 60, height: 16, display: 'none', border: '2px solid rgba(255,255,255,.9)', animation: 'od-ripple 1.3s ease-out infinite' }} />
               {/* тень */}
               <span className="absolute rounded-[50%]" style={{ left: -26, top: -5, width: 52, height: 11, background: 'radial-gradient(closest-side, rgba(10,4,24,.5), rgba(10,4,24,0))' }} />
               <div
@@ -1057,11 +1553,6 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
               </div>
               {/* надстройка: имя, реплика, письмо, Zzz */}
               <div ref={regEl(key, 'ov')} className="pointer-events-none absolute left-0 top-0" style={{ width: 0, height: 0 }}>
-                {isActive && props.bubble && !sleepy && (
-                  <div key={props.bubble} className="absolute left-0 top-0 w-max max-w-[120px]" style={{ animation: 'mp-bubble .3s ease-out both', transform: 'translate(-50%,-100%)', marginTop: -6 }}>
-                    <div className="rounded-2xl rounded-bl-sm bg-white/92 px-2 py-1 text-[10.5px] leading-snug font-medium text-[#2A1B24] shadow-lg">{props.bubble}</div>
-                  </div>
-                )}
                 {isActive && props.postman && !sleepy && <div className="absolute" style={{ left: 40, top: 6, width: 0, height: 0 }}>{props.postman}</div>}
                 {sleepy && (
                   <div className="absolute" style={{ left: 8, top: 4 }}>

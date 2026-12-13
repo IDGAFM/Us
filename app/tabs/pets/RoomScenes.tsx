@@ -592,7 +592,7 @@ export function RoomScene({
   notes,
   freshNotes,
   onFridge,
-  dreams,
+  dreamClouds,
   bowlFood,
   ny,
 }: {
@@ -614,7 +614,8 @@ export function RoomScene({
   notes?: FridgeNote[];
   freshNotes?: number;
   onFridge?: () => void;
-  dreams?: DreamItem[];
+  /** сны каждого спящего питомца над его кроваткой */
+  dreamClouds?: { bed: number; items: DreamItem[] }[];
   bowlFood?: string | null;
 }) {
   return (
@@ -641,7 +642,10 @@ export function RoomScene({
           </span>
         ))}
 
-      {room === 'bedroom' && sleeping && dreams && dreams.length > 0 && <DreamCloud items={dreams} />}
+      {room === 'bedroom' &&
+        dreamClouds?.map((d) =>
+          d.items.length > 0 ? <DreamCloud key={d.bed} items={d.items} x={bedXs(count)[d.bed]} y={BED_Y - 150} scale={count >= 3 ? 0.62 : count === 2 ? 0.85 : 1} phase={d.bed} /> : null,
+        )}
 
       {room === 'bath' && mess > 0 && (
         <div className="absolute z-[5] flex gap-0.5" style={{ left: '72%', top: '79%' }}>

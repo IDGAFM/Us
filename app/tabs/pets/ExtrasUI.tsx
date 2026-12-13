@@ -326,8 +326,8 @@ export function CardsAlbum({ cards, onClose }: { cards: PetCard[]; onClose: () =
 }
 
 /* ───────────────────── СОН ПИТОМЦА ───────────────────── */
-export function DreamCloud({ items }: { items: DreamItem[] }) {
-  const [i, setI] = useState(0);
+export function DreamCloud({ items, x, y, scale = 1, phase = 0 }: { items: DreamItem[]; x?: number; y?: number; scale?: number; phase?: number }) {
+  const [i, setI] = useState(phase);
   useEffect(() => {
     if (items.length < 2) return;
     const iv = setInterval(() => setI((v) => v + 1), 2900);
@@ -336,7 +336,10 @@ export function DreamCloud({ items }: { items: DreamItem[] }) {
   if (!items.length) return null;
   const it = items[i % items.length];
   return (
-    <div className="pointer-events-none absolute top-9 left-[9%] z-10">
+    <div
+      className={`pointer-events-none absolute z-10 ${x == null ? 'top-9 left-[9%]' : ''}`}
+      style={x == null ? undefined : { left: `${(x / 360) * 100}%`, top: `${((y ?? 100) / 420) * 100}%`, transform: `translateX(-50%) scale(${scale})`, transformOrigin: '50% 100%' }}
+    >
       <style>{`
         @keyframes dream-in { 0%{opacity:0;transform:scale(.55) translateY(8px)} 18%{opacity:1;transform:scale(1) translateY(0)} 82%{opacity:1;transform:scale(1) translateY(-2px)} 100%{opacity:0;transform:scale(1.12) translateY(-8px)} }
         @keyframes dream-bob { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-4px)} }

@@ -251,7 +251,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
   const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
   const [invite, setInvite] = useState<{ kind: 'hug' | 'play' | 'walk'; at: number; loc?: WalkId } | null>(null);
   const [celebrate, setCelebrate] = useState<{ title: string; sub: string } | null>(null);
-  const [bubble, setBubble] = useState<string | null>(null);
+  const [bubbles, setBubbles] = useState<(string | null)[]>([null, null, null]);
   const [partnerHere, setPartnerHere] = useState(false);
   const [room, setRoom] = useState<RoomId>('living');
   const [fridgeOpen, setFridgeOpen] = useState(false);
@@ -868,11 +868,13 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
   }, [celebrate]);
 
   /* ───── Реплики питомца ───── */
-  const bubbleCtx = useRef({ pet, partnerHere });
-  bubbleCtx.current = { pet, partnerHere };
+  const bubbleCtx = useRef({ slots, partnerHere });
+  bubbleCtx.current = { slots, partnerHere };
   useEffect(() => {
-    const say = () => {
-      const { pet: p, partnerHere: both } = bubbleCtx.current;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    const say = (slot: number) => {
+      const { slots: all, partnerHere: both } = bubbleCtx.current;
+      const p = all[slot];
       if (!p || p.sleeping || isEggAt(p, Date.now())) return;
       const l = computeLiveStats(p, Date.now());
       const snd = SOUND[p.species];
@@ -886,16 +888,21 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
       if (l.happiness < 40) pool.push('Мне скучно… поиграем?', 'Погладь меня, пожалуйста');
       if (both) pool.push('Вы оба тут — лучший день! 💞', 'Обнимите меня вдвоём!');
       else pool.push('Позови вторую половинку — вдвоём веселее', 'Без вас обоих тихо…');
+      if (all.filter(Boolean).length > 1) pool.push('Давай поиграем вместе! 🎈', 'Догоняй! 🏃', 'Я первый на горку! 🛝');
       if (p.dq.day === dayKey() && !p.dq.done) pool.push('Сегодня есть задания — глянь ниже 🎁');
       pool.push(`${snd}!`, 'Я вас так люблю ♥');
-      setBubble(pool[Math.floor(Math.random() * pool.length)]);
-      setTimeout(() => setBubble(null), 4500);
+      const text = pool[Math.floor(Math.random() * pool.length)];
+      setBubbles((b) => b.map((v, i) => (i === slot ? text : v)));
+      timers.push(setTimeout(() => setBubbles((b) => b.map((v, i) => (i === slot && v === text ? null : v))), 4500));
     };
-    const first = setTimeout(say, 2500);
-    const iv = setInterval(say, 12000);
+    // у каждого питомца свой ритм, чтобы не болтали хором
+    const ivs = [0, 1, 2].map((slot) => {
+      timers.push(setTimeout(() => say(slot), 2500 + slot * 2200));
+      return setInterval(() => say(slot), 11000 + slot * 2600);
+    });
     return () => {
-      clearTimeout(first);
-      clearInterval(iv);
+      timers.forEach(clearTimeout);
+      ivs.forEach(clearInterval);
     };
   }, []);
 
@@ -907,8 +914,17 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
   const notesLive = liveNotes(notesAll, now);
   const [seenAt, setSeenAt] = useState(() => readSeen(me));
   const freshNotes = notesLive.filter((n) => n.by !== me && n.at > seenAt).length;
-  const dreamTreats = useMemo(() => (pet ? SPECIES_META[pet.species].treats.map((t) => t.emoji) : []), [pet?.species]);
-  const dreams = useDreamItems(cfg, dreamTreats, frame.photos, Boolean(pet?.sleeping) && room === 'bedroom');
+  // у каждого питомца свои сны над его кроваткой
+  const treatsA = useMemo(() => (slots[0] ? SPECIES_META[slots[0].species].treats.map((t) => t.emoji) : []), [slots[0]?.species]); // eslint-disable-line react-hooks/exhaustive-deps
+  const treatsB = useMemo(() => (slots[1] ? SPECIES_META[slots[1].species].treats.map((t) => t.emoji) : []), [slots[1]?.species]); // eslint-disable-line react-hooks/exhaustive-deps
+  const treatsC = useMemo(() => (slots[2] ? SPECIES_META[slots[2].species].treats.map((t) => t.emoji) : []), [slots[2]?.species]); // eslint-disable-line react-hooks/exhaustive-deps
+  const inBed = room === 'bedroom';
+  const dreamA = useDreamItems(cfg, treatsA, frame.photos, Boolean((activeSlot === 0 ? pet : slots[0])?.sleeping) && inBed);
+  const dreamB = useDreamItems(cfg, treatsB, frame.photos, Boolean((activeSlot === 1 ? pet : slots[1])?.sleeping) && inBed);
+  const dreamC = useDreamItems(cfg, treatsC, frame.photos, Boolean((activeSlot === 2 ? pet : slots[2])?.sleeping) && inBed);
+  const dreamClouds = [dreamA, dreamB, dreamC].flatMap((items, i) =>
+    (i === activeSlot ? pet : slots[i])?.sleeping && inBed ? [{ bed: slots.slice(0, i).filter(Boolean).length, items }] : [],
+  );
 
   const openFridge = () => {
     closePanels();
@@ -955,7 +971,6 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
     setPotting(false);
     setEatStage(0);
     setBowlFood(null);
-    setBubble(null);
     setSlot(i);
   }
 
@@ -1539,7 +1554,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
           notes={notesLive}
           freshNotes={freshNotes}
           onFridge={openFridge}
-          dreams={dreams}
+          dreamClouds={dreamClouds}
         />
 
         {/* Погода за окном: тап — переключить город */}
@@ -1602,7 +1617,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
               />
             ) : null
           }
-          bubble={bubble}
+          bubbles={bubbles}
           toy={SPECIES_META[pet.species].toy}
           accessoryOverride={postman ? 'cap' : undefined}
           onTapPet={(sl, x) => (sl === activeSlot ? handlePet(x) : selectSlot(sl))}
