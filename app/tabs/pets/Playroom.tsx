@@ -1,5 +1,5 @@
 'use client';
-import { forwardRef, type ReactNode, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, type ReactNode, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { CutePetAvatar, PetEgg, type Stage } from './Avatar';
 import { Headphones } from './ExtrasUI';
 import { BedFront } from './BedArt';
@@ -131,6 +131,8 @@ const GAIT: Record<Species, { h: number; t: number; tilt: number; speed: number 
 };
 
 const BOWL_Y_FOOD = 296;
+const SNOW = Array.from({ length: 22 }, (_, i) => ({ x: (i * 53) % 350 + 4, s: 2 + (i % 3), dx: ((i % 5) - 2) * 9, d: 7 + (i % 6) * 1.3, o: (i * 0.73) % 7 }));
+const useIsoLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 const STYLE_ID = 'playroom-styles';
 const CSS = `
 .mp-gait { transform-origin: 50% 92%; }
@@ -164,6 +166,8 @@ const CSS = `
 @keyframes mp-fx { 0% { transform: translate(-50%,0) scale(.6); opacity: 0; } 20% { opacity: 1; } 100% { transform: translate(calc(-50% + var(--dx)), -46px) scale(1.15); opacity: 0; } }
 @keyframes mp-ring { 0%,100% { transform: scale(.85); opacity: .35; } 50% { transform: scale(1.25); opacity: .9; } }
 @keyframes mp-spin { to { transform: rotate(360deg); } }
+@keyframes od-snow { from { transform: translate3d(0,-12px,0); } to { transform: translate3d(var(--sx),440px,0); } }
+@keyframes od-blink { 0%,100% { opacity: 1; } 50% { opacity: .25; } }
 @keyframes od-sway { 0%,100% { transform: rotate(-9deg); } 50% { transform: rotate(9deg); } }
 @keyframes mp-ball-spin { to { transform: rotate(360deg); } }
 @keyframes mp-bubble { 0% { transform: translate(-50%,-100%) scale(.8); opacity: 0; } 100% { transform: translate(-50%,-100%) scale(1); opacity: 1; } }
@@ -196,7 +200,17 @@ interface Agent {
   scale: number;
   job: null | 'eat' | 'potty' | 'dance' | 'snooze' | 'call';
   onArrive: (() => void) | null;
-  perch: { from: [number, number]; to: [number, number]; t0: number; dur: number; then: 'perch' | 'idle'; hold?: number } | null;
+  perch: { from: [number, number]; to: [number, number]; t0: number; dur: number; then: 'perch' | 'idle' | 'bed'; hold?: number } | null;
+  /** вбегает в комнату снаружи: пока не зашёл, границы по X не применяются */
+  enter: boolean;
+  /** что сделать, когда слезет с насеста */
+  after: (() => void) | null;
+  /** откуда запрыгнул на насест — туда же и спрыгнет */
+  perchFrom: [number, number] | null;
+  /** только что уложен спать (а не просто зашёл в комнату, где уже спят) */
+  fresh: boolean;
+  sc: number;
+  lastZ: number;
   spot: SpotDef | null;
   lastFriend: number;
   els: { root?: HTMLDivElement | null; body?: HTMLDivElement | null; gait?: HTMLDivElement | null; flip?: HTMLDivElement | null; ov?: HTMLDivElement | null };
@@ -259,7 +273,7 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
   const [tick, setTick] = useState(0); // перерисовать после изменения набора агентов
 
   /* масштаб слоя под ширину комнаты */
-  useEffect(() => {
+  useIsoLayoutEffect(() => {
     const el = rootRef.current;
     if (!el) return;
     const ro = new ResizeObserver(() => setU(el.clientWidth / SCENE_W));
@@ -292,18 +306,19 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
 
   /* ───── набор агентов следует за питомцами ───── */
   const matesKey = mates.map((m) => `${m.slot}:${m.pet.species}:${m.egg ? 'e' : 'p'}:${m.pet.sleeping ? 'z' : 'w'}`).join('|');
-  useEffect(() => {
+  useIsoLayoutEffect(() => {
     const A = agents.current;
     const keep = new Set<string>();
     for (const m of mates) {
       const key = `s${m.slot}`;
       keep.add(key);
       let a = A.get(key);
+      const isNew = !a;
       if (!a) {
         const [x, y] = floorPoint();
         a = {
           key, slot: m.slot, active: m.slot === activeSlot, species: m.pet.species, x: m.slot === activeSlot ? 180 : x, y: m.slot === activeSlot ? 316 : y, z: 0, tx: 0, ty: 0,
-          st: 'idle', g: 'idle', face: 1, t: rand(600, 2200), scale: m.scale, job: null, onArrive: null, perch: null, spot: null, lastFriend: 0, els: {}, lastG: '', lastFace: 0,
+          st: 'idle', g: 'idle', face: 1, t: rand(600, 2200), scale: m.scale, job: null, onArrive: null, perch: null, spot: null, lastFriend: 0, els: {}, lastG: '', lastFace: 0, enter: false, after: null, perchFrom: null, fresh: false, sc: 0, lastZ: 0,
         };
         A.set(key, a);
       }
@@ -313,13 +328,20 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
       if (m.pet.sleeping && !m.egg) {
         if (a.job !== 'snooze') {
           a.job = 'snooze';
-          const [nx, ny] = nestOf(m.slot);
-          go(a, nx, ny, 'walk');
+          if (isNew) {
+            // питомец уже спит при открытии экрана — сразу в кроватке
+            a.fresh = false;
+            [a.x, a.y] = nestOf(m.slot);
+            a.st = 'idle';
+            a.g = P.current.room === 'bedroom' ? 'bedsleep' : 'snooze';
+          } else {
+            a.fresh = true;
+            goToBed(a);
+          }
         }
       } else if (a.job === 'snooze') {
         a.job = null;
-        a.st = 'idle';
-        a.t = 800;
+        wakeUp(a);
       }
     }
     for (const k of Array.from(A.keys())) if (!keep.has(k)) A.delete(k);
@@ -327,7 +349,7 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
   }, [matesKey, activeSlot]); // eslint-disable-line
 
   /* ───── вход в комнату: все вбегают с краю ───── */
-  useEffect(() => {
+  useIsoLayoutEffect(() => {
     const b = ballRef.current;
     b.x = 160;
     b.y = 312;
@@ -336,14 +358,27 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
     let n = 0;
     agents.current.forEach((a) => {
       const fromLeft = n++ % 2 === 0;
-      a.x = fromLeft ? -26 : SCENE_W + 26;
-      a.y = rand(FLOOR_TOP + 40, FLOOR_BOT - 10);
+      a.x = fromLeft ? -34 : SCENE_W + 34;
+      a.y = rand(roomFloorTop(P.current.room) + 14, FLOOR_BOT - 10);
       a.perch = null;
       a.spot = null;
+      a.onArrive = null;
+      a.after = null;
+      a.perchFrom = null;
       a.z = 0;
-      if (a.job === 'snooze') {
-        [a.x, a.y] = nestOf(a.slot);
+      a.enter = true;
+      if (a.job === 'snooze' && a.fresh && P.current.room === 'bedroom') {
+        // уложили и сменили комнату: вбегает и забирается в свою кроватку
         a.st = 'idle';
+        goToBed(a, 'run');
+        return;
+      }
+      if (a.job === 'snooze') {
+        a.fresh = false;
+        [a.x, a.y] = nestOf(a.slot);
+        a.enter = false;
+        a.st = 'idle';
+        a.g = P.current.room === 'bedroom' ? 'bedsleep' : 'snooze';
         return;
       }
       a.job = null;
@@ -364,7 +399,59 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
     return [130 + slot * 52, 318 + (slot % 2) * 12];
   }
 
+  /** точка перед кроваткой, откуда питомец запрыгивает в неё */
+  function bedStage(slot: number): [number, number] {
+    const [nx] = nestOf(slot);
+    return [nx, roomFloorTop('bedroom') + 14];
+  }
+
+  /** уложить: в спальне — подойти к кроватке и запрыгнуть, в других комнатах — на коврик */
+  function goToBed(a: Agent, mode: 'walk' | 'run' = 'walk') {
+    const [nx, ny] = nestOf(a.slot);
+    if (P.current.room !== 'bedroom') {
+      go(a, nx, ny, mode);
+      return;
+    }
+    const [sx, sy] = bedStage(a.slot);
+    go(a, sx, sy, mode, () => {
+      if (a.job !== 'snooze') return;
+      a.perch = { from: [a.x, a.y], to: [nx, ny], t0: performance.now(), dur: 560, then: 'bed' };
+      a.st = 'jump';
+      a.g = 'walk';
+    });
+  }
+
+  /** проснулся: из кроватки спрыгивает на пол, а не «телепортируется» */
+  function wakeUp(a: Agent) {
+    a.onArrive = null;
+    a.g = 'idle';
+    if (P.current.room === 'bedroom' && a.y < roomFloorTop('bedroom') - 4) {
+      a.perch = { from: [a.x, a.y], to: [a.x, roomFloorTop('bedroom') + 14], t0: performance.now(), dur: 520, then: 'idle' };
+      a.st = 'jump';
+    } else {
+      a.st = 'idle';
+    }
+    a.t = 900;
+  }
+
+  /** слезть с дивана/горки/кроватки на пол плавным прыжком */
+  function dismount(a: Agent) {
+    const top = roomFloorTop(P.current.room);
+    const to: [number, number] = a.perchFrom
+      ? [clamp(a.perchFrom[0], 28, SCENE_W - 28), clamp(a.perchFrom[1], top, FLOOR_BOT)]
+      : [a.x, clamp(a.y + 18, top, FLOOR_BOT)];
+    a.perch = { from: [a.x, a.y], to, t0: performance.now(), dur: 420, then: 'idle' };
+    a.st = 'jump';
+    a.g = 'walk';
+  }
+
   function go(a: Agent, tx: number, ty: number, mode: 'walk' | 'run' | 'chase' = 'walk', onArrive?: () => void) {
+    if (a.st === 'perch' || (a.st === 'jump' && a.perch)) {
+      // сначала спрыгнуть, потом идти — без резкого «снапа» на пол
+      a.after = () => go(a, tx, ty, mode, onArrive);
+      if (a.st === 'perch') dismount(a);
+      return;
+    }
     a.tx = clamp(tx, 28, SCENE_W - 28);
     a.ty = a.job === 'snooze' ? ty : clamp(ty, roomFloorTop(P.current.room), FLOOR_BOT);
     a.st = mode;
@@ -431,6 +518,15 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
   }, []);
 
   
+  const flipToggle = (s: SpotDef) => {
+    const room0 = P.current.room;
+    const key = `${room0}.${s.toggle}`;
+    setSt((p) => ({ ...p, [key]: !isOn(p, room0, s.toggle!, s.toggle === 'light') }));
+    if (['micro', 'toast', 'washer', 'chest'].includes(s.toggle!)) {
+      setTimeout(() => setSt((p) => ({ ...p, [key]: false })), s.toggle === 'chest' ? 2200 : 2600);
+    }
+  };
+
   const runSpot = (a: Agent, s: SpotDef, fromTap: boolean) => {
     const done = () => {
       emitRef.current(s.emoji ?? '✨', s.perch ? s.perch[0] : a.x, a.y - 52, 2);
@@ -448,13 +544,7 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
         P.current.onCall(s.call);
         return;
       }
-      if (s.toggle) {
-        const key = `${P.current.room}.${s.toggle}`;
-        setSt((p) => ({ ...p, [key]: !isOn(p, P.current.room, s.toggle!, s.toggle === 'light') }));
-        if (['micro', 'toast', 'washer', 'chest'].includes(s.toggle)) {
-          setTimeout(() => setSt((p) => ({ ...p, [key]: false })), s.toggle === 'chest' ? 2200 : 2600);
-        }
-      }
+      if (s.toggle && !fromTap) flipToggle(s);
       if (s.id === 'plant') {
         setWiggle(s.id);
         setTimeout(() => setWiggle(null), 700);
@@ -542,13 +632,33 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
         a.z = Math.sin(u2 * Math.PI) * 24;
         if (u2 >= 1) {
           const then = a.perch.then;
+          if (then === 'perch') a.perchFrom = a.perch.from;
           const holdT = a.perch.hold ?? rand(3500, 5200);
           a.z = 0;
           a.perch = null;
-          if (then === 'perch') {
+          if (a.after && then !== 'bed') {
+            if (then === 'perch') {
+              // добрался наверх, но уже просили идти дальше — сразу спускаемся (after сохранится)
+              a.st = 'perch';
+              a.g = 'sit';
+              dismount(a);
+            } else {
+              const f = a.after;
+              a.after = null;
+              a.st = 'idle';
+              a.g = 'idle';
+              a.t = 0;
+              f();
+            }
+          } else if (then === 'bed') {
+            a.st = 'idle';
+            a.g = 'bedsleep';
+            a.t = 1e9;
+            a.fresh = false;
+          } else if (then === 'perch') {
             a.st = 'perch';
             a.g = 'sit';
-            a.t = a.perch ? 0 : holdT;
+            a.t = holdT;
           } else {
             a.st = 'idle';
             a.g = 'idle';
@@ -557,11 +667,7 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
         }
       } else if (a.st === 'perch') {
         a.t -= dt * 1000;
-        if (a.t <= 0 && a.spot) {
-          a.perch = { from: [a.x, a.y], to: a.spot.stand, t0: nowMs, dur: 440, then: 'idle' };
-          a.st = 'jump';
-          a.g = 'walk';
-        }
+        if (a.t <= 0) dismount(a);
       } else {
         /* движение */
         if (a.st === 'chase' && chasing) {
@@ -608,7 +714,7 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
 
       /* мягкое расталкивание */
       for (const b of arr) {
-        if (b === a || a.st === 'jump' || b.st === 'jump' || a.st === 'perch' || b.st === 'perch') continue;
+        if (b === a || a.job === 'snooze' || a.enter || a.st === 'jump' || b.st === 'jump' || a.st === 'perch' || b.st === 'perch') continue;
         const ddx = a.x - b.x;
         const ddy = (a.y - b.y) * 1.6;
         const d = Math.hypot(ddx, ddy);
@@ -620,8 +726,14 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
           }
         }
       }
-      a.x = clamp(a.x, 26, SCENE_W - 26);
-      if (!(a.job === 'snooze' && pr.room === 'bedroom')) a.y = clamp(a.y, roomFloorTop(pr.room) - 4, FLOOR_BOT + 4);
+      if (a.enter) {
+        if (a.x >= 26 && a.x <= SCENE_W - 26) a.enter = false;
+      } else {
+        a.x = clamp(a.x, 26, SCENE_W - 26);
+      }
+      // на прыжке, на насесте и в кроватке высоту ведёт анимация, а не граница пола
+      const free = a.st === 'jump' || a.st === 'perch' || (a.job === 'snooze' && pr.room === 'bedroom');
+      if (!free) a.y = clamp(a.y, roomFloorTop(pr.room) - 4, FLOOR_BOT + 4);
 
       /* отрисовка (напрямую в DOM, без перерисовок React) */
       const ds = a.st === 'perch' || (a.st === 'jump' && a.perch) ? depthScale(Math.max(a.y, FLOOR_TOP + 6)) : depthScale(a.y);
@@ -631,7 +743,11 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
         e.root.style.transform = `translate3d(${a.x}px, ${a.y}px, 0)`;
         e.root.style.zIndex = String(Math.round(a.y) + (a.st === 'perch' || a.st === 'jump' ? 40 : 0));
       }
-      if (e.body) e.body.style.transform = `translateY(${-a.z}px) scale(${s})`;
+      if (e.body && (Math.abs(s - a.sc) > 0.002 || a.z !== a.lastZ)) {
+        e.body.style.transform = `translateY(${-a.z}px) scale(${s})`;
+        a.sc = s;
+        a.lastZ = a.z;
+      }
       if (e.ov) {
         const lift = 150 * s + a.z;
         const dx = clamp(a.x, 74, SCENE_W - 74) - a.x;
@@ -735,8 +851,15 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
       return;
     }
     if (a.job && a.job !== 'dance') return;
+    if (s.call) {
+      // уход запускается сразу, без ожидания, пока питомец добежит
+      emit(s.emoji ?? '✨', s.hit[0] + s.hit[2] / 2, s.hit[1] + s.hit[3] / 2, 1);
+      P.current.onCall(s.call);
+      return;
+    }
     a.job = null;
     a.spot = s;
+    if (s.toggle) flipToggle(s); // свет, шторы, ТВ реагируют мгновенно
     if (s.line && !s.call) {
       emit(s.emoji ?? '✨', s.hit[0] + s.hit[2] / 2, s.hit[1] + s.hit[3] / 2, 1);
     }
@@ -773,6 +896,7 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
     if (a) {
       a.els[name] = el;
       if (name === 'gait') a.lastG = '';
+      if (name === 'body') a.sc = 0;
       if (name === 'flip') a.lastFace = 0;
     }
   };
@@ -835,6 +959,18 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
           );
         })}
 
+        {/* новогодняя улица: снегопад и мигающая гирлянда — лёгкие CSS-слои */}
+        {room === 'outdoor' && ny && (
+          <>
+            {SNOW.map((f, i) => (
+              <span key={i} className="pointer-events-none absolute rounded-full bg-white" style={{ left: f.x, top: 0, width: f.s, height: f.s, opacity: 0.85, zIndex: 850, willChange: 'transform', ['--sx' as string]: `${f.dx}px`, animation: `od-snow ${f.d}s linear -${f.o}s infinite` }} />
+            ))}
+            {Array.from({ length: 12 }, (_, i) => (
+              <span key={`g${i}`} className="pointer-events-none absolute rounded-full" style={{ left: i * 30 + 12, top: 209, width: 6, height: 6, zIndex: 2, background: ['#FF6B6B', '#FFE066', '#7FD0FF', '#FF9FDF'][i % 4], boxShadow: '0 0 6px currentColor', animation: `od-blink ${1.2 + (i % 4) * 0.45}s ease-in-out ${i * 0.17}s infinite` }} />
+            ))}
+          </>
+        )}
+
         {/* пар, листики, всплывашки */}
         {wiggle === 'plant' && <span className="pointer-events-none absolute text-lg" style={{ left: 196, top: 130, animation: 'pet-float-up 1s ease-out forwards' }}>🍃</span>}
         
@@ -873,7 +1009,7 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
           const sleepy = m.pet.sleeping;
           const mood: Mood = sleepy ? 'sleep' : m.mood;
           return (
-            <div key={key} ref={regEl(key, 'root')} className="pointer-events-none absolute left-0 top-0" style={{ transform: 'translate3d(-60px,300px,0)', width: 0, height: 0 }}>
+            <div key={key} data-agent={key} ref={regEl(key, 'root')} className="pointer-events-none absolute left-0 top-0" style={{ transform: 'translate3d(-60px,300px,0)', width: 0, height: 0, willChange: 'transform' }}>
               {/* подсветка активного */}
               {isActive && <span className="absolute rounded-[50%] bg-amber-200/20" style={{ left: -38, top: -8, width: 76, height: 20, filter: 'blur(2px)' }} />}
               {/* тень */}

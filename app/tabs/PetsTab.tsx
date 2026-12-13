@@ -1521,6 +1521,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
         className="relative mx-auto cursor-pointer overflow-hidden rounded-3xl ring-1 ring-white/15 select-none"
       >
         <RoomScene
+          ny={isNewYear()}
           count={mates.length}
           room={room}
           level={live.level}

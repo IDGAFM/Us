@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { DreamCloud, FridgeStickies, WindowWeather } from './ExtrasUI';
 import { type DreamItem, type FridgeNote, type WeatherKind } from './petExtras';
 import { ROOM_ITEMS } from './logic';
@@ -343,7 +344,7 @@ export function KitchenArt({
   );
 }
 
-export function BathArt({ night, loo }: { night: boolean; loo: 'tray' | 'pad' | 'toilet' }) {
+function BathArtBase({ night, loo }: { night: boolean; loo: 'tray' | 'pad' | 'toilet' }) {
   return (
     <>
       <defs>
@@ -455,7 +456,7 @@ export function BathArt({ night, loo }: { night: boolean; loo: 'tray' | 'pad' | 
   );
 }
 
-export function BedroomArt({ sleeping, count = 1 }: { sleeping: boolean; count?: number }) {
+function BedroomArtBase({ sleeping, count = 1 }: { sleeping: boolean; count?: number }) {
   return (
     <>
       <defs>
@@ -570,6 +571,9 @@ export function BedroomArt({ sleeping, count = 1 }: { sleeping: boolean; count?:
 }
 
 /** Комната: фон-иллюстрация + предметы + «сюрпризы» */
+export const BathArt = memo(BathArtBase);
+export const BedroomArt = memo(BedroomArtBase);
+
 export function RoomScene({
   count = 1,
   room,
@@ -590,7 +594,9 @@ export function RoomScene({
   onFridge,
   dreams,
   bowlFood,
+  ny,
 }: {
+  ny?: boolean;
   count?: number;
   room: RoomId;
   level: number;
@@ -619,7 +625,7 @@ export function RoomScene({
           {room === 'kitchen' && <KitchenArt count={count} night={night} full={full} bowlFood={bowlFood} weather={weather} notes={notes} fresh={freshNotes} onFridge={onFridge} />}
           {room === 'bath' && <BathArt night={night} loo={loo} />}
           {room === 'bedroom' && <BedroomArt sleeping={sleeping} count={count} />}
-          {room === 'outdoor' && <OutdoorArt ny={isNewYear()} night={night} />}
+          {room === 'outdoor' && <OutdoorArt ny={ny ?? isNewYear()} night={night} />}
         </svg>
       </div>
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/30 to-transparent" />

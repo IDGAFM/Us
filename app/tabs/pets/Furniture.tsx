@@ -1,4 +1,4 @@
-import { type ReactNode } from 'react';
+import { memo, type ReactNode } from 'react';
 import { BedBack, BedFront } from './BedArt';
 import { type RoomId } from './types';
 import { SCENE_H, SCENE_W } from './stageGeom';
@@ -388,17 +388,24 @@ export function furnitureFor(room: RoomId, st: St, ny: boolean, count: number): 
   return out;
 }
 
-export function FurnitureLayer({ room, st, ny, count }: { room: RoomId; st: St; ny: boolean; count: number }) {
+export const FurnitureLayer = memo(function FurnitureLayer({ room, st, ny, count }: { room: RoomId; st: St; ny: boolean; count: number }) {
   const pieces = furnitureFor(room, st, ny, count);
+  const wall = pieces.filter((p) => p.z <= 1);
+  const floor = pieces.filter((p) => p.z > 1);
+  const svgProps = { width: SCENE_W, height: SCENE_H, viewBox: `0 0 ${SCENE_W} ${SCENE_H}`, className: 'pointer-events-none absolute left-0 top-0' } as const;
   return (
     <>
-      {pieces.map((p) => (
-        <svg key={`${room}-${p.id}`} width={SCENE_W} height={SCENE_H} viewBox={`0 0 ${SCENE_W} ${SCENE_H}`} className="pointer-events-none absolute left-0 top-0" style={{ zIndex: p.z, overflow: 'visible' }}>
+      {/* всё настенное — одним слоем */}
+      <svg {...svgProps} style={{ zIndex: 1, overflow: 'visible' }}>
+        {wall.map((p) => (
+          <g key={`${room}-${p.id}`}>{p.node}</g>
+        ))}
+      </svg>
+      {floor.map((p) => (
+        <svg key={`${room}-${p.id}`} {...svgProps} style={{ zIndex: p.z, overflow: 'visible' }}>
           {p.node}
         </svg>
       ))}
     </>
   );
-}
-
-export { BedBack, BedFront };
+});

@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { SCENE_H } from './stageGeom';
 
 /** Улица: детская площадка. Обычный сезон — бассейн и трава, новогодний — снег, ёлка и каток. */
@@ -7,9 +8,8 @@ export const SWING_SEAT: [number, number] = [50, 224];
 export const SLIDE_TOP: [number, number] = [296, 196];
 export const SLIDE_END: [number, number] = [334, 292];
 
-const flakes = Array.from({ length: 26 }, (_, i) => ({ x: (i * 53) % 360, d: 4 + (i % 6) * 0.9, s: 1.2 + (i % 3) * 0.7, o: (i * 0.37) % 4 }));
 
-export function OutdoorArt({ ny, night }: { ny: boolean; night: boolean }) {
+export const OutdoorArt = memo(function OutdoorArt({ ny, night }: { ny: boolean; night: boolean }) {
   const dusk = ny || night;
   return (
     <g>
@@ -62,9 +62,7 @@ export function OutdoorArt({ ny, night }: { ny: boolean; night: boolean }) {
       {dusk ? (
         <g>
           {Array.from({ length: 22 }, (_, i) => (
-            <circle key={i} cx={(i * 67) % 350 + 6} cy={(i * 29) % 110 + 6} r={i % 4 === 0 ? 1.6 : 1} fill="#fff" opacity="0.8">
-              <animate attributeName="opacity" values="0.9;0.3;0.9" dur={`${2 + (i % 4)}s`} repeatCount="indefinite" />
-            </circle>
+            <circle key={i} cx={(i * 67) % 350 + 6} cy={(i * 29) % 110 + 6} r={i % 4 === 0 ? 1.6 : 1} fill="#fff" opacity="0.8" />
           ))}
           <circle cx="290" cy="52" r="24" fill="#FFF6D0" />
           <circle cx="298" cy="46" r="21" fill="#E7DDF8" opacity="0" />
@@ -79,7 +77,6 @@ export function OutdoorArt({ ny, night }: { ny: boolean; night: boolean }) {
               <ellipse cx="0" cy="0" rx="30" ry="11" fill="#fff" />
               <ellipse cx="-14" cy="-6" rx="16" ry="11" fill="#fff" />
               <ellipse cx="12" cy="-8" rx="18" ry="12" fill="#fff" />
-              <animateTransform attributeName="transform" type="translate" additive="sum" values="0 0;14 0;0 0" dur={`${18 + k * 6}s`} repeatCount="indefinite" />
             </g>
           ))}
         </g>
@@ -133,9 +130,7 @@ export function OutdoorArt({ ny, night }: { ny: boolean; night: boolean }) {
         <g>
           <path d="M 0 200 Q 30 218 60 200 Q 90 218 120 200 Q 150 218 180 200 Q 210 218 240 200 Q 270 218 300 200 Q 330 218 360 200" fill="none" stroke="#2F7A55" strokeWidth="2" />
           {Array.from({ length: 12 }, (_, i) => (
-            <circle key={i} cx={i * 30 + 15} cy="212" r="3.4" fill={['#FF6B6B', '#FFE066', '#7FD0FF', '#FF9FDF'][i % 4]}>
-              <animate attributeName="opacity" values="1;0.3;1" dur={`${1 + (i % 4) * 0.4}s`} repeatCount="indefinite" />
-            </circle>
+            <circle key={i} cx={i * 30 + 15} cy="212" r="3.4" fill={['#FF6B6B', '#FFE066', '#7FD0FF', '#FF9FDF'][i % 4]} />
           ))}
         </g>
       )}
@@ -229,12 +224,8 @@ export function OutdoorArt({ ny, night }: { ny: boolean; night: boolean }) {
           <ellipse cx={POOL.x} cy={POOL.y - 2} rx={POOL.rx + 3} ry={POOL.ry + 3} fill="#FFB5CF" />
           <ellipse cx={POOL.x} cy={POOL.y} rx={POOL.rx - 4} ry={POOL.ry - 3} fill="url(#od-water)" />
           <g fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" opacity="0.7">
-            <path d="M 200 360 q 8 -5 16 0 t 16 0">
-              <animate attributeName="d" values="M 200 360 q 8 -5 16 0 t 16 0;M 200 360 q 8 5 16 0 t 16 0;M 200 360 q 8 -5 16 0 t 16 0" dur="3s" repeatCount="indefinite" />
-            </path>
-            <path d="M 250 372 q 8 -5 16 0 t 16 0">
-              <animate attributeName="d" values="M 250 372 q 8 5 16 0 t 16 0;M 250 372 q 8 -5 16 0 t 16 0;M 250 372 q 8 5 16 0 t 16 0" dur="3.4s" repeatCount="indefinite" />
-            </path>
+            <path d="M 200 360 q 8 -5 16 0 t 16 0" />
+            <path d="M 250 372 q 8 -5 16 0 t 16 0" />
           </g>
           {/* надувной круг-уточка */}
           <g transform="translate(300 360)">
@@ -270,18 +261,7 @@ export function OutdoorArt({ ny, night }: { ny: boolean; night: boolean }) {
         </g>
       )}
 
-      {/* снегопад */}
-      {ny && (
-        <g>
-          {flakes.map((f, i) => (
-            <circle key={i} cx={f.x} cy="0" r={f.s} fill="#fff" opacity="0.85">
-              <animate attributeName="cy" values={`-8;${SCENE_H}`} dur={`${f.d + 5}s`} begin={`-${f.o * 2}s`} repeatCount="indefinite" />
-              <animate attributeName="cx" values={`${f.x};${f.x + 16};${f.x - 6};${f.x + 10}`} dur={`${f.d + 5}s`} begin={`-${f.o * 2}s`} repeatCount="indefinite" />
-            </circle>
-          ))}
-        </g>
-      )}
       {night && !ny && <rect width="360" height={SCENE_H} fill="#0B0620" opacity="0.3" />}
     </g>
   );
-}
+});
