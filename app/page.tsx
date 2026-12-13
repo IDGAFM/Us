@@ -31,16 +31,26 @@ const tabLoading = () => (
     <Loader2 className="animate-spin text-coral" />
   </div>
 );
+
+// Если чанк не загрузился (например, после нового деплоя) — один раз перезагружаем страницу.
+// Флаг сбрасывается после успешной загрузки, чтобы защита работала и в следующий раз.
 const chunk = <T,>(f: () => Promise<T>) =>
-  f().catch((e) => {
-    try {
-      if (!sessionStorage.getItem('us_chunk_reload')) {
-        sessionStorage.setItem('us_chunk_reload', '1');
-        location.reload();
-      }
-    } catch {}
-    throw e;
-  });
+  f()
+    .then((m) => {
+      try {
+        sessionStorage.removeItem('us_chunk_reload');
+      } catch {}
+      return m;
+    })
+    .catch((e) => {
+      try {
+        if (!sessionStorage.getItem('us_chunk_reload')) {
+          sessionStorage.setItem('us_chunk_reload', '1');
+          location.reload();
+        }
+      } catch {}
+      throw e;
+    });
 
 const AlbumTab = dynamic(() => chunk(() => import('./tabs/AlbumTab')).then((m) => m.AlbumTab), { ssr: false, loading: tabLoading });
 const DrawTab = dynamic(() => chunk(() => import('./tabs/DrawTab')).then((m) => m.DrawTab), { ssr: false, loading: tabLoading });
@@ -49,6 +59,11 @@ const CycleTab = dynamic(() => chunk(() => import('./tabs/CycleTab')).then((m) =
 const MusicTab = dynamic(() => chunk(() => import('./tabs/MusicTab')).then((m) => m.MusicTab), { ssr: false, loading: tabLoading });
 const PetsTab = dynamic(() => chunk(() => import('./tabs/PetsTab')).then((m) => m.PetsTab), { ssr: false, loading: tabLoading });
 
+type IdleWindow = Window & {
+  requestIdleCallback?: (cb: () => void) => number;
+  cancelIdleCallback?: (id: number) => void;
+};
+
 export default function App() {
   const [s, setS] = useState<Session | null>(null);
   const [ready, setReady] = useState(false);
@@ -56,6 +71,8 @@ export default function App() {
   const [tab, setTab] = useState<Tab>('home');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [surpriseKey, setSurpriseKey] = useState(0);
+
+  const surpriseOpen = surpriseKey > 0;
 
   const [cfg, reloadCfg] = useLive<Record<string, string>>('settings', async () => {
     const { data } = await sb.from('settings').select('key, value');
@@ -99,6 +116,7 @@ export default function App() {
 
   const pl = usePlayer(extraTracks, tab === 'music');
 
+  // Авторизация
   useEffect(() => {
     const watchdog = setTimeout(() => setStuck(true), 7000);
     sb.auth
@@ -117,15 +135,7 @@ export default function App() {
     };
   }, []);
 
-  const resetLogin = () => {
-    try {
-      localStorage.removeItem('us-auth-session');
-      sessionStorage.setItem('us_auto_login_tried', '');
-      sessionStorage.removeItem('us_auto_login_tried');
-    } catch {}
-    location.reload();
-  };
-
+  // Прогрев вкладок в фоне
   useEffect(() => {
     if (!ready) return undefined;
     const warm = () => {
@@ -136,14 +146,42 @@ export default function App() {
       void import('./tabs/CycleTab');
       void import('./tabs/PetsTab');
     };
-    const w = window as Window & { requestIdleCallback?: (cb: () => void) => number };
+    const w = window as IdleWindow;
     if (w.requestIdleCallback) {
       const id = w.requestIdleCallback(warm);
-      return () => (window as any).cancelIdleCallback?.(id);
+      return () => w.cancelIdleCallback?.(id);
     }
     const t = setTimeout(warm, 2500);
     return () => clearTimeout(t);
   }, [ready]);
+
+  // Закрытие шторки по Escape
+  useEffect(() => {
+    if (!drawerOpen) return undefined;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDrawerOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [drawerOpen]);
+
+  // Пока открыт сюрприз — страница под ним не скроллится
+  useEffect(() => {
+    if (!surpriseOpen) return undefined;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [surpriseOpen]);
+
+  const resetLogin = () => {
+    try {
+      localStorage.removeItem('us-auth-session');
+      sessionStorage.removeItem('us_auto_login_tried');
+    } catch {}
+    location.reload();
+  };
 
   if (!ready) {
     return (
@@ -212,7 +250,14 @@ export default function App() {
         </header>
 
         {tab === 'home' && (
-          <HomeTab me={s.user.id} onSurprise={() => setSurpriseKey((k) => k + 1)} pl={pl} />
+          <HomeTab
+            me={s.user.id}
+            onSurprise={() => {
+              setDrawerOpen(false);
+              setSurpriseKey((k) => k + 1);
+            }}
+            pl={pl}
+          />
         )}
         {tab === 'album' && <AlbumTab me={s.user.id} />}
         {tab === 'mood' && <MoodTab me={s.user.id} />}
@@ -226,12 +271,12 @@ export default function App() {
 
       <ListenTogether me={s.user.id} pl={pl} />
       {pl.audio}
-      {tab !== 'music' && <MiniPlayer pl={pl} />}
-      {surpriseKey > 0 && <Surprise key={surpriseKey} pl={pl} onClose={() => setSurpriseKey(0)} />}
+      {tab !== 'music' && !surpriseOpen && <MiniPlayer pl={pl} />}
+      {surpriseOpen && <Surprise key={surpriseKey} pl={pl} onClose={() => setSurpriseKey(0)} />}
 
       {/* Шторка «Ещё» */}
       <AnimatePresence>
-        {drawerOpen && (
+        {drawerOpen && !surpriseOpen && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -299,14 +344,21 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* Нижняя панель навигации: 4 вкладки + «Ещё» */}
+      {/* Градиент под навигацией (прячется вместе с ней, пока открыт сюрприз) */}
       <div
         aria-hidden
-        className="pointer-events-none fixed inset-x-0 bottom-0 z-40 bg-gradient-to-t from-ink via-ink/80 to-transparent"
+        className={`pointer-events-none fixed inset-x-0 bottom-0 z-40 bg-gradient-to-t from-ink via-ink/80 to-transparent transition-opacity duration-200 ${
+          surpriseOpen ? 'opacity-0' : 'opacity-100'
+        }`}
         style={{ height: 'calc(5.5rem + env(safe-area-inset-bottom))' }}
       />
+
+      {/* Нижняя панель навигации: 4 вкладки + «Ещё» */}
       <nav
-        className="fixed inset-x-0 z-[65] flex justify-center px-3"
+        aria-hidden={surpriseOpen}
+        className={`fixed inset-x-0 z-[65] flex justify-center px-3 transition-all duration-200 ${
+          surpriseOpen ? 'pointer-events-none translate-y-6 opacity-0' : 'translate-y-0 opacity-100'
+        }`}
         style={{ bottom: 'calc(0.75rem + env(safe-area-inset-bottom))' }}
       >
         <div className="grid w-full max-w-md grid-cols-5 rounded-[1.75rem] bg-ink/80 p-1.5 ring-1 ring-white/10 backdrop-blur-xl">
@@ -342,6 +394,8 @@ export default function App() {
           <button
             type="button"
             onClick={() => setDrawerOpen((v) => !v)}
+            aria-label="Ещё"
+            aria-expanded={drawerOpen}
             className="relative flex h-13 flex-col items-center justify-center gap-0.5 transition active:scale-90"
           >
             {(drawerOpen || isMoreActive) && (
