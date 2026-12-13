@@ -65,8 +65,8 @@ import { SCENE_H, SCENE_W } from './pets/stageGeom';
 import { PetSwitcher } from './pets/PetSwitcher';
 import { hasUnreadLetter, usePlayingNow } from './pets/bridge';
 import { ACCESSORIES, type FoodCat, FOODS, OUTFITS } from './pets/items';
-import { ACHIEVEMENTS, addLog, applyCare, computeLiveStats, DAY_MS, dayKey, EGG_MS, emptyCounts, fmtAgo, fmtLeft, freshQuests, isEggAt, levelOf, parsePet, PLAY_SECONDS, QUEST_GOALS, QUEST_ROWS, ROOM_ITEMS, SOUND, stageInfo, STAGES, WARM_MS } from './pets/logic';
-import { findsOf, itemLabel, LOO, ROOMS, todOf, WALK_BY } from './pets/places';
+import { ACHIEVEMENTS, addLog, applyCare, computeLiveStats, DAY_MS, dayKey, EGG_MS, emptyCounts, fmtAgo, fmtLeft, freshQuests, isEggAt, levelOf, markRoutine, parsePet, routineMissing, routinePhase, PLAY_SECONDS, QUEST_GOALS, QUEST_ROWS, ROOM_ITEMS, SOUND, stageInfo, STAGES, WARM_MS } from './pets/logic';
+import { findsOf, isNewYear, itemLabel, LOO, ROOMS, todOf, WALK_BY } from './pets/places';
 import { COATS, SPECIES_META } from './pets/species';
 import { type Act, type CoatId, type PetState, type RoomId, type Signal, type Species, type Treat, type WalkId } from './pets/types';
 
@@ -263,6 +263,12 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
   const [showWalks, setShowWalks] = useState(false);
   const [foodTab, setFoodTab] = useState<FoodCat>('fav');
   const [care, setCare] = useState<'bath' | 'teeth' | null>(null);
+  /** цепочка «перед сном»: умыть и почистить зубки каждому питомцу, потом уложить */
+  const routineRef = useRef(false);
+  const routineDone = useRef<Set<string>>(new Set());
+  const sleepRef = useRef<() => void>(() => {});
+  const runRoutineStepRef = useRef<() => void>(() => {});
+  const [careQueue, setCareQueue] = useState<{ slot: number; kind: 'bath' | 'teeth' } | null>(null);
   const [walk, setWalk] = useState<{ id: WalkId; duo: boolean } | null>(null);
   const [walkRes, setWalkRes] = useState<{
     loc: WalkId;
@@ -450,9 +456,45 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
     act((p) => applyCare(p, me, 'feed', { treat }));
   };
 
+  /** следующий пропущенный вечерний шаг среди всех питомцев пары */
+  const nextEveStep = (): { slot: number; kind: 'bath' | 'teeth' } | null => {
+    const t = Date.now();
+    const order = [activeSlot, ...[0, 1, 2].filter((i) => i !== activeSlot)];
+    for (const i of order) {
+      const sp = i === activeSlot ? pet : slots[i];
+      if (!sp || isEggAt(sp, t) || sp.sleeping) continue;
+      for (const kind of routineMissing(sp, 'e', t)) {
+        if (!routineDone.current.has(`${i}:${kind}`)) return { slot: i, kind };
+      }
+    }
+    return null;
+  };
+
+  const runRoutineStep = () => {
+    const step = nextEveStep();
+    if (!step) {
+      routineRef.current = false;
+      routineDone.current.clear();
+      setTimeout(() => sleepRef.current(), 500);
+      return;
+    }
+    if (step.slot !== activeSlot) selectSlot(step.slot);
+    setCareQueue(step);
+  };
+
   const handleToggleSleep = () => {
     if (!pet) return;
     const want = !pet.sleeping;
+    if (want && !routineRef.current && routinePhase() === 'e') {
+      const step = nextEveStep();
+      if (step) {
+        routineRef.current = true;
+        routineDone.current.clear();
+        flash('Перед сном — умыться и почистить зубки 🪥');
+        runRoutineStep();
+        return;
+      }
+    }
     if (want) setRoom('bedroom');
     spawnBurst(want ? '💤' : '☀️', 2);
     act((p) => applyCare(p, me, 'sleep', { sleep: want }));
@@ -489,12 +531,15 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
   };
 
   /* ───── Уход: купание, зубки, туалет, уборка ───── */
-  const startCare = (kind: 'bath' | 'teeth') => {
+  const startCare = (kind: 'bath' | 'teeth', force = false) => {
     if (!pet) return;
     const l = computeLiveStats(pet, Date.now());
     if (pet.sleeping) return flash('Сначала разбуди малыша ☀️');
-    if (kind === 'bath' && l.hygiene >= 92) return flash('Он и так чистенький ✨');
-    if (kind === 'teeth' && l.teeth >= 95) return flash('Зубки и так блестят 😁');
+    const due = routinePhase() !== null && routineMissing(pet, routinePhase()!).includes(kind);
+    if (!force && !due) {
+      if (kind === 'bath' && l.hygiene >= 92) return flash('Он и так чистенький ✨');
+      if (kind === 'teeth' && l.teeth >= 95) return flash('Зубки и так блестят 😁');
+    }
     closePanels();
     setRoom('bath');
     setCare(kind);
@@ -507,7 +552,20 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
     triggerReaction('love');
     spawnBurst(k === 'bath' ? '🫧' : '✨', 5);
     buzz(25);
-    act((p) => applyCare(p, me, k));
+    const t = Date.now();
+    const ph = routinePhase(t);
+    act((p) => markRoutine(applyCare(p, me, k), k, t));
+    if (ph && pet) {
+      const left = routineMissing(markRoutine(pet, k, t), ph, t);
+      if (left.length === 0) {
+        flash(ph === 'm' ? 'Утренние дела сделаны — день удался! ☀️' : 'Вечерние дела готовы — можно спать 🌙');
+        spawnBurst('🌟', 4);
+      }
+    }
+    if (routineRef.current) {
+      routineDone.current.add(`${activeSlot}:${k}`);
+      setTimeout(() => runRoutineStepRef.current(), 700);
+    }
   };
 
   const handlePotty = () => {
@@ -745,6 +803,9 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
   };
 
   const closeGame = () => {
+    routineRef.current = false;
+    routineDone.current.clear();
+    setCareQueue(null);
     setCare(null);
     setWalkRes(null);
     setPlaying(false);
@@ -897,6 +958,17 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
     setBubble(null);
     setSlot(i);
   }
+
+  sleepRef.current = handleToggleSleep;
+  runRoutineStepRef.current = runRoutineStep;
+
+  // цепочка дел: когда нужный питомец стал активным — запускаем игру
+  useEffect(() => {
+    if (!careQueue || !pet || careQueue.slot !== activeSlot || pet.sleeping) return;
+    setCareQueue(null);
+    setRoom('bath');
+    setCare(careQueue.kind);
+  }, [careQueue, activeSlot, pet?.sleeping]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ───────────────────── ЕСЛИ ПИТОМЕЦ ЕЩЁ НЕ СОЗДАН ───────────────────── */
   if (!pet || adding) {
@@ -1509,6 +1581,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
           mates={mates}
           activeSlot={activeSlot}
           lying={false}
+          ny={isNewYear()}
           squish={squish}
           hop={hop}
           potting={potting}
@@ -1713,6 +1786,33 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
         </button>
       </div>
 
+      {/* ───── ОБЯЗАТЕЛЬНЫЕ ДЕЛА: утро / перед сном ───── */}
+      {(() => {
+        const ph = routinePhase(now);
+        if (!ph || pet.sleeping) return null;
+        if (ph === 'e' && hour < 19 && hour >= 5) return null;
+        const miss = routineMissing(pet, ph, now);
+        if (!miss.length) return null;
+        return (
+          <div className="flex items-center gap-2 rounded-2xl bg-gold/10 px-3 py-2 ring-1 ring-gold/35">
+            <span className="text-lg">{ph === 'm' ? '☀️' : '🌙'}</span>
+            <span className="min-w-0 flex-1 text-[11px] leading-tight text-lilac/90">
+              {ph === 'm' ? 'Утренние дела' : 'Перед сном'}: {miss.includes('bath') ? 'умыться' : ''}{miss.length > 1 ? ' и ' : ''}{miss.includes('teeth') ? 'зубки' : ''}
+            </span>
+            {miss.map((k) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => startCare(k, true)}
+                className="rounded-full bg-gold/25 px-2.5 py-1 text-[11px] font-semibold text-gold ring-1 ring-gold/45 active:scale-95"
+              >
+                {k === 'bath' ? '🛁 Умыть' : '🪥 Зубки'}
+              </button>
+            ))}
+          </div>
+        );
+      })()}
+
       {/* ───── УХОД И ПРОГУЛКИ ───── */}
       <div className="grid grid-cols-5 gap-1.5">
         {(
@@ -1907,7 +2007,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
                     onDone={finishCare}
                   />
                 )}
-                {care === 'teeth' && <TeethGame teeth={live.teeth} species={pet.species} coat={pet.coat} onDone={finishCare} />}
+                {care === 'teeth' && <TeethGame teeth={live.teeth} species={pet.species} coat={pet.coat} accessory={pet.accessory} onDone={finishCare} />}
               </div>
             ) : walk ? (
               <div className="w-full max-w-sm">

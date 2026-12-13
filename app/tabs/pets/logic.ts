@@ -47,6 +47,31 @@ export const dayKey = (t = Date.now()) => {
   const d = new Date(t);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
+
+/* ───── Обязательные дела: утром и перед сном — умыться и почистить зубки ───── */
+export type RoutinePhase = 'm' | 'e';
+/** 5–14 — утро; с 17 до 5 — вечер; днём дел нет */
+export const routinePhase = (t = Date.now()): RoutinePhase | null => {
+  const h = new Date(t).getHours();
+  if (h >= 5 && h < 14) return 'm';
+  if (h >= 17 || h < 5) return 'e';
+  return null;
+};
+/** вечер после полуночи — всё ещё «вчерашний» вечер */
+export const routineDay = (phase: RoutinePhase, t = Date.now()) => dayKey(phase === 'e' ? t - 5 * 3600_000 : t);
+export const routineMissing = (p: { rt?: Record<string, string> }, phase: RoutinePhase, t = Date.now()): ('bath' | 'teeth')[] => {
+  const d = routineDay(phase, t);
+  const out: ('bath' | 'teeth')[] = [];
+  if (p.rt?.[`${phase}b`] !== d) out.push('bath');
+  if (p.rt?.[`${phase}t`] !== d) out.push('teeth');
+  return out;
+};
+export const markRoutine = <T extends { rt?: Record<string, string> }>(p: T, kind: 'bath' | 'teeth', t = Date.now()): T => {
+  const ph = routinePhase(t);
+  if (!ph) return p;
+  return { ...p, rt: { ...(p.rt ?? {}), [`${ph}${kind === 'bath' ? 'b' : 't'}`]: routineDay(ph, t) } };
+};
+
 export const levelOf = (xp: number) => Math.max(1, Math.floor(xp / 100) + 1);
 
 export const QUEST_GOALS = { pet: 5, feed: 2, play: 1, care: 1, walk: 1 } as const;
@@ -373,6 +398,7 @@ export function parsePet(raw?: string): PetState | null {
       streak: typeof o.streak === 'number' ? o.streak : 0,
       lastFullDay: typeof o.lastFullDay === 'string' ? o.lastFullDay : '',
       best: typeof o.best === 'number' ? o.best : 0,
+      rt: o.rt && typeof o.rt === 'object' ? Object.fromEntries(Object.entries(o.rt).filter(([, v]) => typeof v === 'string')) : {},
       ach: Array.isArray(o.ach) ? o.ach.filter((x): x is string => typeof x === 'string') : [],
     };
   } catch {

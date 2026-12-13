@@ -7,7 +7,7 @@ export type OutfitId =
   | 'none' | 'tee' | 'pajamas' | 'hoodie' | 'dress' | 'sweater' | 'overalls'
   | 'cape' | 'raincoat' | 'sailor' | 'ring' | 'puffer' | 'tux';
 export type WalkId = 'park' | 'beach' | 'forest' | 'city' | 'winter' | 'fair';
-export type RoomId = 'living' | 'kitchen' | 'bath' | 'bedroom';
+export type RoomId = 'living' | 'kitchen' | 'bath' | 'bedroom' | 'outdoor';
 
 export interface PetLog {
   id: string;
@@ -44,6 +44,8 @@ export interface PetState {
   lastFullDay: string;
   best: number; // рекорд пары в мини-игре
   ach: string[]; // открытые награды
+  /** утренние/вечерние дела: mb/mt/eb/et → дата, когда сделано (умывание/зубки) */
+  rt?: Record<string, string>;
 }
 
 export interface PetCounts {

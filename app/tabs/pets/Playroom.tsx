@@ -3,7 +3,8 @@ import { forwardRef, type ReactNode, useEffect, useImperativeHandle, useRef, use
 import { CutePetAvatar, PetEgg, type Stage } from './Avatar';
 import { Headphones } from './ExtrasUI';
 import { BedFront } from './BedArt';
-import { BED_Y, bedPos, roomFloorTop, bowlPos, depthScale, FLOOR_BOT, FLOOR_TOP, rowXs, SCENE_H, SCENE_W } from './stageGeom';
+import { FurnitureLayer, isOn } from './Furniture';
+import { BED_Y, bedPos, bedScale, bedXs, roomFloorTop, bowlPos, depthScale, FLOOR_BOT, FLOOR_TOP, rowXs, SCENE_H, SCENE_W } from './stageGeom';
 import { type PetState, type RoomId, type Species } from './types';
 
 /* ═══════════════════════ ИГРОВАЯ КОМНАТА ═══════════════════════
@@ -44,6 +45,8 @@ interface SpotDef {
   emoji?: string;
   line?: string;
   call?: SpotCall;
+  /** ключ состояния мебели: шторы, свет, телевизор… */
+  toggle?: string;
   /** обычный тап по предмету, без ухода — можно и «сами по себе» ходить сюда */
   ambient?: boolean;
 }
@@ -52,37 +55,65 @@ export const LOO_STAND: [number, number] = [298, 292];
 
 const BASE_SPOTS: Record<RoomId, SpotDef[]> = {
   living: [
-    { id: 'sofa', hit: [226, 140, 134, 66], stand: [292, 214], perch: [296, 190], kind: 'sit', emoji: '💤', line: 'Мягко… 😌', ambient: true },
-    { id: 'lamp', hit: [14, 96, 52, 96], stand: [62, 226], kind: 'toggle', emoji: '💡', ambient: false },
-    { id: 'plant', hit: [178, 128, 56, 82], stand: [198, 226], kind: 'sniff', emoji: '🍃', line: 'Пахнет листиком 🌿', ambient: true },
-    { id: 'window', hit: [246, 24, 96, 112], stand: [250, 228], kind: 'look', emoji: '🐦', line: 'Птичка! 🐦', ambient: true },
+    { id: 'sofa', hit: [226, 140, 134, 66], stand: [292, 218], perch: [296, 190], kind: 'sit', emoji: '💤', line: 'Мягко… 😌', ambient: true },
+    { id: 'lamp', hit: [14, 96, 40, 100], stand: [56, 232], kind: 'toggle', toggle: 'light', emoji: '💡' },
+    { id: 'switch', hit: [52, 128, 24, 34], stand: [72, 236], kind: 'toggle', toggle: 'light', emoji: '💡' },
+    { id: 'plant', hit: [178, 128, 56, 82], stand: [198, 230], kind: 'sniff', emoji: '🍃', line: 'Пахнет листиком 🌿', ambient: true },
+    { id: 'tv', hit: [72, 118, 102, 92], stand: [122, 234], kind: 'look', toggle: 'tv', emoji: '📺', ambient: true },
+    { id: 'curtains', hit: [246, 24, 96, 112], stand: [290, 232], kind: 'look', toggle: 'curtains', emoji: '🪟' },
+    { id: 'chest', hit: [280, 350, 74, 44], stand: [290, 392], kind: 'rummage', toggle: 'chest', emoji: '🧸', line: 'Ого, игрушки! 🧸', ambient: true },
+    { id: 'pouf', hit: [218, 306, 64, 36], stand: [250, 356], perch: [250, 334], kind: 'sit', emoji: '💕', line: 'Пуфик! 😌', ambient: true },
   ],
   kitchen: [
-    { id: 'stove', hit: [146, 108, 50, 46], stand: [176, 224], kind: 'look', emoji: '😋', line: 'Ммм, чем это пахнет? 😋', ambient: true },
-    { id: 'window', hit: [166, 26, 68, 76], stand: [200, 228], kind: 'look', emoji: '🦋', line: 'Бабочка! 🦋', ambient: true },
+    { id: 'stove', hit: [146, 108, 50, 46], stand: [176, 232], kind: 'look', emoji: '😋', line: 'Ммм, чем это пахнет? 😋', ambient: true },
+    { id: 'micro', hit: [84, 118, 58, 36], stand: [112, 234], kind: 'look', toggle: 'micro', emoji: '🍿', line: 'Дзынь! 🍿', ambient: true },
+    { id: 'toast', hit: [198, 126, 40, 28], stand: [218, 234], kind: 'look', toggle: 'toast', emoji: '🍞', line: 'Тост выскочил! 🍞', ambient: true },
+    { id: 'switch', hit: [234, 92, 24, 34], stand: [244, 236], kind: 'toggle', toggle: 'light', emoji: '💡' },
+    { id: 'curtains', hit: [166, 26, 68, 76], stand: [200, 232], kind: 'look', toggle: 'curtains', emoji: '🪟' },
+    { id: 'table', hit: [118, 262, 124, 50], stand: [180, 330], kind: 'sniff', emoji: '🍎', line: 'Что тут вкусненького? 🍎', ambient: true },
+    { id: 'bin', hit: [312, 358, 36, 40], stand: [296, 392], kind: 'sniff', emoji: '🗑️', line: 'Фу, мусор! 🗑️', ambient: true },
   ],
   bath: [
-    { id: 'duck', hit: [88, 134, 28, 28], stand: [96, 226], kind: 'look', emoji: '🐥', line: 'Кря-кря! 🐥', ambient: true },
-    { id: 'tub', hit: [6, 146, 140, 62], stand: [78, 224], perch: [76, 202], kind: 'dip', emoji: '🫧', call: 'bath' },
-    { id: 'sink', hit: [240, 100, 92, 108], stand: [286, 226], kind: 'look', emoji: '🪥', call: 'teeth' },
+    { id: 'duck', hit: [88, 134, 28, 28], stand: [96, 232], kind: 'look', emoji: '🐥', line: 'Кря-кря! 🐥', ambient: true },
+    { id: 'tub', hit: [6, 146, 140, 62], stand: [78, 232], perch: [76, 202], kind: 'dip', emoji: '🫧', call: 'bath' },
+    { id: 'washer', hit: [154, 116, 74, 90], stand: [190, 234], kind: 'look', toggle: 'washer', emoji: '🫧', line: 'Крутится-вертится! 🌀', ambient: true },
+    { id: 'switch', hit: [138, 80, 24, 34], stand: [150, 236], kind: 'toggle', toggle: 'light', emoji: '💡' },
+    { id: 'sink', hit: [240, 100, 92, 108], stand: [286, 232], kind: 'look', emoji: '🪥', call: 'teeth' },
     { id: 'loo', hit: [258, 250, 80, 46], stand: LOO_STAND, kind: 'sniff', emoji: '🚽', call: 'potty' },
+    { id: 'basket', hit: [18, 366, 52, 40], stand: [60, 392], kind: 'rummage', emoji: '🧦', line: 'Грязное бельё! 🧦', ambient: true },
   ],
   bedroom: [
-    { id: 'night', hit: [14, 116, 56, 90], stand: [76, 226], kind: 'toggle', emoji: '🌙', ambient: false },
-    { id: 'toybox', hit: [82, 162, 52, 44], stand: [108, 226], kind: 'rummage', emoji: '🧸', line: 'Ого, игрушки! 🧸', ambient: true },
-    { id: 'moon', hit: [60, 40, 110, 100], stand: [120, 226], kind: 'look', emoji: '⭐', line: 'Загадаю желание ⭐', ambient: true },
+    { id: 'ward', hit: [0, 118, 60, 138], stand: [36, 300], kind: 'rummage', toggle: 'ward', emoji: '👗', line: 'Что бы надеть? 👗', ambient: true },
+    { id: 'books', hit: [302, 154, 58, 102], stand: [330, 300], kind: 'look', toggle: 'books', emoji: '📚', line: 'Сказка на ночь 📚', ambient: true },
+    { id: 'curtains', hit: [64, 46, 110, 94], stand: [120, 300], kind: 'look', toggle: 'curtains', emoji: '🪟' },
+    { id: 'pend', hit: [278, 34, 44, 56], stand: [300, 306], kind: 'toggle', toggle: 'lamp', emoji: '🌙' },
+    { id: 'switch', hit: [184, 4, 24, 34], stand: [196, 306], kind: 'toggle', toggle: 'light', emoji: '💡' },
+    { id: 'mirror', hit: [298, 286, 40, 90], stand: [268, 384], kind: 'look', emoji: '✨', line: 'Какая красотка! 😻', ambient: true },
   ],
+  outdoor: [],
 };
 
 /** Предметы комнаты; у каждого питомца своя миска и своя кроватка */
-const spotsFor = (room: RoomId, count: number): SpotDef[] => {
+const spotsFor = (room: RoomId, count: number, ny = false): SpotDef[] => {
   const base = BASE_SPOTS[room] ?? [];
   const xs = rowXs(count);
   if (room === 'kitchen') {
     return [...xs.map((x, i): SpotDef => ({ id: `bowl${i}`, hit: [x - 50, 312, 104, 40], stand: [x, 348], kind: 'sniff', emoji: '🍽️', call: 'feed' })), ...base];
   }
   if (room === 'bedroom') {
-    return [...xs.map((x, i): SpotDef => ({ id: `bed${i}`, hit: [x - 56, BED_Y - 92, 112, 130], stand: [x, BED_Y + 62], kind: 'look', emoji: '💤', call: 'sleep' })), ...base];
+    const bs = bedScale(count);
+    return [...bedXs(count).map((x, i): SpotDef => ({ id: `bed${i}`, hit: [x - 56 * bs, BED_Y - 92 * bs, 112 * bs, 130 * bs], stand: [x, BED_Y + 62], kind: 'look', emoji: '💤', call: 'sleep' })), ...base];
+  }
+  if (room === 'outdoor') {
+    return [
+      { id: 'swing', hit: [14, 134, 92, 130], stand: [60, 284], perch: [60, 222], kind: 'sit', emoji: '🎠', line: 'Wiiii! Выше! 🎠', ambient: true },
+      { id: 'slide', hit: [262, 142, 100, 124], stand: [334, 286], perch: [290, 184], kind: 'sit', emoji: '🛝', line: 'Ииии-ха! 🛝', ambient: true },
+      { id: 'sand', hit: [104, 300, 92, 36], stand: [150, 344], kind: 'rummage', emoji: '🏖️', line: 'Куличики! 🏖️', ambient: true },
+      { id: 'bench', hit: [120, 220, 62, 36], stand: [150, 268], perch: [150, 248], kind: 'sit', emoji: '😌', line: 'Отдохнём 😌', ambient: true },
+      ny
+        ? { id: 'rink', hit: [46, 322, 300, 84], stand: [196, 358], kind: 'dip', emoji: '⛸️', line: 'Скользим! ⛸️', ambient: true }
+        : { id: 'pool', hit: [168, 330, 200, 76], stand: [246, 346], kind: 'dip', emoji: '💦', line: 'Плюх! Брызги! 💦', ambient: true },
+    ];
   }
   return base;
 };
@@ -132,6 +163,8 @@ const CSS = `
 @keyframes mp-snooze { 0%,100% { transform: scale(1.03,.94) translateY(2px); } 50% { transform: scale(1.01,.97) translateY(1px); } }
 @keyframes mp-fx { 0% { transform: translate(-50%,0) scale(.6); opacity: 0; } 20% { opacity: 1; } 100% { transform: translate(calc(-50% + var(--dx)), -46px) scale(1.15); opacity: 0; } }
 @keyframes mp-ring { 0%,100% { transform: scale(.85); opacity: .35; } 50% { transform: scale(1.25); opacity: .9; } }
+@keyframes mp-spin { to { transform: rotate(360deg); } }
+@keyframes od-sway { 0%,100% { transform: rotate(-9deg); } 50% { transform: rotate(9deg); } }
 @keyframes mp-ball-spin { to { transform: rotate(360deg); } }
 @keyframes mp-bubble { 0% { transform: translate(-50%,-100%) scale(.8); opacity: 0; } 100% { transform: translate(-50%,-100%) scale(1); opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .mp-gait { animation-duration: 3s !important; } }
@@ -187,6 +220,8 @@ export interface PlayroomProps {
   /** активный питомец лежит в кроватке (рисует BedPet) */
   lying: boolean;
   squish: boolean;
+  /** новогодний сезон */
+  ny: boolean;
   hop: boolean;
   potting: boolean;
   /** 0 — не ест, 1 — бежит к миске, 2 — жуёт */
@@ -205,7 +240,7 @@ export interface PlayroomProps {
 }
 
 export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom(props, ref) {
-  const { room, mates, activeSlot, lying } = props;
+  const { room, mates, activeSlot, lying, ny } = props;
   ensureStyles();
 
   const rootRef = useRef<HTMLDivElement>(null);
@@ -218,7 +253,7 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
   const ballEl = useRef<HTMLDivElement>(null);
   const ballInner = useRef<HTMLSpanElement>(null);
   const [fx, setFx] = useState<Fx[]>([]);
-  const [dim, setDim] = useState(false);
+  const [st, setSt] = useState<Record<string, boolean>>({});
   const [wiggle, setWiggle] = useState<string | null>(null);
   const fxId = useRef(0);
   const [tick, setTick] = useState(0); // перерисовать после изменения набора агентов
@@ -293,7 +328,6 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
 
   /* ───── вход в комнату: все вбегают с краю ───── */
   useEffect(() => {
-    setDim(false);
     const b = ballRef.current;
     b.x = 160;
     b.y = 312;
@@ -414,8 +448,14 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
         P.current.onCall(s.call);
         return;
       }
-      if (s.id === 'lamp' || s.id === 'night') setDim((d) => !d);
-      if (s.id === 'plant' || s.id === 'toybox') {
+      if (s.toggle) {
+        const key = `${P.current.room}.${s.toggle}`;
+        setSt((p) => ({ ...p, [key]: !isOn(p, P.current.room, s.toggle!, s.toggle === 'light') }));
+        if (['micro', 'toast', 'washer', 'chest'].includes(s.toggle)) {
+          setTimeout(() => setSt((p) => ({ ...p, [key]: false })), s.toggle === 'chest' ? 2200 : 2600);
+        }
+      }
+      if (s.id === 'plant') {
         setWiggle(s.id);
         setTimeout(() => setWiggle(null), 700);
       }
@@ -651,7 +691,7 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
       a.g = 'roll';
       a.t = 1700;
     } else if (r < 0.92) {
-      const list = spotsFor(pr.room, pr.mates.length).filter((s) => s.ambient);
+      const list = spotsFor(pr.room, pr.mates.length, pr.ny).filter((s) => s.ambient);
       const s = list[Math.floor(Math.random() * list.length)];
       if (s) {
         a.spot = s;
@@ -742,20 +782,37 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
   return (
     <div ref={rootRef} className="pointer-events-none absolute inset-0 z-[2] overflow-hidden" data-tick={tick}>
       <div style={{ width: SCENE_W, height: SCENE_H, transform: `scale(${u})`, transformOrigin: '0 0', position: 'absolute', left: 0, top: 0 }}>
-        {/* затемнение при выключенной лампе / ночнике */}
-        <div
-          className="pointer-events-none absolute inset-0 transition-opacity duration-700"
-          style={{
-            opacity: dim ? 1 : 0,
-            zIndex: 1,
-            background: `radial-gradient(circle at ${room === 'bedroom' ? '44px 150px' : '40px 118px'}, rgba(255,213,138,.0) 0, rgba(12,6,30,.5) 72%, rgba(12,6,30,.62) 100%)`,
-          }}
-        />
+        {/* свет выключен: темнота, но тёплые источники (лампа, телевизор, ёлка) светят */}
+        {(() => {
+          const lightsOn = isOn(st, room, 'light', true);
+          const holes: string[] = [];
+          if (room === 'bedroom' && isOn(st, room, 'lamp')) holes.push('radial-gradient(circle at 300px 62px, rgba(255,226,150,.0) 0, rgba(12,6,30,0) 1px, transparent 60px, rgba(12,6,30,.62) 150px)');
+          const glows: { x: number; y: number; c: string; r: number }[] = [];
+          if (room === 'bedroom' && isOn(st, room, 'lamp')) glows.push({ x: 300, y: 62, c: '255,226,150', r: 120 });
+          if (room === 'living' && isOn(st, room, 'tv')) glows.push({ x: 122, y: 160, c: '130,200,255', r: 110 });
+          if (room === 'living' && ny && isOn(st, room, 'tree', true)) glows.push({ x: 44, y: 280, c: '255,214,120', r: 90 });
+          return (
+            <>
+              <div
+                className="pointer-events-none absolute inset-0 transition-opacity duration-700"
+                style={{ opacity: lightsOn ? 0 : 1, zIndex: 900, background: 'rgba(12,6,30,.58)' }}
+              />
+              {glows.map((g, k) => (
+                <div
+                  key={k}
+                  className="pointer-events-none absolute transition-opacity duration-700"
+                  style={{ left: g.x - g.r, top: g.y - g.r, width: g.r * 2, height: g.r * 2, zIndex: 901, opacity: lightsOn ? 0 : 1, borderRadius: '50%', background: `radial-gradient(circle, rgba(${g.c},.55) 0%, rgba(${g.c},.18) 45%, rgba(${g.c},0) 70%)`, mixBlendMode: 'screen' }}
+                />
+              ))}
+            </>
+          );
+        })()}
+        <FurnitureLayer room={room} st={st} ny={ny} count={mates.length} />
         {/* пол: тап — любимец бежит туда */}
         <div className="pointer-events-auto absolute inset-x-0" style={{ top: FLOOR_TOP - 6, bottom: 0, zIndex: 1 }} onClick={onFloor} />
 
         {/* интерактивные предметы */}
-        {spotsFor(room, mates.length).map((s) => {
+        {spotsFor(room, mates.length, ny).map((s) => {
           const [x, y, w, h] = s.hit;
           const hot = s.id === 'duck' ? 3 : 2;
           return (
@@ -780,7 +837,7 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
 
         {/* пар, листики, всплывашки */}
         {wiggle === 'plant' && <span className="pointer-events-none absolute text-lg" style={{ left: 196, top: 130, animation: 'pet-float-up 1s ease-out forwards' }}>🍃</span>}
-        {wiggle === 'toybox' && <span className="pointer-events-none absolute text-2xl" style={{ left: 100, top: 144, animation: 'pet-float-up 1s ease-out forwards' }}>{props.toy}</span>}
+        
 
         {/* мячик */}
         {showBall && (
@@ -899,7 +956,9 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
             const [bx, by] = bedPos(mates.length, i);
             return (
               <svg key={`q${m.slot}`} className="pointer-events-none absolute" width="120" height="70" viewBox="-60 -34 120 70" style={{ left: bx - 60, top: by - 34, zIndex: 600, overflow: 'visible' }}>
-                <BedFront i={i} occupied />
+                <g transform={`scale(${bedScale(mates.length)})`}>
+                  <BedFront i={i} occupied />
+                </g>
               </svg>
             );
           })}

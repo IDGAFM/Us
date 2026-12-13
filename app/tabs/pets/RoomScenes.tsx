@@ -2,8 +2,10 @@ import { DreamCloud, FridgeStickies, WindowWeather } from './ExtrasUI';
 import { type DreamItem, type FridgeNote, type WeatherKind } from './petExtras';
 import { ROOM_ITEMS } from './logic';
 import { type RoomId } from './types';
+import { OutdoorArt } from './OutdoorArt';
+import { isNewYear } from './places';
 import { BedBack, BedFront } from './BedArt';
-import { BED_Y, BOWL_Y, rowXs, SCENE_H } from './stageGeom';
+import { BED_Y, BOWL_Y, bedScale, bedXs, rowXs, SCENE_H } from './stageGeom';
 
 /* ───────────────────── КОМНАТЫ ДОМА ───────────────────── */
 export const Stars = ({ list, op = 0.9 }: { list: number[][]; op?: number }) => (
@@ -550,8 +552,8 @@ export function BedroomArt({ sleeping, count = 1 }: { sleeping: boolean; count?:
       <ellipse cx="170" cy="301" rx="118" ry="28" fill="#A68FE0" />
       <ellipse cx="170" cy="299" rx="84" ry="19" fill="#C6B6F0" />
       {/* у каждого питомца своя настоящая кроватка у стены */}
-      {rowXs(count).map((bx, k) => (
-        <g key={bx} transform={`translate(${bx} ${BED_Y})`}>
+      {bedXs(count).map((bx, k) => (
+        <g key={bx} transform={`translate(${bx} ${BED_Y}) scale(${bedScale(count)})`}>
           <BedBack i={k} />
           <BedFront i={k} occupied={false} />
         </g>
@@ -617,6 +619,7 @@ export function RoomScene({
           {room === 'kitchen' && <KitchenArt count={count} night={night} full={full} bowlFood={bowlFood} weather={weather} notes={notes} fresh={freshNotes} onFridge={onFridge} />}
           {room === 'bath' && <BathArt night={night} loo={loo} />}
           {room === 'bedroom' && <BedroomArt sleeping={sleeping} count={count} />}
+          {room === 'outdoor' && <OutdoorArt ny={isNewYear()} night={night} />}
         </svg>
       </div>
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/30 to-transparent" />

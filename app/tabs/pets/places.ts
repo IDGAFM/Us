@@ -7,7 +7,11 @@ export const ROOMS: { id: RoomId; emoji: string; label: string }[] = [
   { id: 'kitchen', emoji: '🍳', label: 'Кухня' },
   { id: 'bath', emoji: '🛁', label: 'Ванная' },
   { id: 'bedroom', emoji: '🛏️', label: 'Спальня' },
+  { id: 'outdoor', emoji: '🛝', label: 'Улица' },
 ];
+
+/** Новогодний сезон: с 1 декабря по 14 января — ёлки, гирлянды и каток вместо бассейна */
+export const isNewYear = (d: Date = new Date()) => (d.getMonth() === 11) || (d.getMonth() === 0 && d.getDate() <= 14);
 
 export type Tod = 'day' | 'dusk' | 'night';
 export const todOf = (h: number): Tod => (h >= 22 || h < 6 ? 'night' : h >= 19 || h < 8 ? 'dusk' : 'day');
