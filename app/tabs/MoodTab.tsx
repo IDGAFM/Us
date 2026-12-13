@@ -28,6 +28,7 @@ import { PageGuide } from './PageGuide';
 import { roomSocket, useLive } from '../shared/hooks';
 import { formatSec, startCircleRecorder, startVoiceRecorder, type RecordedMedia } from '../shared/recorder';
 import { type Mood, type VibeEntry, type VibeMap } from '../shared/types';
+import { FX_ASSETS, type FxAsset } from '../shared/fxAssets';
 import { btn, card, inp } from '../shared/ui';
 import { urlCache } from '../shared/utils';
 import { removeMedia, resolveUrls, uploadMedia } from '../../lib/mediaStorage';
@@ -36,7 +37,7 @@ type LiveVibeMap = Record<string, VibeEntry>;
 
 type FilterId = 'none' | 'soft' | 'win98' | 'halftone' | 'dreamy' | 'overexp' | 'flash';
 
-type MaskId = 'none' | 'glasses_star' | 'kiss_me' | 'oval_glasses';
+type MaskId = 'none' | 'glasses_star' | 'kiss_me' | 'oval_glasses' | 'mario';
 
 type VibeGroup = 'all' | 'love' | 'cozy' | 'mood' | 'together';
 type FeedFilter = 'all' | 'loved' | 'partner';
@@ -124,6 +125,7 @@ const EFFECTS: { id: string; label: string; filter: FilterId; mask: MaskId }[] =
   { id: 'tipsy', label: 'Tipsy', filter: 'flash', mask: 'none' },
   { id: 'halftone', label: 'Halftone', filter: 'halftone', mask: 'oval_glasses' },
   { id: 'nerd', label: 'Очки', filter: 'soft', mask: 'oval_glasses' },
+  { id: 'mario', label: 'Mario', filter: 'soft', mask: 'mario' },
 ];
 
 export const EMOJI = ['❤️', '🥰', '😘', '🥺', '🤗', '😴', '😢', '🔥', '💭'];
@@ -711,7 +713,7 @@ function getDotTile(cell: number) {
   c.fillRect(0, 0, cell, cell);
   c.fillStyle = 'rgb(70, 80, 140)';
   c.beginPath();
-  c.arc(cell / 2, cell / 2, cell * 0.3, 0, Math.PI * 2);
+  c.arc(cell / 2, cell / 2, cell * 0.28, 0, Math.PI * 2);
   c.fill();
   dotTiles.set(cell, t);
   return t;
@@ -780,7 +782,77 @@ function drawAnger(ctx: CanvasRenderingContext2D, x: number, y: number, s: numbe
   ctx.restore();
 }
 
+// ───── картинки-спрайты для масок ─────
+const fxImgCache = new Map<string, HTMLImageElement>();
+function fxImage(a: FxAsset): HTMLImageElement | null {
+  let im = fxImgCache.get(a.src);
+  if (!im) {
+    im = new Image();
+    im.src = a.src;
+    fxImgCache.set(a.src, im);
+  }
+  return im.complete && im.naturalWidth > 0 ? im : null;
+}
+if (typeof window !== 'undefined') {
+  [
+    FX_ASSETS.glasses,
+    FX_ASSETS.oval,
+    FX_ASSETS.anger,
+    FX_ASSETS.star,
+    FX_ASSETS.cap,
+    FX_ASSETS.mustache,
+    ...FX_ASSETS.kiss,
+  ].forEach(fxImage);
+}
+
+// Рисуем спрайт так, чтобы его якорь (ax, ay) оказался в точке (cx, cy), ширина — wTarget
+function drawSprite(
+  ctx: CanvasRenderingContext2D,
+  a: FxAsset,
+  cx: number,
+  cy: number,
+  wTarget: number,
+  rot: number,
+  opts?: { smooth?: boolean; alpha?: number; blend?: GlobalCompositeOperation }
+): boolean {
+  const im = fxImage(a);
+  if (!im) return false;
+  const k = wTarget / a.w;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(rot);
+  ctx.imageSmoothingEnabled = opts?.smooth !== false;
+  ctx.imageSmoothingQuality = 'high';
+  if (opts?.alpha != null) ctx.globalAlpha = Math.max(0, Math.min(1, opts.alpha));
+  if (opts?.blend) ctx.globalCompositeOperation = opts.blend;
+  ctx.drawImage(im, -a.ax * k, -a.ay * k, a.w * k, a.h * k);
+  ctx.restore();
+  return true;
+}
+
+// Очки-картинка: центр между линзами ставим между глазами, масштаб по расстоянию между глазами
+function drawGlassesSprite(ctx: CanvasRenderingContext2D, face: FaceGeometry, a: FxAsset, mul: number, shadow: boolean) {
+  if (!fxImage(a)) return false;
+  const d = face.eyeDist;
+  const mid = eyeMidOf(face);
+  ctx.save();
+  ctx.translate(mid.x, mid.y);
+  ctx.rotate(face.angle);
+  ctx.translate(face.yaw * d * 0.2, d * 0.03);
+  ctx.scale(1 - Math.abs(face.yaw) * 0.3, 1);
+  if (shadow) {
+    ctx.shadowColor = 'rgba(0,0,0,0.3)';
+    ctx.shadowBlur = d * 0.07;
+    ctx.shadowOffsetY = d * 0.035;
+  }
+  const k = (d / a.ref) * mul;
+  drawSprite(ctx, a, 0, 0, a.w * k, 0);
+  ctx.restore();
+  return true;
+}
+
 function drawBoldGlasses(ctx: CanvasRenderingContext2D, face: FaceGeometry) {
+  if (drawGlassesSprite(ctx, face, FX_ASSETS.glasses, 1.2, true)) return;
   const d = face.eyeDist;
   const mid = eyeMidOf(face);
   ctx.save();
@@ -877,6 +949,7 @@ function drawBoldGlasses(ctx: CanvasRenderingContext2D, face: FaceGeometry) {
 }
 
 function drawOvalGlasses(ctx: CanvasRenderingContext2D, face: FaceGeometry) {
+  if (drawGlassesSprite(ctx, face, FX_ASSETS.oval, 1.05, false)) return;
   const d = face.eyeDist;
   const mid = eyeMidOf(face);
   ctx.save();
@@ -998,7 +1071,12 @@ function drawKissMe(ctx: CanvasRenderingContext2D, face: FaceGeometry, t: number
     if (!fxFrozen && ct > showEnd) alpha = 1 - (ct - showEnd) / fade;
     const sc = easeOutBack(p);
     // ближе к краю лица отпечаток чуть сжимается — как будто поворачивается
-    drawKiss(ctx, a.x, a.y, spec.s * d * 1.3 * sc, spec.r + face.angle, alpha * Math.min(1, p * 1.4));
+    const fa = alpha * Math.min(1, p * 1.4);
+    const asset = FX_ASSETS.kiss[ai % FX_ASSETS.kiss.length];
+    const wk = spec.s * d * 1.35 * sc;
+    if (!drawSprite(ctx, asset, a.x, a.y, wk, spec.r + face.angle, { alpha: 0.92 * fa, blend: 'multiply' })) {
+      drawKiss(ctx, a.x, a.y, spec.s * d * 1.3 * sc, spec.r + face.angle, fa);
+    }
   });
 }
 
@@ -1013,7 +1091,9 @@ function drawArMask(ctx: CanvasRenderingContext2D, mask: MaskId, face: FaceGeome
     // звёздочка у подбородка: качается и подпрыгивает
     const bob = Math.sin(t * 4) * d * 0.025;
     const wob = Math.sin(t * 3) * 0.1;
-    drawPixelStar(ctx, face.chin.x, face.chin.y + d * 0.14 + bob, d * 0.046, face.angle + wob);
+    if (!drawSprite(ctx, FX_ASSETS.star, face.chin.x, face.chin.y + d * 0.14 + bob, d * 0.72, face.angle + wob, { smooth: false })) {
+      drawPixelStar(ctx, face.chin.x, face.chin.y + d * 0.14 + bob, d * 0.046, face.angle + wob);
+    }
 
     drawBoldGlasses(ctx, face);
 
@@ -1022,12 +1102,33 @@ function drawArMask(ctx: CanvasRenderingContext2D, mask: MaskId, face: FaceGeome
     ctx.save();
     ctx.translate(mid.x, mid.y);
     ctx.rotate(face.angle);
-    drawAnger(ctx, d * 1.26, -d * 0.52, d * 0.33 * pulse, 0.18);
+    if (!drawSprite(ctx, FX_ASSETS.anger, d * 1.36, -d * 0.55, d * 0.74 * pulse, 0.18)) {
+      drawAnger(ctx, d * 1.36, -d * 0.55, d * 0.33 * pulse, 0.18);
+    }
     ctx.restore();
   } else if (mask === 'kiss_me') {
     drawKissMe(ctx, face, t);
   } else if (mask === 'oval_glasses') {
     drawOvalGlasses(ctx, face);
+  } else if (mask === 'mario') {
+    // усы между носом и ртом
+    const mc = {
+      x: face.noseTip.x + (face.mouth.x - face.noseTip.x) * 0.55,
+      y: face.noseTip.y + (face.mouth.y - face.noseTip.y) * 0.55,
+    };
+    drawSprite(ctx, FX_ASSETS.mustache, mc.x, mc.y, d * 1.15, face.angle, { smooth: false });
+    // кепка: козырёк ложится на лоб
+    const down = { x: -Math.sin(face.angle), y: Math.cos(face.angle) };
+    const hop = Math.sin(t * 5) * d * 0.015;
+    drawSprite(
+      ctx,
+      FX_ASSETS.cap,
+      face.forehead.x + down.x * d * 0.4,
+      face.forehead.y + down.y * d * 0.4 + hop,
+      d * 2.1,
+      face.angle,
+      { smooth: false }
+    );
   }
 
   ctx.restore();
@@ -1139,10 +1240,10 @@ function drawStyledFrame(
   }
 
   if (L.dots) {
-    const cell = Math.max(3, Math.round(w / 64));
+    const cell = Math.max(2, Math.round(w / 110));
     ctx.save();
     ctx.globalCompositeOperation = 'multiply';
-    ctx.globalAlpha = 0.6;
+    ctx.globalAlpha = 0.5;
     const dp = ctx.createPattern(getDotTile(cell), 'repeat');
     if (dp) {
       ctx.fillStyle = dp;
