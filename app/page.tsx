@@ -69,10 +69,15 @@ export default function App() {
   const [songs, reloadSongs] = useLive<Song[]>('songs', async () => {
     const { data } = await sb.from('songs').select('*').order('created_at', { ascending: true });
     const rows = (data || []) as Song[];
-    const need = rows.filter((r) => isStoredRef(r.url)).map((r) => storedKey(r.url)).filter((k) => !urlCache.has(k));
+    const need = rows
+      .flatMap((r) => [r.url, r.cover || ''])
+      .filter((u) => u && isStoredRef(u))
+      .map((u) => storedKey(u))
+      .filter((k) => !urlCache.has(k));
     if (need.length) await resolveUrls(need).catch(() => {});
     rows.forEach((r) => {
       r.resolvedUrl = isStoredRef(r.url) ? urlCache.get(storedKey(r.url)) : r.url;
+      r.resolvedCover = r.cover ? (isStoredRef(r.cover) ? urlCache.get(storedKey(r.cover)) : r.cover) : undefined;
     });
     return rows;
   }, []);
@@ -85,6 +90,7 @@ export default function App() {
         src: song.resolvedUrl || song.url,
         raw: song.url,
         note: song.note,
+        cover: song.resolvedCover || undefined,
         badge: sourceBadge(song.url),
         removable: true,
       })),

@@ -29,7 +29,8 @@ import { PageGuide } from './PageGuide';
 import { roomSocket, useLive } from '../shared/hooks';
 import { type Playlist, type Song, type SongRatingsMap } from '../shared/types';
 import { btn, card, inp, plural } from '../shared/ui';
-import { prepareCover, urlCache } from '../shared/utils';
+import { urlCache } from '../shared/utils';
+import { compressAudio, extractId3Cover, shrinkImage } from '../shared/audioPrep';
 import { isStoredRef, removeMedia, resolveUrls, storedKey, uploadMedia } from '../../lib/mediaStorage';
 
 const SONG_TAGS = ['🔥 В топ', '😭 До мурашек', '💃 На повтор', '🌙 Вайб', '💔 Скучаю'] as const;
@@ -74,6 +75,8 @@ export function MusicTab({
   const [title, setTitle] = useState('');
   const [note, setNote] = useState('');
   const [upBusy, setUpBusy] = useState(false);
+  const [upMsg, setUpMsg] = useState('');
+  const [coverLink, setCoverLink] = useState('');
 
   const [openPlId, setOpenPlId] = useState<string | null>(null);
   const [editingPl, setEditingPl] = useState<Playlist | null>(null);
@@ -435,10 +438,11 @@ export function MusicTab({
     if (!cleanUrl || addBusy) return;
     setAddBusy(true);
     const cleanTitle = title.trim();
-    const { error } = await sb.from('songs').insert({
+    const { error } = await insertSong({
       url: cleanUrl,
       title: cleanTitle || null,
       note: note.trim() || null,
+      cover: coverLink.trim() || null,
     });
     setAddBusy(false);
     if (error) {
@@ -449,46 +453,95 @@ export function MusicTab({
     setUrl('');
     setTitle('');
     setNote('');
+    setCoverLink('');
     setAdding(false);
     reloadSongs();
     roomSocket.broadcastSync('songs');
   };
 
+  // Если в таблице songs ещё нет колонки cover — добавляем трек без обложки, а не падаем
+  const insertSong = async (row: Record<string, unknown>) => {
+    let res = await sb.from('songs').insert(row);
+    let droppedCover = false;
+    if (res.error && 'cover' in row && /cover/i.test(res.error.message)) {
+      const { cover: _drop, ...rest } = row;
+      res = await sb.from('songs').insert(rest);
+      droppedCover = !res.error;
+      if (droppedCover) showToast('Добавил без обложки: в таблице songs нет колонки cover');
+    }
+    return { error: res.error, droppedCover };
+  };
+
   const uploadAudio = async (files: FileList | null) => {
     const f = files?.[0];
     if (!f) return;
-    if (f.size > 35 * 1024 * 1024) {
-      showToast('Файл больше 35 МБ — лучше добавить ссылкой');
+    if (f.size > 80 * 1024 * 1024) {
+      showToast('Файл больше 80 МБ — лучше добавить ссылкой');
       return;
     }
     setUpBusy(true);
-    const ext = (f.name.split('.').pop() || 'mp3').toLowerCase();
-    let path: string;
+
+    // 1) Обложка из тегов файла (если есть) → маленький JPEG ~20 КБ
+    let coverBlob: Blob | null = null;
     try {
-      path = await uploadMedia(`${me}/audio/${crypto.randomUUID()}.${ext}`, f, f.type || 'audio/mpeg');
+      setUpMsg('Ищу обложку…');
+      const raw = await extractId3Cover(f);
+      if (raw) coverBlob = await shrinkImage(raw);
+    } catch {
+      coverBlob = null;
+    }
+
+    // 2) Сжимаем звук до ~96 кбит/с (≈ в 2–3 раза легче). Не получилось — грузим как есть
+    setUpMsg('Сжимаю…');
+    const prepared = await compressAudio(f, (p) => setUpMsg(`Сжимаю ${Math.round(p * 100)}%`));
+
+    // 3) Загружаем
+    setUpMsg('Загружаю…');
+    const id = crypto.randomUUID();
+    let path: string;
+    let coverPath = '';
+    try {
+      path = await uploadMedia(`${me}/audio/${id}.${prepared.ext}`, prepared.blob, prepared.compressed ? 'audio/mpeg' : f.type || 'audio/mpeg');
+      if (coverBlob) {
+        try {
+          coverPath = await uploadMedia(`${me}/covers/${id}.jpg`, coverBlob, 'image/jpeg');
+        } catch {
+          coverPath = '';
+        }
+      } else if (coverLink.trim()) {
+        coverPath = coverLink.trim();
+      }
     } catch (e: any) {
       showToast('Не загрузилось: ' + (e?.message || e));
       setUpBusy(false);
+      setUpMsg('');
       return;
     }
     const cleanName = f.name.replace(/\.[^.]+$/, '');
     const trackLabel = title.trim() || cleanName;
-    const ins = await sb.from('songs').insert({
+    const ins = await insertSong({
       url: path,
       title: trackLabel,
       note: note.trim() || null,
+      cover: coverPath || null,
     });
+    if (ins.error || ins.droppedCover) {
+      if (isStoredRef(coverPath)) void removeMedia([storedKey(coverPath)]);
+    }
     if (ins.error) {
       await removeMedia([path]);
       showToast('Не добавилось: ' + ins.error.message);
       setUpBusy(false);
+      setUpMsg('');
       return;
     }
     notifyPartner(me, `🎧 <b>Загружен новый аудиофайл:</b> ${esc(trackLabel)}`);
     setUrl('');
     setTitle('');
     setNote('');
+    setCoverLink('');
     setUpBusy(false);
+    setUpMsg('');
     setAdding(false);
     reloadSongs();
     roomSocket.broadcastSync('songs');
@@ -499,7 +552,7 @@ export function MusicTab({
     if (!f) return;
     setCoverBusy(true);
     try {
-      const blob = await prepareCover(f);
+      const blob = await shrinkImage(f, 400, 0.72);
       const stored = await uploadMedia(`${me}/covers/${crypto.randomUUID()}.jpg`, blob, 'image/jpeg');
       const savedElsewhere = playlists.some((x) => x.cover === plCover);
       if (isStoredRef(plCover) && !savedElsewhere) {
@@ -526,6 +579,7 @@ export function MusicTab({
       return;
     }
     if (isStoredRef(s.url)) void removeMedia([storedKey(s.url)]);
+    if (isStoredRef(s.cover)) void removeMedia([storedKey(s.cover as string)]);
 
     if (playlists.some((p) => p.tracks.includes(trackId))) {
       await savePlaylists((cur) => cur.map((p) => ({ ...p, tracks: p.tracks.filter((x) => x !== trackId) })));
@@ -1647,7 +1701,7 @@ export function MusicTab({
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <p className="font-hand text-3xl text-gold">Добавить в общий список</p>
-                  <p className="text-xs text-lilac/55">Ссылки не занимают место в хранилище</p>
+                  <p className="text-xs text-lilac/55">Файлы сжимаются сами, обложка берётся из MP3</p>
                 </div>
                 <button
                   type="button"
@@ -1678,6 +1732,12 @@ export function MusicTab({
                   onChange={(e) => setNote(e.target.value)}
                 />
               </div>
+              <input
+                className={inp}
+                placeholder="Ссылка на обложку (необязательно)"
+                value={coverLink}
+                onChange={(e) => setCoverLink(e.target.value)}
+              />
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <button className={btn + ' flex-1'} onClick={add} disabled={!url.trim() || upBusy || addBusy}>
                   {addBusy ? 'Добавляю…' : 'Добавить по ссылке'}
@@ -1687,7 +1747,7 @@ export function MusicTab({
                   className="flex cursor-pointer items-center justify-center gap-2 rounded-2xl bg-ink/55 px-4 py-3 text-xs font-medium text-lilac/80 ring-1 ring-white/10 transition hover:text-lilac hover:ring-coral/60"
                 >
                   {upBusy ? <Loader2 className="animate-spin" size={15} /> : <Upload size={15} />}
-                  <span>{upBusy ? 'Загружаю…' : 'Файл MP3'}</span>
+                  <span>{upBusy ? upMsg || 'Загружаю…' : 'Файл MP3'}</span>
                   <input
                     type="file"
                     accept="audio/*,.mp3,.m4a,.wav,.ogg"

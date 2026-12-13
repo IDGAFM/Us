@@ -7,6 +7,7 @@
     "import-old": "node scripts/import-old.mjs"
   },
   "dependencies": {
+    "@breezystack/lamejs": "^1.2.7",
     "@supabase/supabase-js": "^2.45.0",
     "framer-motion": "^11.11.0",
     "heic-to": "^1.6.7",

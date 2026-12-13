@@ -109,6 +109,10 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
   const ytTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const ytInit = useRef<string | null>(null);
   const ytAuto = useRef(true);
+  // Пользователь САМ поставил YouTube на паузу? Если нет — значит паузу выставила система/браузер (фон, блокировка)
+  const ytUserPaused = useRef(false);
+  const ytResumeTries = useRef(0);
+  const ytResumeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [ytWarm, setYtWarm] = useState(false);
   // Номер «поколения» YouTube-плеера: меняем его, чтобы полностью пересоздать iframe
   const [ytGen, setYtGen] = useState(0);
@@ -267,6 +271,8 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
     const prevKind = kindRef.current;
     kindRef.current = target.kind;
     activeIdRef.current = target.id;
+    ytUserPaused.current = false;
+    ytResumeTries.current = 0;
     setActiveId(target.id);
     setTime({ cur: 0, dur: 0 });
     // Сразу обновляем локскрин, не дожидаясь рендера
@@ -372,11 +378,27 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
         lastYtState.current = state;
         if (state === 1) {
           ytConfirmed.current = true;
+          ytResumeTries.current = 0;
+          if (ytResumeTimer.current) clearTimeout(ytResumeTimer.current);
           setBuffering(false);
           setPlaying(true);
         } else if (state === 2) {
           setBuffering(false);
-          setPlaying(false);
+          if (ytUserPaused.current) {
+            setPlaying(false);
+          } else {
+            // Пауза не от пользователя (фон/блокировка/перехват системой) — пробуем продолжить.
+            // Интерфейс пока оставляем в «играет», чтобы не мигало; если не вышло — честно показываем паузу.
+            if (ytResumeTimer.current) clearTimeout(ytResumeTimer.current);
+            if (ytResumeTries.current < 4) {
+              ytResumeTries.current += 1;
+              ytResumeTimer.current = setTimeout(() => {
+                if (kindRef.current === 'youtube' && !ytUserPaused.current) sendYt('playVideo');
+              }, 250 * ytResumeTries.current);
+            } else {
+              setPlaying(false);
+            }
+          }
         } else if (state === 3) {
           setBuffering(true);
         } else if (state === 0) {
@@ -400,9 +422,12 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
       else a.pause();
     } else if (track.kind === 'youtube') {
       if (playing) {
+        ytUserPaused.current = true;
         sendYt('pauseVideo');
         setPlaying(false);
       } else {
+        ytUserPaused.current = false;
+        ytResumeTries.current = 0;
         sendYt('playVideo');
         setPlaying(true);
         armYtWatchdog();
@@ -466,6 +491,28 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
     };
   }, []);
 
+  // Возврат в приложение: если YouTube играл и его не ставили на паузу вручную — продолжаем
+  useEffect(() => {
+    const resume = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (kindRef.current !== 'youtube' || ytUserPaused.current || !ytReady.current) return;
+      ytResumeTries.current = 0;
+      sendYt('playVideo');
+      setTimeout(() => {
+        if (kindRef.current === 'youtube' && !ytUserPaused.current) sendYt('playVideo');
+      }, 600);
+    };
+    document.addEventListener('visibilitychange', resume);
+    window.addEventListener('focus', resume);
+    window.addEventListener('pageshow', resume);
+    return () => {
+      document.removeEventListener('visibilitychange', resume);
+      window.removeEventListener('focus', resume);
+      window.removeEventListener('pageshow', resume);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Обновляем метаданные и playbackState при смене трека или паузе/плее
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator) || !track) return;
@@ -478,6 +525,7 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
   useEffect(
     () => () => {
       if (ytTimer.current) clearTimeout(ytTimer.current);
+      if (ytResumeTimer.current) clearTimeout(ytResumeTimer.current);
     },
     []
   );
