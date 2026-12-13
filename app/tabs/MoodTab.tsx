@@ -34,188 +34,96 @@ import { removeMedia, resolveUrls, uploadMedia } from '../../lib/mediaStorage';
 
 type LiveVibeMap = Record<string, VibeEntry>;
 
-type FilterId =
-  | 'none'
-  | 'soft_glow'
-  | 'peach'
-  | 'paris'
-  | 'y2k'
-  | 'film'
-  | 'neon'
-  | 'mocha'
-  | 'ccd'
-  | 'bw'
-  | 'win98'
-  | 'halftone'
-  | 'dreamy'
-  | 'overexp'
-  | 'flash';
+type FilterId = 'none' | 'soft' | 'win98' | 'halftone' | 'dreamy' | 'overexp' | 'flash';
 
-type MaskId =
-  | 'none'
-  | 'soft_blush'
-  | 'kitty_ar'
-  | 'y2k_glasses'
-  | 'angel_halo'
-  | 'devil_horns'
-  | 'butterfly'
-  | 'kiss_marks'
-  | 'nerd_star'
-  | 'oval_glasses';
+type MaskId = 'none' | 'glasses_star' | 'kiss_me' | 'oval_glasses';
 
 type VibeGroup = 'all' | 'love' | 'cozy' | 'mood' | 'together';
 type FeedFilter = 'all' | 'loved' | 'partner';
 
+type Pt = { x: number; y: number };
+
 type FaceGeometry = {
-  leftEye: { x: number; y: number };
-  rightEye: { x: number; y: number };
-  noseTip: { x: number; y: number };
-  forehead: { x: number; y: number };
-  chin: { x: number; y: number };
-  leftCheek: { x: number; y: number };
-  rightCheek: { x: number; y: number };
+  leftEye: Pt;
+  rightEye: Pt;
+  noseTip: Pt;
+  forehead: Pt;
+  chin: Pt;
+  mouth: Pt;
+  leftCheek: Pt;
+  rightCheek: Pt;
+  anchors: Pt[]; // точки на коже для «поцелуев»
+  oval: Pt[]; // контур лица
   angle: number;
   eyeDist: number;
+  yaw: number; // поворот головы, примерно -0.6..0.6
   smiling: boolean;
 };
 
-const FILTERS: {
-  id: FilterId;
-  label: string;
-  css: string;
-  glow?: boolean;
-  vignette?: number;
-  lightLeak?: boolean;
-  grain?: number;
+type Grade = { b: number; c: number; s: number; gray?: number; sepia?: number };
+
+type Look = {
+  grade?: Grade;
   tint?: string;
-  glowAlpha?: number;
-  glowBlur?: number;
+  glow?: number;
+  smooth?: number;
   bloom?: number;
+  vignette?: number;
+  grain?: number;
   grainPasses?: number;
+  leak?: boolean;
   pixelate?: boolean;
   dots?: boolean;
   frame?: 'win98';
-}[] = [
-  { id: 'none', label: 'Оригинал', css: 'none' },
-  {
-    id: 'win98',
-    label: '🖥️ Win98',
-    css: 'contrast(1.1) saturate(0.85) sepia(0.12) brightness(1.04)',
+};
+
+// Цвет считаем сами по пикселям (ctx.filter в Safari/iOS не работает)
+const LOOKS: Record<FilterId, Look> = {
+  none: {},
+  soft: { grade: { b: 1.04, c: 1.03, s: 1.1 } },
+  win98: {
+    grade: { b: 1.04, c: 1.12, s: 0.85, sepia: 0.12 },
+    tint: 'rgba(150, 200, 170, 0.12)',
     pixelate: true,
     frame: 'win98',
-    tint: 'rgba(150, 200, 170, 0.12)',
   },
-  {
-    id: 'halftone',
-    label: '🔵 Полутон',
-    css: 'grayscale(0.4) contrast(0.78) brightness(1.18)',
+  halftone: {
+    grade: { b: 1.2, c: 0.78, s: 1, gray: 0.4 },
     tint: 'rgba(110, 125, 210, 0.3)',
     dots: true,
   },
-  {
-    id: 'dreamy',
-    label: '🫧 Дымка',
-    css: 'brightness(1.14) contrast(0.9) saturate(1.08)',
-    glow: true,
-    glowAlpha: 0.62,
-    glowBlur: 0.032,
-    bloom: 0.3,
+  dreamy: {
+    grade: { b: 1.12, c: 0.92, s: 1.08 },
     tint: 'rgba(255, 200, 215, 0.1)',
+    glow: 0.5,
+    smooth: 0.6,
+    bloom: 0.35,
   },
-  {
-    id: 'overexp',
-    label: '☀️ Пересвет',
-    css: 'brightness(1.28) contrast(0.88) saturate(0.95)',
-    glow: true,
-    glowAlpha: 0.5,
-    glowBlur: 0.028,
-    bloom: 0.7,
+  overexp: {
+    grade: { b: 1.3, c: 0.86, s: 0.95 },
+    glow: 0.45,
+    bloom: 0.75,
   },
-  {
-    id: 'flash',
-    label: '📸 Вспышка',
-    css: 'contrast(1.22) saturate(1.3) brightness(1.1)',
+  flash: {
+    grade: { b: 1.1, c: 1.25, s: 1.35 },
     tint: 'rgba(255, 110, 110, 0.1)',
     grain: 0.5,
     grainPasses: 3,
     vignette: 0.18,
   },
-  {
-    id: 'soft_glow',
-    label: '✨ Soft Glow',
-    css: 'brightness(1.05) contrast(0.98) saturate(1.14)',
-    glow: true,
-    tint: 'rgba(255, 192, 214, 0.08)',
-  },
-  {
-    id: 'peach',
-    label: '🍑 Персик',
-    css: 'saturate(1.26) sepia(0.18) brightness(1.06) contrast(1.03)',
-    glow: true,
-    tint: 'rgba(255, 175, 145, 0.1)',
-  },
-  {
-    id: 'paris',
-    label: '🥐 Париж',
-    css: 'brightness(1.08) contrast(1.06) saturate(1.1)',
-    tint: 'rgba(235, 220, 255, 0.08)',
-  },
-  {
-    id: 'y2k',
-    label: '⚡ Y2K',
-    css: 'contrast(1.24) saturate(1.22) brightness(1.05)',
-    vignette: 0.38,
-    grain: 0.1,
-  },
-  {
-    id: 'film',
-    label: '🎞️ Плёнка',
-    css: 'contrast(1.1) saturate(1.16) sepia(0.16)',
-    lightLeak: true,
-    grain: 0.09,
-    vignette: 0.22,
-  },
-  {
-    id: 'neon',
-    label: '💜 Неон',
-    css: 'saturate(1.55) hue-rotate(-14deg) contrast(1.12)',
-    glow: true,
-    tint: 'rgba(190, 90, 255, 0.12)',
-    vignette: 0.28,
-  },
-  {
-    id: 'mocha',
-    label: '☕ Мокко',
-    css: 'sepia(0.32) contrast(1.12) brightness(0.98) saturate(0.94)',
-    vignette: 0.2,
-  },
-  {
-    id: 'ccd',
-    label: '📷 CCD 2006',
-    css: 'contrast(1.14) saturate(0.92) hue-rotate(8deg) brightness(1.02)',
-    vignette: 0.3,
-    grain: 0.07,
-  },
-  {
-    id: 'bw',
-    label: '🖤 Нуар',
-    css: 'grayscale(1) contrast(1.25) brightness(1.02)',
-    vignette: 0.35,
-    grain: 0.08,
-  },
-];
+};
 
-const MASKS: { id: MaskId; label: string }[] = [
-  { id: 'none', label: 'Без маски' },
-  { id: 'kiss_marks', label: '💋 Поцелуи' },
-  { id: 'nerd_star', label: '🤓 Очки + 💢' },
-  { id: 'oval_glasses', label: '👓 Овальные очки' },
-  { id: 'soft_blush', label: '🌸 Румянец' },
-  { id: 'kitty_ar', label: '🐱 Котик' },
-  { id: 'y2k_glasses', label: '🕶️ Y2K очки' },
-  { id: 'angel_halo', label: '😇 Нимб' },
-  { id: 'devil_horns', label: '😈 Рожки' },
-  { id: 'butterfly', label: '🦋 Бабочки' },
+// Список эффектов для карусели как в TikTok: эффект = цветокор + маска
+const EFFECTS: { id: string; label: string; filter: FilterId; mask: MaskId }[] = [
+  { id: 'none', label: 'Без эффекта', filter: 'none', mask: 'none' },
+  { id: 'glasses', label: 'Glasses', filter: 'soft', mask: 'glasses_star' },
+  { id: 'kiss_me', label: 'kiss me', filter: 'soft', mask: 'kiss_me' },
+  { id: 'my_computer', label: 'My Computer', filter: 'win98', mask: 'none' },
+  { id: 'dreamy', label: 'Дымка', filter: 'dreamy', mask: 'none' },
+  { id: 'overexp', label: 'Пересвет', filter: 'overexp', mask: 'none' },
+  { id: 'tipsy', label: 'Tipsy', filter: 'flash', mask: 'none' },
+  { id: 'halftone', label: 'Halftone', filter: 'halftone', mask: 'oval_glasses' },
+  { id: 'nerd', label: 'Очки', filter: 'soft', mask: 'oval_glasses' },
 ];
 
 export const EMOJI = ['❤️', '🥰', '😘', '🥺', '🤗', '😴', '😢', '🔥', '💭'];
@@ -346,17 +254,65 @@ function getGrainCanvas() {
   return gc;
 }
 
+const OVAL_IDX = [
+  10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150,
+  136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109,
+];
+// точки на коже: лоб, скулы, щёки, челюсть
+const KISS_IDX = [151, 108, 337, 116, 345, 50, 280, 205, 425, 138, 367];
+const KISS_SPEC: { s: number; r: number }[] = [
+  { s: 0.36, r: -0.35 },
+  { s: 0.3, r: 0.5 },
+  { s: 0.32, r: -0.2 },
+  { s: 0.4, r: 0.45 },
+  { s: 0.38, r: -0.5 },
+  { s: 0.36, r: 0.25 },
+  { s: 0.34, r: -0.3 },
+  { s: 0.32, r: 0.6 },
+  { s: 0.34, r: -0.55 },
+  { s: 0.3, r: 0.3 },
+  { s: 0.3, r: -0.2 },
+];
+const KISS_ORDER = [3, 4, 5, 6, 0, 2, 1, 7, 8, 9, 10];
+
+// true — рисуем для фото/превью: всё сразу видно, без анимации
+let fxFrozen = false;
+
 function defaultFaceGeometry(w: number, h: number): FaceGeometry {
+  const d = w * 0.24;
+  const ex = w * 0.5;
+  const ey = h * 0.44;
+  const L = (x: number, y: number): Pt => ({ x: ex + x * d, y: ey + y * d });
+  const oval = Array.from({ length: 36 }, (_, i) => {
+    const a = (i / 36) * Math.PI * 2 - Math.PI / 2;
+    return L(Math.cos(a) * 1.15, 0.5 + Math.sin(a) * 1.45);
+  });
   return {
-    leftEye: { x: w * 0.38, y: h * 0.44 },
-    rightEye: { x: w * 0.62, y: h * 0.44 },
-    noseTip: { x: w * 0.5, y: h * 0.54 },
-    forehead: { x: w * 0.5, y: h * 0.25 },
-    chin: { x: w * 0.5, y: h * 0.74 },
-    leftCheek: { x: w * 0.33, y: h * 0.56 },
-    rightCheek: { x: w * 0.67, y: h * 0.56 },
+    leftEye: L(-0.5, 0),
+    rightEye: L(0.5, 0),
+    noseTip: L(0, 0.55),
+    forehead: L(0, -0.8),
+    chin: L(0, 1.7),
+    mouth: L(0, 1.15),
+    leftCheek: L(-0.7, 0.65),
+    rightCheek: L(0.7, 0.65),
+    anchors: [
+      L(0, -0.75),
+      L(-0.45, -0.62),
+      L(0.45, -0.62),
+      L(-0.85, 0.3),
+      L(0.85, 0.3),
+      L(-0.6, 0.55),
+      L(0.6, 0.55),
+      L(-0.5, 0.9),
+      L(0.5, 0.9),
+      L(-0.7, 1.2),
+      L(0.7, 1.2),
+    ],
+    oval,
     angle: 0,
-    eyeDist: w * 0.24,
+    eyeDist: d,
+    yaw: 0,
     smiling: false,
   };
 }
@@ -372,30 +328,25 @@ function extractFaceGeometry(
   const lm = result?.faceLandmarks?.[0];
   if (!lm || lm.length < 468) return null;
 
-  const toPt = (idx: number) => {
+  const toPt = (idx: number): Pt => {
     const p = lm[idx];
     const nx = mirror ? 1 - p.x : p.x;
     return { x: offsetX + nx * drawW, y: offsetY + p.y * drawH };
   };
-
-  const mid = (a: { x: number; y: number }, b: { x: number; y: number }) => ({
-    x: (a.x + b.x) * 0.5,
-    y: (a.y + b.y) * 0.5,
-  });
+  const mid = (a: Pt, b: Pt): Pt => ({ x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 });
 
   const e1 = mid(toPt(33), toPt(133));
   const e2 = mid(toPt(362), toPt(263));
   const [leftEye, rightEye] = e1.x <= e2.x ? [e1, e2] : [e2, e1];
-
   const c1 = toPt(50);
   const c2 = toPt(280);
   const [leftCheek, rightCheek] = c1.x <= c2.x ? [c1, c2] : [c2, c1];
 
   const noseTip = toPt(1);
-  const forehead = toPt(10);
-  const chin = toPt(152);
   const angle = Math.atan2(rightEye.y - leftEye.y, rightEye.x - leftEye.x);
   const eyeDist = Math.max(24, Math.hypot(rightEye.x - leftEye.x, rightEye.y - leftEye.y));
+  const em = mid(leftEye, rightEye);
+  const yawRaw = ((noseTip.x - em.x) * Math.cos(angle) + (noseTip.y - em.y) * Math.sin(angle)) / eyeDist;
 
   const cats = result?.faceBlendshapes?.[0]?.categories || [];
   const smileScore =
@@ -406,115 +357,210 @@ function extractFaceGeometry(
     leftEye,
     rightEye,
     noseTip,
-    forehead,
-    chin,
+    forehead: toPt(10),
+    chin: toPt(152),
+    mouth: toPt(13),
     leftCheek,
     rightCheek,
+    anchors: KISS_IDX.map(toPt),
+    oval: OVAL_IDX.map(toPt),
     angle,
     eyeDist,
+    yaw: Math.max(-0.6, Math.min(0.6, yawRaw)),
     smiling: smileScore > 0.75,
   };
 }
 
 function smoothFace(prev: FaceGeometry | null, next: FaceGeometry): FaceGeometry {
-  if (!prev) return next;
+  if (!prev || prev.anchors.length !== next.anchors.length || prev.oval.length !== next.oval.length) return next;
   const k = 0.45;
   const lerp = (a: number, b: number) => a + (b - a) * k;
-  const lerpPt = (a: { x: number; y: number }, b: { x: number; y: number }) => ({
-    x: lerp(a.x, b.x),
-    y: lerp(a.y, b.y),
-  });
+  const lp = (a: Pt, b: Pt): Pt => ({ x: lerp(a.x, b.x), y: lerp(a.y, b.y) });
   return {
-    leftEye: lerpPt(prev.leftEye, next.leftEye),
-    rightEye: lerpPt(prev.rightEye, next.rightEye),
-    noseTip: lerpPt(prev.noseTip, next.noseTip),
-    forehead: lerpPt(prev.forehead, next.forehead),
-    chin: lerpPt(prev.chin, next.chin),
-    leftCheek: lerpPt(prev.leftCheek, next.leftCheek),
-    rightCheek: lerpPt(prev.rightCheek, next.rightCheek),
+    leftEye: lp(prev.leftEye, next.leftEye),
+    rightEye: lp(prev.rightEye, next.rightEye),
+    noseTip: lp(prev.noseTip, next.noseTip),
+    forehead: lp(prev.forehead, next.forehead),
+    chin: lp(prev.chin, next.chin),
+    mouth: lp(prev.mouth, next.mouth),
+    leftCheek: lp(prev.leftCheek, next.leftCheek),
+    rightCheek: lp(prev.rightCheek, next.rightCheek),
+    anchors: next.anchors.map((p, i) => lp(prev.anchors[i], p)),
+    oval: next.oval.map((p, i) => lp(prev.oval[i], p)),
     angle: lerp(prev.angle, next.angle),
     eyeDist: lerp(prev.eyeDist, next.eyeDist),
+    yaw: lerp(prev.yaw, next.yaw),
     smiling: next.smiling,
   };
 }
 
-function drawHeartPath(ctx: CanvasRenderingContext2D, x: number, y: number, size: number) {
-  ctx.beginPath();
-  const topY = y - size * 0.3;
-  ctx.moveTo(x, topY + size * 0.3);
-  ctx.bezierCurveTo(x, topY, x - size * 0.5, topY, x - size * 0.5, topY + size * 0.3);
-  ctx.bezierCurveTo(
-    x - size * 0.5,
-    topY + size * 0.65,
-    x,
-    topY + size * 0.85,
-    x,
-    topY + size
-  );
-  ctx.bezierCurveTo(
-    x,
-    topY + size * 0.85,
-    x + size * 0.5,
-    topY + size * 0.65,
-    x + size * 0.5,
-    topY + size * 0.3
-  );
-  ctx.bezierCurveTo(x + size * 0.5, topY, x, topY, x, topY + size * 0.3);
+function mapFace(f: FaceGeometry, fn: (p: Pt) => Pt, k: number): FaceGeometry {
+  return {
+    ...f,
+    leftEye: fn(f.leftEye),
+    rightEye: fn(f.rightEye),
+    noseTip: fn(f.noseTip),
+    forehead: fn(f.forehead),
+    chin: fn(f.chin),
+    mouth: fn(f.mouth),
+    leftCheek: fn(f.leftCheek),
+    rightCheek: fn(f.rightCheek),
+    anchors: f.anchors.map(fn),
+    oval: f.oval.map(fn),
+    eyeDist: f.eyeDist * k,
+  };
+}
+
+const scaleFace = (f: FaceGeometry, k: number) => mapFace(f, (p) => ({ x: p.x * k, y: p.y * k }), k);
+
+// переводим координаты лица из «полного кадра» в область камеры внутри рамки
+function remapFace(
+  f: FaceGeometry,
+  srcW: number,
+  srcH: number,
+  w: number,
+  h: number,
+  R: { x: number; y: number; w: number; h: number }
+) {
+  const k = Math.max(R.w / srcW, R.h / srcH) / Math.max(w / srcW, h / srcH);
+  const cx = R.x + R.w / 2;
+  const cy = R.y + R.h / 2;
+  return mapFace(f, (p) => ({ x: cx + (p.x - w / 2) * k, y: cy + (p.y - h / 2) * k }), k);
+}
+
+const mkCanvas = () => document.createElement('canvas');
+const eyeMidOf = (f: FaceGeometry): Pt => ({
+  x: (f.leftEye.x + f.rightEye.x) / 2,
+  y: (f.leftEye.y + f.rightEye.y) / 2,
+});
+
+function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  r = Math.min(r, w / 2, h / 2);
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
   ctx.closePath();
 }
 
-function drawButterfly(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  size: number,
-  rot: number,
-  colorA: string,
-  colorB: string
-) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(rot);
-  ctx.shadowColor = colorA;
-  ctx.shadowBlur = size * 0.45;
-
-  for (const dir of [-1, 1]) {
-    ctx.save();
-    ctx.scale(dir, 1);
-    const grad = ctx.createLinearGradient(0, -size * 0.5, size, size * 0.5);
-    grad.addColorStop(0, colorA);
-    grad.addColorStop(1, colorB);
-    ctx.fillStyle = grad;
-
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.bezierCurveTo(size * 0.45, -size * 0.85, size * 1.15, -size * 0.45, size * 0.72, size * 0.08);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.bezierCurveTo(size * 0.75, size * 0.05, size * 0.68, size * 0.72, size * 0.14, size * 0.42);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
+// ───── цвет по пикселям ─────
+function gradeRegion(ctx: CanvasRenderingContext2D, R: { x: number; y: number; w: number; h: number }, g: Grade) {
+  const x = Math.max(0, Math.floor(R.x));
+  const y = Math.max(0, Math.floor(R.y));
+  const w = Math.min(ctx.canvas.width - x, Math.ceil(R.w));
+  const h = Math.min(ctx.canvas.height - y, Math.ceil(R.h));
+  if (w <= 0 || h <= 0) return;
+  const img = ctx.getImageData(x, y, w, h);
+  const d = img.data;
+  const lut = new Uint8ClampedArray(256);
+  for (let i = 0; i < 256; i++) lut[i] = ((i / 255) * g.b - 0.5) * g.c * 255 + 127.5;
+  const gray = g.gray || 0;
+  const sepia = g.sepia || 0;
+  for (let i = 0; i < d.length; i += 4) {
+    let r = lut[d[i]];
+    let gg = lut[d[i + 1]];
+    let b = lut[d[i + 2]];
+    if (g.s !== 1 || gray) {
+      const l = 0.299 * r + 0.587 * gg + 0.114 * b;
+      const s = g.s * (1 - gray);
+      r = l + (r - l) * s;
+      gg = l + (gg - l) * s;
+      b = l + (b - l) * s;
+    }
+    if (sepia) {
+      const sr = 0.393 * r + 0.769 * gg + 0.189 * b;
+      const sg = 0.349 * r + 0.686 * gg + 0.168 * b;
+      const sb = 0.272 * r + 0.534 * gg + 0.131 * b;
+      r += (sr - r) * sepia;
+      gg += (sg - gg) * sepia;
+      b += (sb - b) * sepia;
+    }
+    d[i] = r;
+    d[i + 1] = gg;
+    d[i + 2] = b;
   }
+  ctx.putImageData(img, x, y);
+}
 
-  ctx.fillStyle = 'rgba(255,255,255,0.9)';
-  ctx.beginPath();
-  ctx.ellipse(0, 0, size * 0.06, size * 0.28, 0, 0, Math.PI * 2);
-  ctx.fill();
+// ───── размытие без ctx.filter: уменьшили и растянули ─────
+let blurS: HTMLCanvasElement | null = null;
+let blurL: HTMLCanvasElement | null = null;
+function makeBlur(ctx: CanvasRenderingContext2D, R: { x: number; y: number; w: number; h: number }, shrink: number) {
+  const sw = Math.max(4, Math.round(R.w / shrink));
+  const sh = Math.max(4, Math.round(R.h / shrink));
+  const lw = Math.max(3, Math.round(sw / 2));
+  const lh = Math.max(3, Math.round(sh / 2));
+  blurS = blurS || mkCanvas();
+  blurL = blurL || mkCanvas();
+  blurS.width = sw;
+  blurS.height = sh;
+  blurL.width = lw;
+  blurL.height = lh;
+  const s = blurS.getContext('2d')!;
+  const l = blurL.getContext('2d')!;
+  s.imageSmoothingEnabled = true;
+  s.imageSmoothingQuality = 'high';
+  l.imageSmoothingEnabled = true;
+  l.imageSmoothingQuality = 'high';
+  s.drawImage(ctx.canvas, R.x, R.y, R.w, R.h, 0, 0, sw, sh);
+  l.drawImage(blurS, 0, 0, lw, lh);
+  s.clearRect(0, 0, sw, sh);
+  s.drawImage(blurL, 0, 0, sw, sh);
+  return blurS;
+}
+
+let skinMask: HTMLCanvasElement | null = null;
+let skinSoft: HTMLCanvasElement | null = null;
+let skinLayer: HTMLCanvasElement | null = null;
+function smoothSkin(
+  ctx: CanvasRenderingContext2D,
+  R: { x: number; y: number; w: number; h: number },
+  face: FaceGeometry,
+  amount: number
+) {
+  const W = ctx.canvas.width;
+  const H = ctx.canvas.height;
+  const blur = makeBlur(ctx, R, 4);
+  skinMask = skinMask || mkCanvas();
+  skinSoft = skinSoft || mkCanvas();
+  skinLayer = skinLayer || mkCanvas();
+  skinMask.width = W;
+  skinMask.height = H;
+  skinLayer.width = W;
+  skinLayer.height = H;
+  const m = skinMask.getContext('2d')!;
+  m.fillStyle = '#fff';
+  m.beginPath();
+  face.oval.forEach((p, i) => (i ? m.lineTo(p.x, p.y) : m.moveTo(p.x, p.y)));
+  m.closePath();
+  m.fill();
+
+  const sw = Math.max(6, Math.round(W / 10));
+  const sh = Math.max(6, Math.round(H / 10));
+  skinSoft.width = sw;
+  skinSoft.height = sh;
+  const s = skinSoft.getContext('2d')!;
+  s.imageSmoothingQuality = 'high';
+  s.drawImage(skinMask, 0, 0, sw, sh);
+
+  const l = skinLayer.getContext('2d')!;
+  l.imageSmoothingEnabled = true;
+  l.imageSmoothingQuality = 'high';
+  l.drawImage(blur, R.x, R.y, R.w, R.h);
+  l.globalCompositeOperation = 'destination-in';
+  l.drawImage(skinSoft, 0, 0, sw, sh, 0, 0, W, H);
+
+  ctx.save();
+  ctx.globalAlpha = amount;
+  ctx.drawImage(skinLayer, 0, 0);
   ctx.restore();
 }
 
-
-// ───── Доп. эффекты в стиле TikTok: рамка Win98, пиксели, полутон, маски ─────
-
+// ───── Win98 ─────
 const WIN98 = { x: 0.035, y: 0.215, w: 0.93, h: 0.685 };
-
-function contentRect(filterId: FilterId, w: number, h: number) {
-  const f = FILTERS.find((x) => x.id === filterId);
-  if (f?.frame === 'win98') return { x: WIN98.x * w, y: WIN98.y * h, w: WIN98.w * w, h: WIN98.h * h };
+function contentRect(L: Look, w: number, h: number) {
+  if (L.frame === 'win98') return { x: WIN98.x * w, y: WIN98.y * h, w: WIN98.w * w, h: WIN98.h * h };
   return { x: 0, y: 0, w, h };
 }
 
@@ -525,53 +571,27 @@ function drawPixelated(
   srcW: number,
   srcH: number,
   R: { x: number; y: number; w: number; h: number },
-  css: string,
   mirror: boolean
 ) {
   const tw = 72;
   const th = Math.max(8, Math.round((tw * R.h) / R.w));
-  if (!pixCanvas) pixCanvas = document.createElement('canvas');
-  if (pixCanvas.width !== tw || pixCanvas.height !== th) {
-    pixCanvas.width = tw;
-    pixCanvas.height = th;
-  }
-  const pctx = pixCanvas.getContext('2d');
-  if (!pctx) return;
+  pixCanvas = pixCanvas || mkCanvas();
+  pixCanvas.width = tw;
+  pixCanvas.height = th;
+  const p = pixCanvas.getContext('2d');
+  if (!p) return;
   const cover = Math.max(tw / srcW, th / srcH);
   const dw = srcW * cover;
   const dh = srcH * cover;
-  pctx.save();
-  pctx.clearRect(0, 0, tw, th);
   if (mirror) {
-    pctx.translate(tw, 0);
-    pctx.scale(-1, 1);
+    p.translate(tw, 0);
+    p.scale(-1, 1);
   }
-  pctx.drawImage(source, (tw - dw) / 2, (th - dh) / 2, dw, dh);
-  pctx.restore();
-
+  p.drawImage(source, (tw - dw) / 2, (th - dh) / 2, dw, dh);
   ctx.save();
   ctx.imageSmoothingEnabled = false;
-  ctx.filter = css;
   ctx.drawImage(pixCanvas, R.x, R.y, R.w, R.h);
   ctx.restore();
-}
-
-const dotTiles = new Map<number, HTMLCanvasElement>();
-function getDotTile(cell: number) {
-  let t = dotTiles.get(cell);
-  if (t) return t;
-  t = document.createElement('canvas');
-  t.width = cell;
-  t.height = cell;
-  const c = t.getContext('2d')!;
-  c.fillStyle = '#ffffff';
-  c.fillRect(0, 0, cell, cell);
-  c.fillStyle = 'rgb(70, 80, 140)';
-  c.beginPath();
-  c.arc(cell / 2, cell / 2, cell * 0.3, 0, Math.PI * 2);
-  c.fill();
-  dotTiles.set(cell, t);
-  return t;
 }
 
 function drawWin98Chrome(ctx: CanvasRenderingContext2D, w: number, h: number) {
@@ -584,18 +604,15 @@ function drawWin98Chrome(ctx: CanvasRenderingContext2D, w: number, h: number) {
 
   const bevel = (x: number, y: number, bw: number, bh: number, raised: boolean) => {
     const t = Math.max(1, u * 2);
-    const light = raised ? '#ffffff' : '#808080';
-    const dark = raised ? '#808080' : '#ffffff';
-    ctx.fillStyle = light;
+    ctx.fillStyle = raised ? '#ffffff' : '#808080';
     ctx.fillRect(x, y, bw, t);
     ctx.fillRect(x, y, t, bh);
-    ctx.fillStyle = dark;
+    ctx.fillStyle = raised ? '#808080' : '#ffffff';
     ctx.fillRect(x, y + bh - t, bw, t);
     ctx.fillRect(x + bw - t, y, t, bh);
   };
 
   ctx.save();
-  // серые полосы вокруг области камеры (сама картинка под ними не трогается)
   ctx.fillStyle = '#c0c0c0';
   ctx.fillRect(0, 0, w, cy);
   ctx.fillRect(0, cy + ch, w, h - cy - ch);
@@ -603,7 +620,6 @@ function drawWin98Chrome(ctx: CanvasRenderingContext2D, w: number, h: number) {
   ctx.fillRect(cx + cw, cy, w - cx - cw, ch);
   bevel(0, 0, w, h, true);
 
-  // заголовок
   const tx = 4 * u;
   const ty = 4 * u;
   const tw = w - 8 * u;
@@ -614,7 +630,6 @@ function drawWin98Chrome(ctx: CanvasRenderingContext2D, w: number, h: number) {
   ctx.fillStyle = tg;
   ctx.fillRect(tx, ty, tw, th);
 
-  // иконка «монитор»
   ctx.fillStyle = '#c0c0c0';
   ctx.fillRect(tx + 6 * u, ty + 7 * u, 22 * u, 17 * u);
   ctx.fillStyle = '#3a7bd5';
@@ -627,7 +642,6 @@ function drawWin98Chrome(ctx: CanvasRenderingContext2D, w: number, h: number) {
   ctx.textBaseline = 'middle';
   ctx.fillText('My Computer', tx + 36 * u, ty + th / 2 + u);
 
-  // кнопки окна
   const bw = 28 * u;
   const bh = 26 * u;
   const by = ty + 4 * u;
@@ -653,7 +667,6 @@ function drawWin98Chrome(ctx: CanvasRenderingContext2D, w: number, h: number) {
   ctx.lineTo(closeX + 8 * u, by + bh - 7 * u);
   ctx.stroke();
 
-  // меню
   ctx.font = `${Math.round(18 * u)}px ${FONT}`;
   ctx.fillStyle = '#000';
   let mx = 12 * u;
@@ -665,10 +678,8 @@ function drawWin98Chrome(ctx: CanvasRenderingContext2D, w: number, h: number) {
     mx += ctx.measureText(item).width + 24 * u;
   }
 
-  // «вдавленная» рамка вокруг камеры
   bevel(cx - 2 * u, cy - 2 * u, cw + 4 * u, ch + 4 * u, false);
 
-  // статус-бар
   const sy = cy + ch + 5 * u;
   const sh = h - sy - 5 * u;
   bevel(4 * u, sy, w * 0.58, sh, false);
@@ -677,7 +688,6 @@ function drawWin98Chrome(ctx: CanvasRenderingContext2D, w: number, h: number) {
   ctx.font = `${Math.round(17 * u)}px ${FONT}`;
   ctx.fillText('1 object(s)', 12 * u, sy + sh / 2 + u);
 
-  // уголок для ресайза
   ctx.strokeStyle = '#808080';
   ctx.lineWidth = Math.max(1, u * 1.5);
   for (let i = 1; i <= 3; i++) {
@@ -689,63 +699,32 @@ function drawWin98Chrome(ctx: CanvasRenderingContext2D, w: number, h: number) {
   ctx.restore();
 }
 
-// Отпечаток помады
-function drawKiss(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, rot: number) {
-  const w = s;
-  const h = s * 0.62;
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(rot);
-  ctx.globalCompositeOperation = 'multiply';
-  ctx.fillStyle = 'rgba(190, 32, 48, 0.9)';
-
-  ctx.beginPath();
-  ctx.moveTo(-w / 2, 0);
-  ctx.bezierCurveTo(-w * 0.28, -h * 0.55, -w * 0.1, -h * 0.62, 0, -h * 0.3);
-  ctx.bezierCurveTo(w * 0.1, -h * 0.62, w * 0.28, -h * 0.55, w / 2, 0);
-  ctx.bezierCurveTo(w * 0.25, h * 0.08, -w * 0.25, h * 0.08, -w / 2, 0);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.beginPath();
-  ctx.moveTo(-w / 2, 0);
-  ctx.bezierCurveTo(-w * 0.3, h * 0.95, w * 0.3, h * 0.95, w / 2, 0);
-  ctx.bezierCurveTo(w * 0.25, h * 0.12, -w * 0.25, h * 0.12, -w / 2, 0);
-  ctx.closePath();
-  ctx.fill();
-
-  // светлая щель между губами
-  ctx.globalCompositeOperation = 'source-over';
-  ctx.strokeStyle = 'rgba(255, 215, 220, 0.38)';
-  ctx.lineWidth = Math.max(1, s * 0.035);
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(-w * 0.4, h * 0.02);
-  ctx.quadraticCurveTo(0, h * 0.1, w * 0.4, h * 0.02);
-  ctx.stroke();
-  ctx.restore();
+const dotTiles = new Map<number, HTMLCanvasElement>();
+function getDotTile(cell: number) {
+  let t = dotTiles.get(cell);
+  if (t) return t;
+  t = mkCanvas();
+  t.width = cell;
+  t.height = cell;
+  const c = t.getContext('2d')!;
+  c.fillStyle = '#ffffff';
+  c.fillRect(0, 0, cell, cell);
+  c.fillStyle = 'rgb(70, 80, 140)';
+  c.beginPath();
+  c.arc(cell / 2, cell / 2, cell * 0.3, 0, Math.PI * 2);
+  c.fill();
+  dotTiles.set(cell, t);
+  return t;
 }
 
-// Значок «злюсь» 💢
-function drawAnger(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, rot: number) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(rot);
-  ctx.fillStyle = 'rgba(214, 69, 69, 0.92)';
-  for (const sx of [-1, 1]) {
-    for (const sy of [-1, 1]) {
-      ctx.beginPath();
-      ctx.moveTo(sx * s * 0.14, sy * s);
-      ctx.quadraticCurveTo(sx * s * 0.14, sy * s * 0.14, sx * s, sy * s * 0.14);
-      ctx.quadraticCurveTo(sx * s * 0.58, sy * s * 0.58, sx * s * 0.14, sy * s);
-      ctx.closePath();
-      ctx.fill();
-    }
-  }
-  ctx.restore();
-}
+// ───── МАСКИ ─────
+const easeOutBack = (p: number) => {
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  return 1 + c3 * Math.pow(p - 1, 3) + c1 * Math.pow(p - 1, 2);
+};
 
-// Пиксельная звёздочка с мордочкой (W — белый, # и E — чёрный)
+// Пиксельная звёздочка с мордочкой
 const STAR_PIXELS = [
   '......#......',
   '.....#W#.....',
@@ -775,355 +754,283 @@ function drawPixelStar(ctx: CanvasRenderingContext2D, cx: number, cy: number, px
     for (let c = 0; c < cols; c++) {
       const ch = STAR_PIXELS[r][c];
       if (ch === '.') continue;
-      ctx.fillStyle = ch === 'W' ? '#ffffff' : '#111111';
-      ctx.fillRect(x0 + c * px, y0 + r * px, px + 0.5, px + 0.5);
+      ctx.fillStyle = ch === 'W' ? '#ffffff' : '#101010';
+      ctx.fillRect(x0 + c * px, y0 + r * px, px + 0.6, px + 0.6);
     }
   }
   ctx.restore();
 }
 
-function drawArMask(ctx: CanvasRenderingContext2D, w: number, h: number, mask: MaskId, face: FaceGeometry) {
-  if (mask === 'none') return;
-  const d = face.eyeDist;
-  const eyeMid = {
-    x: (face.leftEye.x + face.rightEye.x) * 0.5,
-    y: (face.leftEye.y + face.rightEye.y) * 0.5,
-  };
+// Значок «злюсь» 💢 — четыре дуги-полумесяца
+function drawAnger(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, rot: number) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.fillStyle = 'rgba(206, 72, 68, 0.95)';
+  for (const sx of [-1, 1]) {
+    for (const sy of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(sx * s * 0.16, sy * s);
+      ctx.quadraticCurveTo(sx * s * 0.12, sy * s * 0.12, sx * s, sy * s * 0.16);
+      ctx.quadraticCurveTo(sx * s * 0.6, sy * s * 0.6, sx * s * 0.16, sy * s);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
 
+function drawBoldGlasses(ctx: CanvasRenderingContext2D, face: FaceGeometry) {
+  const d = face.eyeDist;
+  const mid = eyeMidOf(face);
+  ctx.save();
+  ctx.translate(mid.x, mid.y);
+  ctx.rotate(face.angle);
+  ctx.translate(face.yaw * d * 0.2, 0);
+  ctx.scale(1 - Math.abs(face.yaw) * 0.3, 1);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  const lw = d * 0.86;
+  const lh = d * 0.7;
+  const rad = d * 0.17;
+  const thick = d * 0.085;
+  const ly = d * 0.02 - lh / 2;
+
+  // дужки уходят за уши
+  ctx.strokeStyle = '#0b0b0d';
+  ctx.lineWidth = thick * 0.75;
+  for (const dir of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(dir * (d * 0.5 + lw / 2 - thick * 0.3), -lh * 0.2);
+    ctx.lineTo(dir * (d * 0.5 + lw / 2 + d * 0.4), -lh * 0.16 + d * 0.04);
+    ctx.stroke();
+  }
+
+  // тень оправы на лице
+  ctx.shadowColor = 'rgba(0,0,0,0.3)';
+  ctx.shadowBlur = d * 0.07;
+  ctx.shadowOffsetY = d * 0.035;
+  ctx.strokeStyle = '#0b0b0d';
+  ctx.lineWidth = thick;
+  for (const dir of [-1, 1]) {
+    const lx = dir * d * 0.5 - lw / 2;
+    ctx.beginPath();
+    rr(ctx, lx, ly, lw, lh, rad);
+    ctx.fillStyle = 'rgba(255,255,255,0.05)';
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.shadowColor = 'transparent';
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+
+  // переносица
+  ctx.lineWidth = thick * 0.8;
+  ctx.beginPath();
+  ctx.moveTo(-(d * 0.5 - lw / 2) + thick * 0.3, -d * 0.05);
+  ctx.quadraticCurveTo(0, -d * 0.17, d * 0.5 - lw / 2 - thick * 0.3, -d * 0.05);
+  ctx.stroke();
+
+  for (const dir of [-1, 1]) {
+    const lx = dir * d * 0.5 - lw / 2;
+    // блик на стекле
+    ctx.save();
+    ctx.beginPath();
+    rr(ctx, lx + thick * 0.4, ly + thick * 0.4, lw - thick * 0.8, lh - thick * 0.8, rad * 0.7);
+    ctx.clip();
+    ctx.fillStyle = 'rgba(255,255,255,0.15)';
+    ctx.beginPath();
+    ctx.moveTo(lx + lw * 0.16, ly);
+    ctx.lineTo(lx + lw * 0.38, ly);
+    ctx.lineTo(lx + lw * 0.1, ly + lh);
+    ctx.lineTo(lx - lw * 0.12, ly + lh);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // светлая кромка сверху оправы
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.lineWidth = Math.max(1, thick * 0.12);
+    ctx.beginPath();
+    ctx.moveTo(lx + rad * 0.8, ly - thick * 0.28);
+    ctx.lineTo(lx + lw - rad * 0.8, ly - thick * 0.28);
+    ctx.stroke();
+
+    // металлическая «заклёпка» на внешнем углу
+    const rx = dir * d * 0.5 + dir * (lw / 2 - rad * 0.15);
+    const ry = ly + rad * 0.15;
+    const st = d * 0.048;
+    ctx.fillStyle = '#e9e9f0';
+    ctx.strokeStyle = '#8d8d98';
+    ctx.lineWidth = Math.max(1, d * 0.008);
+    ctx.beginPath();
+    ctx.moveTo(rx, ry - st);
+    ctx.lineTo(rx + st, ry);
+    ctx.lineTo(rx, ry + st);
+    ctx.lineTo(rx - st, ry);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawOvalGlasses(ctx: CanvasRenderingContext2D, face: FaceGeometry) {
+  const d = face.eyeDist;
+  const mid = eyeMidOf(face);
+  ctx.save();
+  ctx.translate(mid.x, mid.y);
+  ctx.rotate(face.angle);
+  ctx.translate(face.yaw * d * 0.2, 0);
+  ctx.scale(1 - Math.abs(face.yaw) * 0.3, 1);
+  ctx.lineCap = 'round';
+  const lw = d * 0.84;
+  const lh = d * 0.52;
+  ctx.strokeStyle = '#161826';
+  ctx.fillStyle = 'rgba(255,255,255,0.06)';
+  ctx.lineWidth = Math.max(2, d * 0.045);
+  for (const dir of [-1, 1]) {
+    const tilt = -dir * 0.17;
+    const cx = dir * d * 0.5;
+    ctx.beginPath();
+    ctx.ellipse(cx, d * 0.05, lw / 2, lh / 2, tilt, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+    ctx.lineWidth = Math.max(1.5, d * 0.022);
+    ctx.beginPath();
+    ctx.ellipse(cx, d * 0.05, lw / 2 - d * 0.08, lh / 2 - d * 0.08, tilt, Math.PI * 1.05, Math.PI * 1.42);
+    ctx.stroke();
+    ctx.restore();
+    ctx.beginPath();
+    ctx.moveTo(cx + dir * (lw / 2 - d * 0.02), -d * 0.03);
+    ctx.lineTo(cx + dir * (lw / 2 + d * 0.32), -d * 0.09);
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.moveTo(-d * 0.5 + lw / 2 - d * 0.02, 0);
+  ctx.quadraticCurveTo(0, -d * 0.1, d * 0.5 - lw / 2 + d * 0.02, 0);
+  ctx.stroke();
+  ctx.restore();
+}
+
+// Отпечаток помады (форма «бантик Купидона» + нижняя губа)
+function lipPath(ctx: CanvasRenderingContext2D, w: number, h: number) {
+  ctx.beginPath();
+  ctx.moveTo(-w / 2, 0);
+  ctx.bezierCurveTo(-w * 0.32, -h * 0.52, -w * 0.14, -h * 0.55, -w * 0.05, -h * 0.3);
+  ctx.quadraticCurveTo(0, -h * 0.22, w * 0.05, -h * 0.3);
+  ctx.bezierCurveTo(w * 0.14, -h * 0.55, w * 0.32, -h * 0.52, w / 2, 0);
+  ctx.bezierCurveTo(w * 0.34, h * 0.78, -w * 0.34, h * 0.78, -w / 2, 0);
+  ctx.closePath();
+}
+
+function drawKiss(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, rot: number, alpha: number) {
+  const w = s;
+  const h = s * 0.6;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.shadowColor = 'rgba(170, 20, 40, 0.55)';
+  ctx.shadowBlur = w * 0.14;
+  const g = ctx.createRadialGradient(0, h * 0.1, w * 0.05, 0, h * 0.1, w * 0.62);
+  g.addColorStop(0, 'rgba(178, 22, 40, 0.92)');
+  g.addColorStop(1, 'rgba(214, 52, 66, 0.8)');
+  ctx.fillStyle = g;
+  lipPath(ctx, w, h);
+  ctx.fill();
+  ctx.shadowColor = 'transparent';
+  ctx.shadowBlur = 0;
+
+  // фактура губ: тонкие вертикальные штрихи
+  ctx.save();
+  lipPath(ctx, w, h);
+  ctx.clip();
+  ctx.strokeStyle = 'rgba(80, 0, 14, 0.28)';
+  ctx.lineWidth = Math.max(0.6, w * 0.012);
+  for (let i = -6; i <= 6; i++) {
+    const px = i * w * 0.075;
+    ctx.beginPath();
+    ctx.moveTo(px, -h * 0.5);
+    ctx.quadraticCurveTo(px * 1.08, 0, px * 1.15, h * 0.8);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // щель между губами
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.strokeStyle = 'rgba(70, 0, 12, 0.6)';
+  ctx.lineWidth = Math.max(1, w * 0.04);
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-w * 0.44, h * 0.02);
+  ctx.quadraticCurveTo(0, h * 0.14, w * 0.44, h * 0.02);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255, 190, 200, 0.3)';
+  ctx.lineWidth = Math.max(0.8, w * 0.02);
+  ctx.beginPath();
+  ctx.moveTo(-w * 0.36, h * 0.1);
+  ctx.quadraticCurveTo(0, h * 0.22, w * 0.36, h * 0.1);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawKissMe(ctx: CanvasRenderingContext2D, face: FaceGeometry, t: number) {
+  const d = face.eyeDist;
+  const n = KISS_ORDER.length;
+  const step = 0.28;
+  const hold = 2.4;
+  const fade = 0.5;
+  const showEnd = n * step + 0.25 + hold;
+  const ct = fxFrozen ? 0 : t % (showEnd + fade);
+  KISS_ORDER.forEach((ai, order) => {
+    const a = face.anchors[ai];
+    const spec = KISS_SPEC[ai];
+    if (!a || !spec) return;
+    const p = fxFrozen ? 1 : Math.min(1, Math.max(0, (ct - order * step) / 0.22));
+    if (p <= 0) return;
+    let alpha = 1;
+    if (!fxFrozen && ct > showEnd) alpha = 1 - (ct - showEnd) / fade;
+    const sc = easeOutBack(p);
+    // ближе к краю лица отпечаток чуть сжимается — как будто поворачивается
+    drawKiss(ctx, a.x, a.y, spec.s * d * 1.3 * sc, spec.r + face.angle, alpha * Math.min(1, p * 1.4));
+  });
+}
+
+function drawArMask(ctx: CanvasRenderingContext2D, mask: MaskId, face: FaceGeometry) {
+  if (mask === 'none') return;
+  const t = fxFrozen ? 0.4 : performance.now() / 1000;
+  const d = face.eyeDist;
+  const mid = eyeMidOf(face);
   ctx.save();
 
-  if (mask === 'soft_blush') {
-    for (const cheek of [face.leftCheek, face.rightCheek]) {
-      const r = d * 0.52;
-      const g = ctx.createRadialGradient(cheek.x, cheek.y, r * 0.08, cheek.x, cheek.y, r);
-      g.addColorStop(0, 'rgba(255, 105, 145, 0.42)');
-      g.addColorStop(0.6, 'rgba(255, 130, 165, 0.18)');
-      g.addColorStop(1, 'rgba(255, 130, 165, 0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(cheek.x, cheek.y, r, 0, Math.PI * 2);
-      ctx.fill();
-    }
+  if (mask === 'glasses_star') {
+    // звёздочка у подбородка: качается и подпрыгивает
+    const bob = Math.sin(t * 4) * d * 0.025;
+    const wob = Math.sin(t * 3) * 0.1;
+    drawPixelStar(ctx, face.chin.x, face.chin.y + d * 0.14 + bob, d * 0.046, face.angle + wob);
 
-    const ng = ctx.createRadialGradient(
-      face.noseTip.x,
-      face.noseTip.y,
-      1,
-      face.noseTip.x,
-      face.noseTip.y,
-      d * 0.16
-    );
-    ng.addColorStop(0, 'rgba(255, 240, 245, 0.55)');
-    ng.addColorStop(1, 'rgba(255, 240, 245, 0)');
-    ctx.fillStyle = ng;
-    ctx.beginPath();
-    ctx.arc(face.noseTip.x, face.noseTip.y, d * 0.16, 0, Math.PI * 2);
-    ctx.fill();
+    drawBoldGlasses(ctx, face);
 
+    // значок злости пульсирует у виска
+    const pulse = 1 + Math.sin(t * 7) * 0.1;
     ctx.save();
-    ctx.translate(face.noseTip.x, face.noseTip.y - d * 0.14);
+    ctx.translate(mid.x, mid.y);
     ctx.rotate(face.angle);
-    ctx.fillStyle = 'rgba(255, 235, 240, 0.55)';
-    const freckles = [
-      [-0.36, 0.04],
-      [-0.24, -0.03],
-      [-0.14, 0.05],
-      [0.14, 0.05],
-      [0.24, -0.03],
-      [0.36, 0.04],
-    ];
-    for (const [fx, fy] of freckles) {
-      ctx.beginPath();
-      ctx.arc(fx * d, fy * d, Math.max(1.2, d * 0.016), 0, Math.PI * 2);
-      ctx.fill();
-    }
+    drawAnger(ctx, d * 1.26, -d * 0.52, d * 0.33 * pulse, 0.18);
     ctx.restore();
-
-    const heartScale = face.smiling ? 1.25 : 1;
-    ctx.fillStyle = 'rgba(255, 122, 162, 0.9)';
-    ctx.shadowColor = '#FF7A93';
-    ctx.shadowBlur = 10;
-    drawHeartPath(ctx, face.leftCheek.x - d * 0.25, face.leftCheek.y - d * 0.12, d * 0.22 * heartScale);
-    ctx.fill();
-    drawHeartPath(ctx, face.rightCheek.x + d * 0.25, face.rightCheek.y - d * 0.12, d * 0.22 * heartScale);
-    ctx.fill();
-  } else if (mask === 'kitty_ar') {
-    ctx.save();
-    ctx.translate(face.forehead.x, face.forehead.y);
-    ctx.rotate(face.angle);
-
-    for (const dir of [-1, 1]) {
-      ctx.save();
-      ctx.translate(dir * d * 0.62, -d * 0.18);
-      ctx.rotate(dir * 0.24);
-
-      ctx.fillStyle = '#1E152A';
-      ctx.strokeStyle = 'rgba(255, 138, 174, 0.75)';
-      ctx.lineWidth = Math.max(2, d * 0.025);
-      ctx.beginPath();
-      ctx.moveTo(-d * 0.34, d * 0.24);
-      ctx.quadraticCurveTo(-d * 0.08, -d * 0.55, 0, -d * 0.52);
-      ctx.quadraticCurveTo(d * 0.08, -d * 0.55, d * 0.34, d * 0.24);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      const earGrad = ctx.createLinearGradient(0, -d * 0.4, 0, d * 0.2);
-      earGrad.addColorStop(0, '#FF85A6');
-      earGrad.addColorStop(1, '#FFC2D4');
-      ctx.fillStyle = earGrad;
-      ctx.beginPath();
-      ctx.moveTo(-d * 0.2, d * 0.16);
-      ctx.quadraticCurveTo(0, -d * 0.36, 0, -d * 0.34);
-      ctx.quadraticCurveTo(0, -d * 0.36, d * 0.2, d * 0.16);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-    }
-    ctx.restore();
-
-    ctx.save();
-    ctx.translate(face.noseTip.x, face.noseTip.y);
-    ctx.rotate(face.angle);
-    ctx.fillStyle = '#FF7A93';
-    drawHeartPath(ctx, 0, -d * 0.06, d * 0.2);
-    ctx.fill();
-
-    ctx.strokeStyle = 'rgba(255, 240, 246, 0.72)';
-    ctx.lineWidth = Math.max(1.5, d * 0.018);
-    ctx.lineCap = 'round';
-    for (const dir of [-1, 1]) {
-      for (const row of [-0.04, 0.06, 0.16]) {
-        ctx.beginPath();
-        ctx.moveTo(dir * d * 0.34, row * d);
-        ctx.quadraticCurveTo(dir * d * 0.65, (row - 0.04) * d, dir * d * 0.92, (row + 0.03) * d);
-        ctx.stroke();
-      }
-    }
-    ctx.restore();
-  } else if (mask === 'y2k_glasses') {
-    ctx.save();
-    ctx.translate(eyeMid.x, eyeMid.y);
-    ctx.rotate(face.angle);
-
-    const lensW = d * 0.78;
-    const lensH = d * 0.38;
-    const gap = d * 0.12;
-
-    const glassGrad = ctx.createLinearGradient(0, -lensH * 0.5, 0, lensH * 0.5);
-    glassGrad.addColorStop(0, 'rgba(35, 16, 58, 0.88)');
-    glassGrad.addColorStop(0.5, 'rgba(130, 52, 138, 0.78)');
-    glassGrad.addColorStop(1, 'rgba(255, 122, 147, 0.75)');
-
-    ctx.strokeStyle = '#FFD6E0';
-    ctx.lineWidth = Math.max(2, d * 0.026);
-    ctx.fillStyle = glassGrad;
-
-    ctx.beginPath();
-    ctx.moveTo(-gap, -lensH * 0.15);
-    ctx.quadraticCurveTo(0, -lensH * 0.3, gap, -lensH * 0.15);
-    ctx.stroke();
-
-    for (const dir of [-1, 1]) {
-      const lx = dir === -1 ? -gap - lensW : gap;
-      ctx.beginPath();
-      ctx.roundRect(lx, -lensH * 0.45, lensW, lensH, lensH * 0.35);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.save();
-      ctx.clip();
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
-      ctx.beginPath();
-      ctx.moveTo(lx + lensW * 0.18, -lensH * 0.5);
-      ctx.lineTo(lx + lensW * 0.36, -lensH * 0.5);
-      ctx.lineTo(lx + lensW * 0.14, lensH * 0.6);
-      ctx.lineTo(lx - lensW * 0.04, lensH * 0.6);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-    }
-    ctx.restore();
-  } else if (mask === 'angel_halo') {
-    ctx.save();
-    ctx.translate(face.forehead.x, face.forehead.y - d * 0.45);
-    ctx.rotate(face.angle);
-
-    ctx.shadowColor = '#FFD479';
-    ctx.shadowBlur = 18;
-    ctx.strokeStyle = '#FFE7A3';
-    ctx.lineWidth = Math.max(3, d * 0.055);
-    ctx.beginPath();
-    ctx.ellipse(0, 0, d * 0.72, d * 0.2, 0, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.strokeStyle = '#FFFFFF';
-    ctx.lineWidth = Math.max(1.5, d * 0.02);
-    ctx.beginPath();
-    ctx.ellipse(0, 0, d * 0.72, d * 0.2, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-  } else if (mask === 'devil_horns') {
-    ctx.save();
-    ctx.translate(face.forehead.x, face.forehead.y - d * 0.08);
-    ctx.rotate(face.angle);
-
-    ctx.shadowColor = '#FF4769';
-    ctx.shadowBlur = 14;
-    for (const dir of [-1, 1]) {
-      ctx.save();
-      ctx.translate(dir * d * 0.5, 0);
-      ctx.scale(dir, 1);
-      const hornGrad = ctx.createLinearGradient(0, 0, d * 0.2, -d * 0.55);
-      hornGrad.addColorStop(0, '#7A1633');
-      hornGrad.addColorStop(1, '#FF6B8B');
-      ctx.fillStyle = hornGrad;
-      ctx.beginPath();
-      ctx.moveTo(-d * 0.14, d * 0.08);
-      ctx.quadraticCurveTo(-d * 0.05, -d * 0.38, d * 0.24, -d * 0.52);
-      ctx.quadraticCurveTo(d * 0.22, -d * 0.15, d * 0.15, d * 0.08);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-    }
-    ctx.restore();
-  } else if (mask === 'kiss_marks') {
-    ctx.save();
-    ctx.translate(eyeMid.x, eyeMid.y);
-    ctx.rotate(face.angle);
-    // [x, y, размер, поворот] в долях расстояния между глазами
-    const kisses: [number, number, number, number][] = [
-      [-0.3, -0.62, 0.3, -0.3],
-      [0.3, -0.55, 0.26, 0.25],
-      [0.12, 0.22, 0.2, 0.4],
-      [-0.62, 0.42, 0.34, -0.5],
-      [-0.5, 0.72, 0.3, 0.4],
-      [-0.8, 0.62, 0.26, -0.2],
-      [0.6, 0.4, 0.34, 0.5],
-      [0.45, 0.74, 0.3, -0.4],
-      [0.74, 0.62, 0.26, 0.3],
-      [0.28, 0.94, 0.26, 0.2],
-    ];
-    for (const [kx, ky, ks, kr] of kisses) drawKiss(ctx, kx * d, ky * d, ks * d, kr);
-    ctx.restore();
-  } else if (mask === 'nerd_star' || mask === 'oval_glasses') {
-    if (mask === 'nerd_star') {
-      drawPixelStar(ctx, face.chin.x, face.chin.y + d * 0.12, d * 0.042, face.angle);
-    }
-    ctx.save();
-    ctx.translate(eyeMid.x, eyeMid.y);
-    ctx.rotate(face.angle);
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
-
-    if (mask === 'nerd_star') {
-      const lw = d * 0.8;
-      const lh = d * 0.64;
-      ctx.strokeStyle = '#0c0c10';
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.07)';
-      ctx.lineWidth = Math.max(3, d * 0.075);
-      for (const dir of [-1, 1]) {
-        ctx.beginPath();
-        ctx.roundRect(dir * d * 0.5 - lw / 2, d * 0.02 - lh / 2, lw, lh, d * 0.13);
-        ctx.fill();
-        ctx.stroke();
-        // дужка
-        ctx.beginPath();
-        ctx.moveTo(dir * (d * 0.5 + lw / 2), -d * 0.12);
-        ctx.lineTo(dir * (d * 0.5 + lw / 2 + d * 0.32), -d * 0.16);
-        ctx.stroke();
-        // блик-«заклёпка» на внешнем углу
-        ctx.save();
-        ctx.translate(dir * (d * 0.5 + lw / 2 - d * 0.03), d * 0.02 - lh / 2 + d * 0.02);
-        ctx.rotate(Math.PI / 4);
-        ctx.fillStyle = '#ffffff';
-        const st = d * 0.035;
-        ctx.fillRect(-st, -st, st * 2, st * 2);
-        ctx.restore();
-      }
-      // переносица
-      ctx.beginPath();
-      ctx.moveTo(-(d * 0.5 - lw / 2), -d * 0.04);
-      ctx.quadraticCurveTo(0, -d * 0.12, d * 0.5 - lw / 2, -d * 0.04);
-      ctx.stroke();
-
-      drawAnger(ctx, d * 1.12, -d * 0.5, d * 0.34, 0.2);
-    } else {
-      const lw = d * 0.84;
-      const lh = d * 0.5;
-      ctx.strokeStyle = '#1b1d2b';
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
-      ctx.lineWidth = Math.max(2, d * 0.04);
-      for (const dir of [-1, 1]) {
-        const tilt = -dir * 0.16;
-        ctx.beginPath();
-        ctx.ellipse(dir * d * 0.5, d * 0.04, lw / 2, lh / 2, tilt, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        // блик
-        ctx.save();
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)';
-        ctx.lineWidth = Math.max(1.5, d * 0.02);
-        ctx.beginPath();
-        ctx.ellipse(dir * d * 0.5, d * 0.04, lw / 2 - d * 0.07, lh / 2 - d * 0.07, tilt, Math.PI * 1.05, Math.PI * 1.4);
-        ctx.stroke();
-        ctx.restore();
-        // дужка
-        ctx.beginPath();
-        ctx.moveTo(dir * (d * 0.5 + lw / 2 - d * 0.02), -d * 0.02);
-        ctx.lineTo(dir * (d * 0.5 + lw / 2 + d * 0.3), -d * 0.08);
-        ctx.stroke();
-      }
-      ctx.beginPath();
-      ctx.moveTo(-(d * 0.5 - lw / 2) - d * 0.01, d * 0.0);
-      ctx.quadraticCurveTo(0, -d * 0.1, d * 0.5 - lw / 2 + d * 0.01, d * 0.0);
-      ctx.stroke();
-    }
-    ctx.restore();
-  } else if (mask === 'butterfly') {
-    for (const cheek of [face.leftCheek, face.rightCheek]) {
-      const r = d * 0.45;
-      const g = ctx.createRadialGradient(cheek.x, cheek.y, r * 0.1, cheek.x, cheek.y, r);
-      g.addColorStop(0, 'rgba(255, 140, 185, 0.32)');
-      g.addColorStop(1, 'rgba(255, 140, 185, 0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(cheek.x, cheek.y, r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    drawButterfly(
-      ctx,
-      face.rightEye.x + d * 0.62,
-      face.rightEye.y - d * 0.28,
-      d * 0.34,
-      face.angle + 0.28,
-      '#FF9EC4',
-      '#FFD479'
-    );
-    drawButterfly(
-      ctx,
-      face.leftCheek.x - d * 0.38,
-      face.leftCheek.y + d * 0.14,
-      d * 0.24,
-      face.angle - 0.35,
-      '#C792EA',
-      '#FF7A93'
-    );
-    drawButterfly(
-      ctx,
-      face.forehead.x - d * 0.55,
-      face.forehead.y - d * 0.32,
-      d * 0.22,
-      face.angle - 0.15,
-      '#FFD479',
-      '#FF9EC4'
-    );
+  } else if (mask === 'kiss_me') {
+    drawKissMe(ctx, face, t);
+  } else if (mask === 'oval_glasses') {
+    drawOvalGlasses(ctx, face);
   }
 
   ctx.restore();
-  void w;
-  void h;
 }
 
 function drawStyledFrame(
@@ -1138,8 +1045,8 @@ function drawStyledFrame(
   mirror: boolean,
   face: FaceGeometry | null
 ) {
-  const f = FILTERS.find((x) => x.id === filterId) || FILTERS[0];
-  const R = contentRect(filterId, w, h);
+  const L = LOOKS[filterId] || LOOKS.none;
+  const R = contentRect(L, w, h);
   const coverScale = Math.max(R.w / srcW, R.h / srcH);
   const drawW = srcW * coverScale;
   const drawH = srcH * coverScale;
@@ -1147,22 +1054,24 @@ function drawStyledFrame(
   const offsetY = R.y + (R.h - drawH) / 2;
   const mirrorX = 2 * R.x + R.w;
 
+  const faceFull = face || defaultFaceGeometry(w, h);
+  const faceR = L.frame ? remapFace(faceFull, srcW, srcH, w, h, R) : faceFull;
+  const tracked = face ? faceR : null;
+
   ctx.save();
   ctx.clearRect(0, 0, w, h);
 
-  // всё, что рисуется на картинке, обрезаем по области камеры (важно для рамки Win98)
   ctx.save();
-  if (f.frame) {
+  if (L.frame) {
     ctx.beginPath();
     ctx.rect(R.x, R.y, R.w, R.h);
     ctx.clip();
   }
 
-  if (f.pixelate) {
-    drawPixelated(ctx, source, srcW, srcH, R, f.css, mirror);
+  if (L.pixelate) {
+    drawPixelated(ctx, source, srcW, srcH, R, mirror);
   } else {
     ctx.save();
-    ctx.filter = f.css;
     if (mirror) {
       ctx.translate(mirrorX, 0);
       ctx.scale(-1, 1);
@@ -1171,76 +1080,65 @@ function drawStyledFrame(
     ctx.restore();
   }
 
-  if (f.glow) {
+  if (L.grade) gradeRegion(ctx, R, L.grade);
+  if (L.smooth && tracked) smoothSkin(ctx, R, tracked, L.smooth);
+
+  if (L.glow) {
+    const bl = makeBlur(ctx, R, 5);
     ctx.save();
     ctx.globalCompositeOperation = 'screen';
-    ctx.globalAlpha = f.glowAlpha ?? 0.24;
-    ctx.filter = `${f.css === 'none' ? '' : f.css} blur(${Math.round(w * (f.glowBlur ?? 0.018))}px)`;
-    if (mirror) {
-      ctx.translate(mirrorX, 0);
-      ctx.scale(-1, 1);
-    }
-    ctx.drawImage(source, offsetX, offsetY, drawW, drawH);
+    ctx.globalAlpha = L.glow;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(bl, R.x, R.y, R.w, R.h);
     ctx.restore();
   }
 
-  if (f.bloom) {
-    const bc = face?.noseTip ?? { x: w * 0.5, y: h * 0.45 };
+  if (L.bloom) {
+    const bc = tracked ? tracked.noseTip : { x: w * 0.5, y: h * 0.45 };
     ctx.save();
     ctx.globalCompositeOperation = 'screen';
     const bg = ctx.createRadialGradient(bc.x, bc.y, w * 0.04, bc.x, bc.y, w * 0.75);
-    bg.addColorStop(0, `rgba(255, 255, 255, ${f.bloom})`);
+    bg.addColorStop(0, `rgba(255, 255, 255, ${L.bloom})`);
     bg.addColorStop(1, 'rgba(255, 255, 255, 0)');
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
     ctx.restore();
   }
 
-  if (f.tint) {
+  if (L.tint) {
     ctx.save();
-    ctx.fillStyle = f.tint;
+    ctx.fillStyle = L.tint;
     ctx.fillRect(0, 0, w, h);
     ctx.restore();
   }
 
-  if (f.lightLeak) {
-    ctx.save();
-    ctx.globalCompositeOperation = 'screen';
-    const leak = ctx.createLinearGradient(0, 0, w * 0.55, h * 0.6);
-    leak.addColorStop(0, 'rgba(255, 115, 55, 0.34)');
-    leak.addColorStop(0.5, 'rgba(255, 180, 90, 0.1)');
-    leak.addColorStop(1, 'rgba(255, 180, 90, 0)');
-    ctx.fillStyle = leak;
-    ctx.fillRect(0, 0, w, h);
-    ctx.restore();
-  }
-
-  if (f.vignette) {
+  if (L.vignette) {
     ctx.save();
     const vig = ctx.createRadialGradient(w * 0.5, h * 0.5, w * 0.28, w * 0.5, h * 0.5, w * 0.72);
     vig.addColorStop(0, 'rgba(0,0,0,0)');
-    vig.addColorStop(1, `rgba(10, 6, 18, ${f.vignette})`);
+    vig.addColorStop(1, `rgba(10, 6, 18, ${L.vignette})`);
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, w, h);
     ctx.restore();
   }
 
-  if (f.grain) {
+  if (L.grain) {
     const gc = getGrainCanvas();
     if (gc) {
       ctx.save();
-      ctx.globalAlpha = f.grain;
+      ctx.globalAlpha = L.grain;
       ctx.globalCompositeOperation = 'overlay';
       const pat = ctx.createPattern(gc, 'repeat');
       if (pat) {
         ctx.fillStyle = pat;
-        for (let i = 0; i < (f.grainPasses || 1); i++) ctx.fillRect(0, 0, w, h);
+        for (let i = 0; i < (L.grainPasses || 1); i++) ctx.fillRect(0, 0, w, h);
       }
       ctx.restore();
     }
   }
 
-  if (f.dots) {
+  if (L.dots) {
     const cell = Math.max(3, Math.round(w / 64));
     ctx.save();
     ctx.globalCompositeOperation = 'multiply';
@@ -1253,19 +1151,10 @@ function drawStyledFrame(
     ctx.restore();
   }
 
-  if (face) {
-    drawArMask(ctx, w, h, maskId, face);
-  } else {
-    ctx.save();
-    ctx.translate(R.x, R.y);
-    drawArMask(ctx, R.w, R.h, maskId, defaultFaceGeometry(R.w, R.h));
-    ctx.restore();
-  }
+  drawArMask(ctx, maskId, faceR);
 
-  ctx.restore(); // конец clip по области камеры
-
-  if (f.frame === 'win98') drawWin98Chrome(ctx, w, h);
-
+  ctx.restore();
+  if (L.frame === 'win98') drawWin98Chrome(ctx, w, h);
   ctx.restore();
 }
 
@@ -1283,7 +1172,12 @@ async function renderSourceToWebpBlob(
   c.width = size;
   c.height = size;
   const ctx = c.getContext('2d')!;
-  drawStyledFrame(ctx, source, srcW, srcH, size, size, filterId, maskId, mirror, face);
+  fxFrozen = true;
+  try {
+    drawStyledFrame(ctx, source, srcW, srcH, size, size, filterId, maskId, mirror, face);
+  } finally {
+    fxFrozen = false;
+  }
   return new Promise((res) => c.toBlob((b) => res(b || new Blob()), 'image/webp', 0.85));
 }
 
@@ -1415,8 +1309,13 @@ export function MoodTab({ me }: { me: string }) {
   const voiceRecRef = useRef<Awaited<ReturnType<typeof startVoiceRecorder>> | null>(null);
 
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
-  const [filterId, setFilterId] = useState<FilterId>('soft_glow');
-  const [maskId, setMaskId] = useState<MaskId>('none');
+  const [effectId, setEffectId] = useState<string>('none');
+  const activeFx = EFFECTS.find((e) => e.id === effectId) || EFFECTS[0];
+  const filterId = activeFx.filter;
+  const maskId = activeFx.mask;
+  const carouselRef = useRef<HTMLDivElement>(null);
+  const carouselTimerRef = useRef<number | null>(null);
+  const thumbRefs = useRef<Record<string, HTMLCanvasElement | null>>({});
   const [photoCaptionDraft, setPhotoCaptionDraft] = useState('');
   const [camError, setCamError] = useState<string | null>(null);
   const [faceTracked, setFaceTracked] = useState(false);
@@ -1476,6 +1375,7 @@ export function MoodTab({ me }: { me: string }) {
     let rafId = 0;
     let landmarker: any = null;
     let lastDetectTs = 0;
+    let lastThumbTs = 0;
     let lastTrackedState = false;
 
     setCamError(null);
@@ -1504,12 +1404,11 @@ export function MoodTab({ me }: { me: string }) {
           lastDetectTs = now;
           try {
             const res = landmarker.detectForVideo(vid, now);
-            const R = contentRect(filterRef.current, w, h);
-            const coverScale = Math.max(R.w / srcW, R.h / srcH);
+            const coverScale = Math.max(w / srcW, h / srcH);
             const drawW = srcW * coverScale;
             const drawH = srcH * coverScale;
-            const offsetX = R.x + (R.w - drawW) / 2;
-            const offsetY = R.y + (R.h - drawH) / 2;
+            const offsetX = (w - drawW) / 2;
+            const offsetY = (h - drawH) / 2;
             const geo = extractFaceGeometry(res, offsetX, offsetY, drawW, drawH, mirror);
             if (geo) {
               latestFaceRef.current = smoothFace(latestFaceRef.current, geo);
@@ -1524,7 +1423,7 @@ export function MoodTab({ me }: { me: string }) {
           } catch {}
         }
 
-        const ctx = canvas.getContext('2d');
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
         if (ctx) {
           drawStyledFrame(
             ctx,
@@ -1538,6 +1437,22 @@ export function MoodTab({ me }: { me: string }) {
             mirror,
             latestFaceRef.current
           );
+        }
+
+        // живые превью эффектов в карусели
+        if (now - lastThumbTs > 350) {
+          lastThumbTs = now;
+          const tf = latestFaceRef.current ? scaleFace(latestFaceRef.current, 72 / w) : null;
+          fxFrozen = true;
+          try {
+            for (const fx of EFFECTS) {
+              const tc = thumbRefs.current[fx.id];
+              const tctx = tc?.getContext('2d', { willReadFrequently: true });
+              if (tc && tctx) drawStyledFrame(tctx, vid, srcW, srcH, 72, 72, fx.filter, fx.mask, mirror, tf);
+            }
+          } finally {
+            fxFrozen = false;
+          }
         }
       }
 
@@ -1789,42 +1704,7 @@ export function MoodTab({ me }: { me: string }) {
       navigator.vibrate?.(20);
     } catch {}
 
-    const scaleRatio = 640 / 320;
-    const scaledFace = latestFaceRef.current
-      ? {
-          leftEye: {
-            x: latestFaceRef.current.leftEye.x * scaleRatio,
-            y: latestFaceRef.current.leftEye.y * scaleRatio,
-          },
-          rightEye: {
-            x: latestFaceRef.current.rightEye.x * scaleRatio,
-            y: latestFaceRef.current.rightEye.y * scaleRatio,
-          },
-          noseTip: {
-            x: latestFaceRef.current.noseTip.x * scaleRatio,
-            y: latestFaceRef.current.noseTip.y * scaleRatio,
-          },
-          forehead: {
-            x: latestFaceRef.current.forehead.x * scaleRatio,
-            y: latestFaceRef.current.forehead.y * scaleRatio,
-          },
-          chin: {
-            x: latestFaceRef.current.chin.x * scaleRatio,
-            y: latestFaceRef.current.chin.y * scaleRatio,
-          },
-          leftCheek: {
-            x: latestFaceRef.current.leftCheek.x * scaleRatio,
-            y: latestFaceRef.current.leftCheek.y * scaleRatio,
-          },
-          rightCheek: {
-            x: latestFaceRef.current.rightCheek.x * scaleRatio,
-            y: latestFaceRef.current.rightCheek.y * scaleRatio,
-          },
-          angle: latestFaceRef.current.angle,
-          eyeDist: latestFaceRef.current.eyeDist * scaleRatio,
-          smiling: latestFaceRef.current.smiling,
-        }
-      : null;
+    const scaledFace = latestFaceRef.current ? scaleFace(latestFaceRef.current, 640 / 320) : null;
 
     const blob = await renderSourceToWebpBlob(
       vid,
@@ -1837,6 +1717,43 @@ export function MoodTab({ me }: { me: string }) {
     );
     await uploadVibeBlob(blob);
   };
+
+  const pickEffect = (id: string) => {
+    setEffectId(id);
+    carouselRef.current
+      ?.querySelector(`[data-fx="${id}"]`)
+      ?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+  };
+
+  const onCarouselScroll = () => {
+    if (carouselTimerRef.current) window.clearTimeout(carouselTimerRef.current);
+    carouselTimerRef.current = window.setTimeout(() => {
+      const box = carouselRef.current;
+      if (!box) return;
+      const mid = box.scrollLeft + box.clientWidth / 2;
+      let best: string | null = null;
+      let bestDist = Infinity;
+      box.querySelectorAll<HTMLElement>('[data-fx]').forEach((el) => {
+        const dist = Math.abs(el.offsetLeft + el.offsetWidth / 2 - mid);
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = el.dataset.fx || null;
+        }
+      });
+      if (best) setEffectId(best);
+    }, 80);
+  };
+
+  useEffect(() => {
+    if (!camOpen) return;
+    const id = requestAnimationFrame(() => {
+      carouselRef.current
+        ?.querySelector(`[data-fx="${effectId}"]`)
+        ?.scrollIntoView({ inline: 'center', block: 'nearest' });
+    });
+    return () => cancelAnimationFrame(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [camOpen]);
 
   const triggerCameraAction = () => {
     if (vibeUploading) return;
@@ -2616,47 +2533,45 @@ export function MoodTab({ me }: { me: string }) {
               />
 
               <div className="grid gap-1">
-                <span className="text-[10px] font-medium uppercase tracking-wider text-lilac/45">
-                  Фильтры
-                </span>
-                <div className="flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                  {FILTERS.map((f) => (
-                    <button
-                      key={f.id}
-                      type="button"
-                      onClick={() => setFilterId(f.id)}
-                      className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-medium outline-none transition ${
-                        filterId === f.id
-                          ? 'bg-gold font-semibold text-ink'
-                          : 'bg-white/5 text-lilac/75 ring-1 ring-white/10 hover:text-lilac'
-                      }`}
-                    >
-                      {f.label}
-                    </button>
-                  ))}
+                <div
+                  ref={carouselRef}
+                  onScroll={onCarouselScroll}
+                  className="relative flex snap-x snap-mandatory items-center gap-3 overflow-x-auto py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                  style={{ paddingInline: 'calc(50% - 30px)' }}
+                >
+                  {EFFECTS.map((fx) => {
+                    const active = fx.id === effectId;
+                    return (
+                      <button
+                        key={fx.id}
+                        type="button"
+                        data-fx={fx.id}
+                        onClick={() => pickEffect(fx.id)}
+                        aria-label={fx.label}
+                        className={`relative grid shrink-0 snap-center place-items-center overflow-hidden rounded-full bg-black outline-none transition-all duration-200 ${
+                          active
+                            ? 'h-[60px] w-[60px] ring-[3px] ring-white'
+                            : 'h-11 w-11 opacity-85 ring-1 ring-white/30'
+                        }`}
+                      >
+                        <canvas
+                          ref={(el) => {
+                            thumbRefs.current[fx.id] = el;
+                          }}
+                          width={72}
+                          height={72}
+                          className="h-full w-full object-cover"
+                        />
+                        {fx.id === 'none' && (
+                          <span className="absolute inset-0 grid place-items-center bg-black/35 text-white">
+                            <X size={active ? 22 : 16} />
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
-              </div>
-
-              <div className="grid gap-1">
-                <span className="text-[10px] font-medium uppercase tracking-wider text-lilac/45">
-                  AR-маски
-                </span>
-                <div className="flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                  {MASKS.map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => setMaskId(m.id)}
-                      className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-medium outline-none transition ${
-                        maskId === m.id
-                          ? 'bg-coral font-semibold text-ink'
-                          : 'bg-white/5 text-lilac/75 ring-1 ring-white/10 hover:text-lilac'
-                      }`}
-                    >
-                      {m.label}
-                    </button>
-                  ))}
-                </div>
+                <div className="text-center text-xs font-semibold text-white/90">{activeFx.label}</div>
               </div>
 
               {!camError && (
