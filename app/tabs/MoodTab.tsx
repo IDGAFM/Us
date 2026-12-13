@@ -44,7 +44,12 @@ type FilterId =
   | 'neon'
   | 'mocha'
   | 'ccd'
-  | 'bw';
+  | 'bw'
+  | 'win98'
+  | 'halftone'
+  | 'dreamy'
+  | 'overexp'
+  | 'flash';
 
 type MaskId =
   | 'none'
@@ -53,7 +58,10 @@ type MaskId =
   | 'y2k_glasses'
   | 'angel_halo'
   | 'devil_horns'
-  | 'butterfly';
+  | 'butterfly'
+  | 'kiss_marks'
+  | 'nerd_star'
+  | 'oval_glasses';
 
 type VibeGroup = 'all' | 'love' | 'cozy' | 'mood' | 'together';
 type FeedFilter = 'all' | 'loved' | 'partner';
@@ -63,6 +71,7 @@ type FaceGeometry = {
   rightEye: { x: number; y: number };
   noseTip: { x: number; y: number };
   forehead: { x: number; y: number };
+  chin: { x: number; y: number };
   leftCheek: { x: number; y: number };
   rightCheek: { x: number; y: number };
   angle: number;
@@ -79,8 +88,58 @@ const FILTERS: {
   lightLeak?: boolean;
   grain?: number;
   tint?: string;
+  glowAlpha?: number;
+  glowBlur?: number;
+  bloom?: number;
+  grainPasses?: number;
+  pixelate?: boolean;
+  dots?: boolean;
+  frame?: 'win98';
 }[] = [
   { id: 'none', label: 'Оригинал', css: 'none' },
+  {
+    id: 'win98',
+    label: '🖥️ Win98',
+    css: 'contrast(1.1) saturate(0.85) sepia(0.12) brightness(1.04)',
+    pixelate: true,
+    frame: 'win98',
+    tint: 'rgba(150, 200, 170, 0.12)',
+  },
+  {
+    id: 'halftone',
+    label: '🔵 Полутон',
+    css: 'grayscale(0.4) contrast(0.78) brightness(1.18)',
+    tint: 'rgba(110, 125, 210, 0.3)',
+    dots: true,
+  },
+  {
+    id: 'dreamy',
+    label: '🫧 Дымка',
+    css: 'brightness(1.14) contrast(0.9) saturate(1.08)',
+    glow: true,
+    glowAlpha: 0.62,
+    glowBlur: 0.032,
+    bloom: 0.3,
+    tint: 'rgba(255, 200, 215, 0.1)',
+  },
+  {
+    id: 'overexp',
+    label: '☀️ Пересвет',
+    css: 'brightness(1.28) contrast(0.88) saturate(0.95)',
+    glow: true,
+    glowAlpha: 0.5,
+    glowBlur: 0.028,
+    bloom: 0.7,
+  },
+  {
+    id: 'flash',
+    label: '📸 Вспышка',
+    css: 'contrast(1.22) saturate(1.3) brightness(1.1)',
+    tint: 'rgba(255, 110, 110, 0.1)',
+    grain: 0.5,
+    grainPasses: 3,
+    vignette: 0.18,
+  },
   {
     id: 'soft_glow',
     label: '✨ Soft Glow',
@@ -148,6 +207,9 @@ const FILTERS: {
 
 const MASKS: { id: MaskId; label: string }[] = [
   { id: 'none', label: 'Без маски' },
+  { id: 'kiss_marks', label: '💋 Поцелуи' },
+  { id: 'nerd_star', label: '🤓 Очки + 💢' },
+  { id: 'oval_glasses', label: '👓 Овальные очки' },
   { id: 'soft_blush', label: '🌸 Румянец' },
   { id: 'kitty_ar', label: '🐱 Котик' },
   { id: 'y2k_glasses', label: '🕶️ Y2K очки' },
@@ -290,6 +352,7 @@ function defaultFaceGeometry(w: number, h: number): FaceGeometry {
     rightEye: { x: w * 0.62, y: h * 0.44 },
     noseTip: { x: w * 0.5, y: h * 0.54 },
     forehead: { x: w * 0.5, y: h * 0.25 },
+    chin: { x: w * 0.5, y: h * 0.74 },
     leftCheek: { x: w * 0.33, y: h * 0.56 },
     rightCheek: { x: w * 0.67, y: h * 0.56 },
     angle: 0,
@@ -330,6 +393,7 @@ function extractFaceGeometry(
 
   const noseTip = toPt(1);
   const forehead = toPt(10);
+  const chin = toPt(152);
   const angle = Math.atan2(rightEye.y - leftEye.y, rightEye.x - leftEye.x);
   const eyeDist = Math.max(24, Math.hypot(rightEye.x - leftEye.x, rightEye.y - leftEye.y));
 
@@ -343,6 +407,7 @@ function extractFaceGeometry(
     rightEye,
     noseTip,
     forehead,
+    chin,
     leftCheek,
     rightCheek,
     angle,
@@ -364,6 +429,7 @@ function smoothFace(prev: FaceGeometry | null, next: FaceGeometry): FaceGeometry
     rightEye: lerpPt(prev.rightEye, next.rightEye),
     noseTip: lerpPt(prev.noseTip, next.noseTip),
     forehead: lerpPt(prev.forehead, next.forehead),
+    chin: lerpPt(prev.chin, next.chin),
     leftCheek: lerpPt(prev.leftCheek, next.leftCheek),
     rightCheek: lerpPt(prev.rightCheek, next.rightCheek),
     angle: lerp(prev.angle, next.angle),
@@ -438,6 +504,281 @@ function drawButterfly(
   ctx.beginPath();
   ctx.ellipse(0, 0, size * 0.06, size * 0.28, 0, 0, Math.PI * 2);
   ctx.fill();
+  ctx.restore();
+}
+
+
+// ───── Доп. эффекты в стиле TikTok: рамка Win98, пиксели, полутон, маски ─────
+
+const WIN98 = { x: 0.035, y: 0.215, w: 0.93, h: 0.685 };
+
+function contentRect(filterId: FilterId, w: number, h: number) {
+  const f = FILTERS.find((x) => x.id === filterId);
+  if (f?.frame === 'win98') return { x: WIN98.x * w, y: WIN98.y * h, w: WIN98.w * w, h: WIN98.h * h };
+  return { x: 0, y: 0, w, h };
+}
+
+let pixCanvas: HTMLCanvasElement | null = null;
+function drawPixelated(
+  ctx: CanvasRenderingContext2D,
+  source: HTMLVideoElement | HTMLImageElement,
+  srcW: number,
+  srcH: number,
+  R: { x: number; y: number; w: number; h: number },
+  css: string,
+  mirror: boolean
+) {
+  const tw = 72;
+  const th = Math.max(8, Math.round((tw * R.h) / R.w));
+  if (!pixCanvas) pixCanvas = document.createElement('canvas');
+  if (pixCanvas.width !== tw || pixCanvas.height !== th) {
+    pixCanvas.width = tw;
+    pixCanvas.height = th;
+  }
+  const pctx = pixCanvas.getContext('2d');
+  if (!pctx) return;
+  const cover = Math.max(tw / srcW, th / srcH);
+  const dw = srcW * cover;
+  const dh = srcH * cover;
+  pctx.save();
+  pctx.clearRect(0, 0, tw, th);
+  if (mirror) {
+    pctx.translate(tw, 0);
+    pctx.scale(-1, 1);
+  }
+  pctx.drawImage(source, (tw - dw) / 2, (th - dh) / 2, dw, dh);
+  pctx.restore();
+
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.filter = css;
+  ctx.drawImage(pixCanvas, R.x, R.y, R.w, R.h);
+  ctx.restore();
+}
+
+const dotTiles = new Map<number, HTMLCanvasElement>();
+function getDotTile(cell: number) {
+  let t = dotTiles.get(cell);
+  if (t) return t;
+  t = document.createElement('canvas');
+  t.width = cell;
+  t.height = cell;
+  const c = t.getContext('2d')!;
+  c.fillStyle = '#ffffff';
+  c.fillRect(0, 0, cell, cell);
+  c.fillStyle = 'rgb(70, 80, 140)';
+  c.beginPath();
+  c.arc(cell / 2, cell / 2, cell * 0.3, 0, Math.PI * 2);
+  c.fill();
+  dotTiles.set(cell, t);
+  return t;
+}
+
+function drawWin98Chrome(ctx: CanvasRenderingContext2D, w: number, h: number) {
+  const u = w / 320;
+  const cx = WIN98.x * w;
+  const cy = WIN98.y * h;
+  const cw = WIN98.w * w;
+  const ch = WIN98.h * h;
+  const FONT = `'MS Sans Serif', Tahoma, Arial, sans-serif`;
+
+  const bevel = (x: number, y: number, bw: number, bh: number, raised: boolean) => {
+    const t = Math.max(1, u * 2);
+    const light = raised ? '#ffffff' : '#808080';
+    const dark = raised ? '#808080' : '#ffffff';
+    ctx.fillStyle = light;
+    ctx.fillRect(x, y, bw, t);
+    ctx.fillRect(x, y, t, bh);
+    ctx.fillStyle = dark;
+    ctx.fillRect(x, y + bh - t, bw, t);
+    ctx.fillRect(x + bw - t, y, t, bh);
+  };
+
+  ctx.save();
+  // серые полосы вокруг области камеры (сама картинка под ними не трогается)
+  ctx.fillStyle = '#c0c0c0';
+  ctx.fillRect(0, 0, w, cy);
+  ctx.fillRect(0, cy + ch, w, h - cy - ch);
+  ctx.fillRect(0, cy, cx, ch);
+  ctx.fillRect(cx + cw, cy, w - cx - cw, ch);
+  bevel(0, 0, w, h, true);
+
+  // заголовок
+  const tx = 4 * u;
+  const ty = 4 * u;
+  const tw = w - 8 * u;
+  const th = 34 * u;
+  const tg = ctx.createLinearGradient(tx, 0, tx + tw, 0);
+  tg.addColorStop(0, '#0a0ab4');
+  tg.addColorStop(1, '#1a8ae0');
+  ctx.fillStyle = tg;
+  ctx.fillRect(tx, ty, tw, th);
+
+  // иконка «монитор»
+  ctx.fillStyle = '#c0c0c0';
+  ctx.fillRect(tx + 6 * u, ty + 7 * u, 22 * u, 17 * u);
+  ctx.fillStyle = '#3a7bd5';
+  ctx.fillRect(tx + 9 * u, ty + 10 * u, 16 * u, 10 * u);
+  ctx.fillStyle = '#c0c0c0';
+  ctx.fillRect(tx + 11 * u, ty + 24 * u, 12 * u, 4 * u);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = `bold ${Math.round(18 * u)}px ${FONT}`;
+  ctx.textBaseline = 'middle';
+  ctx.fillText('My Computer', tx + 36 * u, ty + th / 2 + u);
+
+  // кнопки окна
+  const bw = 28 * u;
+  const bh = 26 * u;
+  const by = ty + 4 * u;
+  const closeX = tx + tw - 4 * u - bw;
+  const maxX = closeX - bw - 4 * u;
+  const minX = maxX - bw;
+  for (const bx of [minX, maxX, closeX]) {
+    ctx.fillStyle = '#c0c0c0';
+    ctx.fillRect(bx, by, bw, bh);
+    bevel(bx, by, bw, bh, true);
+  }
+  ctx.fillStyle = '#000';
+  ctx.fillRect(minX + 8 * u, by + bh - 9 * u, 11 * u, 3 * u);
+  ctx.strokeStyle = '#000';
+  ctx.lineWidth = Math.max(1, u * 1.5);
+  ctx.strokeRect(maxX + 8 * u, by + 7 * u, 12 * u, 11 * u);
+  ctx.fillRect(maxX + 8 * u, by + 7 * u, 12 * u, 3 * u);
+  ctx.lineWidth = Math.max(1.5, u * 2.5);
+  ctx.beginPath();
+  ctx.moveTo(closeX + 8 * u, by + 7 * u);
+  ctx.lineTo(closeX + bw - 8 * u, by + bh - 7 * u);
+  ctx.moveTo(closeX + bw - 8 * u, by + 7 * u);
+  ctx.lineTo(closeX + 8 * u, by + bh - 7 * u);
+  ctx.stroke();
+
+  // меню
+  ctx.font = `${Math.round(18 * u)}px ${FONT}`;
+  ctx.fillStyle = '#000';
+  let mx = 12 * u;
+  const my = ty + th + 15 * u;
+  for (const item of ['File', 'Edit', 'View', 'Help']) {
+    ctx.fillText(item, mx, my);
+    const first = ctx.measureText(item[0]).width;
+    ctx.fillRect(mx, my + 9 * u, first, Math.max(1, u * 1.2));
+    mx += ctx.measureText(item).width + 24 * u;
+  }
+
+  // «вдавленная» рамка вокруг камеры
+  bevel(cx - 2 * u, cy - 2 * u, cw + 4 * u, ch + 4 * u, false);
+
+  // статус-бар
+  const sy = cy + ch + 5 * u;
+  const sh = h - sy - 5 * u;
+  bevel(4 * u, sy, w * 0.58, sh, false);
+  bevel(4 * u + w * 0.58 + 3 * u, sy, w - 8 * u - w * 0.58 - 3 * u, sh, false);
+  ctx.fillStyle = '#000';
+  ctx.font = `${Math.round(17 * u)}px ${FONT}`;
+  ctx.fillText('1 object(s)', 12 * u, sy + sh / 2 + u);
+
+  // уголок для ресайза
+  ctx.strokeStyle = '#808080';
+  ctx.lineWidth = Math.max(1, u * 1.5);
+  for (let i = 1; i <= 3; i++) {
+    ctx.beginPath();
+    ctx.moveTo(w - 6 * u - i * 5 * u, h - 6 * u);
+    ctx.lineTo(w - 6 * u, h - 6 * u - i * 5 * u);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// Отпечаток помады
+function drawKiss(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, rot: number) {
+  const w = s;
+  const h = s * 0.62;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.fillStyle = 'rgba(190, 32, 48, 0.9)';
+
+  ctx.beginPath();
+  ctx.moveTo(-w / 2, 0);
+  ctx.bezierCurveTo(-w * 0.28, -h * 0.55, -w * 0.1, -h * 0.62, 0, -h * 0.3);
+  ctx.bezierCurveTo(w * 0.1, -h * 0.62, w * 0.28, -h * 0.55, w / 2, 0);
+  ctx.bezierCurveTo(w * 0.25, h * 0.08, -w * 0.25, h * 0.08, -w / 2, 0);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.moveTo(-w / 2, 0);
+  ctx.bezierCurveTo(-w * 0.3, h * 0.95, w * 0.3, h * 0.95, w / 2, 0);
+  ctx.bezierCurveTo(w * 0.25, h * 0.12, -w * 0.25, h * 0.12, -w / 2, 0);
+  ctx.closePath();
+  ctx.fill();
+
+  // светлая щель между губами
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.strokeStyle = 'rgba(255, 215, 220, 0.38)';
+  ctx.lineWidth = Math.max(1, s * 0.035);
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-w * 0.4, h * 0.02);
+  ctx.quadraticCurveTo(0, h * 0.1, w * 0.4, h * 0.02);
+  ctx.stroke();
+  ctx.restore();
+}
+
+// Значок «злюсь» 💢
+function drawAnger(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, rot: number) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.fillStyle = 'rgba(214, 69, 69, 0.92)';
+  for (const sx of [-1, 1]) {
+    for (const sy of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(sx * s * 0.14, sy * s);
+      ctx.quadraticCurveTo(sx * s * 0.14, sy * s * 0.14, sx * s, sy * s * 0.14);
+      ctx.quadraticCurveTo(sx * s * 0.58, sy * s * 0.58, sx * s * 0.14, sy * s);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+// Пиксельная звёздочка с мордочкой (W — белый, # и E — чёрный)
+const STAR_PIXELS = [
+  '......#......',
+  '.....#W#.....',
+  '.....#W#.....',
+  '....#WWW#....',
+  '....#WWW#....',
+  '####WWWWW####',
+  '#WWWWWWWWWWW#',
+  '.#WWEWWWEWW#.',
+  '..#WEWWWEW#..',
+  '..#WWEEEWW#..',
+  '.#WWWWWWWWW#.',
+  '#WWWW###WWWW#',
+  '#WWW#...#WWW#',
+  '.###.....###.',
+];
+
+function drawPixelStar(ctx: CanvasRenderingContext2D, cx: number, cy: number, px: number, rot: number) {
+  const cols = STAR_PIXELS[0].length;
+  const rows = STAR_PIXELS.length;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(rot);
+  const x0 = (-cols * px) / 2;
+  const y0 = (-rows * px) / 2;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const ch = STAR_PIXELS[r][c];
+      if (ch === '.') continue;
+      ctx.fillStyle = ch === 'W' ? '#ffffff' : '#111111';
+      ctx.fillRect(x0 + c * px, y0 + r * px, px + 0.5, px + 0.5);
+    }
+  }
   ctx.restore();
 }
 
@@ -646,6 +987,99 @@ function drawArMask(ctx: CanvasRenderingContext2D, w: number, h: number, mask: M
       ctx.restore();
     }
     ctx.restore();
+  } else if (mask === 'kiss_marks') {
+    ctx.save();
+    ctx.translate(eyeMid.x, eyeMid.y);
+    ctx.rotate(face.angle);
+    // [x, y, размер, поворот] в долях расстояния между глазами
+    const kisses: [number, number, number, number][] = [
+      [-0.3, -0.62, 0.3, -0.3],
+      [0.3, -0.55, 0.26, 0.25],
+      [0.12, 0.22, 0.2, 0.4],
+      [-0.62, 0.42, 0.34, -0.5],
+      [-0.5, 0.72, 0.3, 0.4],
+      [-0.8, 0.62, 0.26, -0.2],
+      [0.6, 0.4, 0.34, 0.5],
+      [0.45, 0.74, 0.3, -0.4],
+      [0.74, 0.62, 0.26, 0.3],
+      [0.28, 0.94, 0.26, 0.2],
+    ];
+    for (const [kx, ky, ks, kr] of kisses) drawKiss(ctx, kx * d, ky * d, ks * d, kr);
+    ctx.restore();
+  } else if (mask === 'nerd_star' || mask === 'oval_glasses') {
+    if (mask === 'nerd_star') {
+      drawPixelStar(ctx, face.chin.x, face.chin.y + d * 0.12, d * 0.042, face.angle);
+    }
+    ctx.save();
+    ctx.translate(eyeMid.x, eyeMid.y);
+    ctx.rotate(face.angle);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    if (mask === 'nerd_star') {
+      const lw = d * 0.8;
+      const lh = d * 0.64;
+      ctx.strokeStyle = '#0c0c10';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.07)';
+      ctx.lineWidth = Math.max(3, d * 0.075);
+      for (const dir of [-1, 1]) {
+        ctx.beginPath();
+        ctx.roundRect(dir * d * 0.5 - lw / 2, d * 0.02 - lh / 2, lw, lh, d * 0.13);
+        ctx.fill();
+        ctx.stroke();
+        // дужка
+        ctx.beginPath();
+        ctx.moveTo(dir * (d * 0.5 + lw / 2), -d * 0.12);
+        ctx.lineTo(dir * (d * 0.5 + lw / 2 + d * 0.32), -d * 0.16);
+        ctx.stroke();
+        // блик-«заклёпка» на внешнем углу
+        ctx.save();
+        ctx.translate(dir * (d * 0.5 + lw / 2 - d * 0.03), d * 0.02 - lh / 2 + d * 0.02);
+        ctx.rotate(Math.PI / 4);
+        ctx.fillStyle = '#ffffff';
+        const st = d * 0.035;
+        ctx.fillRect(-st, -st, st * 2, st * 2);
+        ctx.restore();
+      }
+      // переносица
+      ctx.beginPath();
+      ctx.moveTo(-(d * 0.5 - lw / 2), -d * 0.04);
+      ctx.quadraticCurveTo(0, -d * 0.12, d * 0.5 - lw / 2, -d * 0.04);
+      ctx.stroke();
+
+      drawAnger(ctx, d * 1.12, -d * 0.5, d * 0.34, 0.2);
+    } else {
+      const lw = d * 0.84;
+      const lh = d * 0.5;
+      ctx.strokeStyle = '#1b1d2b';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+      ctx.lineWidth = Math.max(2, d * 0.04);
+      for (const dir of [-1, 1]) {
+        const tilt = -dir * 0.16;
+        ctx.beginPath();
+        ctx.ellipse(dir * d * 0.5, d * 0.04, lw / 2, lh / 2, tilt, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        // блик
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)';
+        ctx.lineWidth = Math.max(1.5, d * 0.02);
+        ctx.beginPath();
+        ctx.ellipse(dir * d * 0.5, d * 0.04, lw / 2 - d * 0.07, lh / 2 - d * 0.07, tilt, Math.PI * 1.05, Math.PI * 1.4);
+        ctx.stroke();
+        ctx.restore();
+        // дужка
+        ctx.beginPath();
+        ctx.moveTo(dir * (d * 0.5 + lw / 2 - d * 0.02), -d * 0.02);
+        ctx.lineTo(dir * (d * 0.5 + lw / 2 + d * 0.3), -d * 0.08);
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.moveTo(-(d * 0.5 - lw / 2) - d * 0.01, d * 0.0);
+      ctx.quadraticCurveTo(0, -d * 0.1, d * 0.5 - lw / 2 + d * 0.01, d * 0.0);
+      ctx.stroke();
+    }
+    ctx.restore();
   } else if (mask === 'butterfly') {
     for (const cheek of [face.leftCheek, face.rightCheek]) {
       const r = d * 0.45;
@@ -705,34 +1139,60 @@ function drawStyledFrame(
   face: FaceGeometry | null
 ) {
   const f = FILTERS.find((x) => x.id === filterId) || FILTERS[0];
-  const coverScale = Math.max(w / srcW, h / srcH);
+  const R = contentRect(filterId, w, h);
+  const coverScale = Math.max(R.w / srcW, R.h / srcH);
   const drawW = srcW * coverScale;
   const drawH = srcH * coverScale;
-  const offsetX = (w - drawW) / 2;
-  const offsetY = (h - drawH) / 2;
+  const offsetX = R.x + (R.w - drawW) / 2;
+  const offsetY = R.y + (R.h - drawH) / 2;
+  const mirrorX = 2 * R.x + R.w;
 
   ctx.save();
   ctx.clearRect(0, 0, w, h);
 
+  // всё, что рисуется на картинке, обрезаем по области камеры (важно для рамки Win98)
   ctx.save();
-  ctx.filter = f.css;
-  if (mirror) {
-    ctx.translate(w, 0);
-    ctx.scale(-1, 1);
+  if (f.frame) {
+    ctx.beginPath();
+    ctx.rect(R.x, R.y, R.w, R.h);
+    ctx.clip();
   }
-  ctx.drawImage(source, offsetX, offsetY, drawW, drawH);
-  ctx.restore();
+
+  if (f.pixelate) {
+    drawPixelated(ctx, source, srcW, srcH, R, f.css, mirror);
+  } else {
+    ctx.save();
+    ctx.filter = f.css;
+    if (mirror) {
+      ctx.translate(mirrorX, 0);
+      ctx.scale(-1, 1);
+    }
+    ctx.drawImage(source, offsetX, offsetY, drawW, drawH);
+    ctx.restore();
+  }
 
   if (f.glow) {
     ctx.save();
     ctx.globalCompositeOperation = 'screen';
-    ctx.globalAlpha = 0.24;
-    ctx.filter = `${f.css === 'none' ? '' : f.css} blur(${Math.round(w * 0.018)}px)`;
+    ctx.globalAlpha = f.glowAlpha ?? 0.24;
+    ctx.filter = `${f.css === 'none' ? '' : f.css} blur(${Math.round(w * (f.glowBlur ?? 0.018))}px)`;
     if (mirror) {
-      ctx.translate(w, 0);
+      ctx.translate(mirrorX, 0);
       ctx.scale(-1, 1);
     }
     ctx.drawImage(source, offsetX, offsetY, drawW, drawH);
+    ctx.restore();
+  }
+
+  if (f.bloom) {
+    const bc = face?.noseTip ?? { x: w * 0.5, y: h * 0.45 };
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    const bg = ctx.createRadialGradient(bc.x, bc.y, w * 0.04, bc.x, bc.y, w * 0.75);
+    bg.addColorStop(0, `rgba(255, 255, 255, ${f.bloom})`);
+    bg.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
     ctx.restore();
   }
 
@@ -774,13 +1234,37 @@ function drawStyledFrame(
       const pat = ctx.createPattern(gc, 'repeat');
       if (pat) {
         ctx.fillStyle = pat;
-        ctx.fillRect(0, 0, w, h);
+        for (let i = 0; i < (f.grainPasses || 1); i++) ctx.fillRect(0, 0, w, h);
       }
       ctx.restore();
     }
   }
 
-  drawArMask(ctx, w, h, maskId, face || defaultFaceGeometry(w, h));
+  if (f.dots) {
+    const cell = Math.max(3, Math.round(w / 64));
+    ctx.save();
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.globalAlpha = 0.6;
+    const dp = ctx.createPattern(getDotTile(cell), 'repeat');
+    if (dp) {
+      ctx.fillStyle = dp;
+      ctx.fillRect(0, 0, w, h);
+    }
+    ctx.restore();
+  }
+
+  if (face) {
+    drawArMask(ctx, w, h, maskId, face);
+  } else {
+    ctx.save();
+    ctx.translate(R.x, R.y);
+    drawArMask(ctx, R.w, R.h, maskId, defaultFaceGeometry(R.w, R.h));
+    ctx.restore();
+  }
+
+  ctx.restore(); // конец clip по области камеры
+
+  if (f.frame === 'win98') drawWin98Chrome(ctx, w, h);
 
   ctx.restore();
 }
@@ -1020,11 +1504,12 @@ export function MoodTab({ me }: { me: string }) {
           lastDetectTs = now;
           try {
             const res = landmarker.detectForVideo(vid, now);
-            const coverScale = Math.max(w / srcW, h / srcH);
+            const R = contentRect(filterRef.current, w, h);
+            const coverScale = Math.max(R.w / srcW, R.h / srcH);
             const drawW = srcW * coverScale;
             const drawH = srcH * coverScale;
-            const offsetX = (w - drawW) / 2;
-            const offsetY = (h - drawH) / 2;
+            const offsetX = R.x + (R.w - drawW) / 2;
+            const offsetY = R.y + (R.h - drawH) / 2;
             const geo = extractFaceGeometry(res, offsetX, offsetY, drawW, drawH, mirror);
             if (geo) {
               latestFaceRef.current = smoothFace(latestFaceRef.current, geo);
@@ -1322,6 +1807,10 @@ export function MoodTab({ me }: { me: string }) {
           forehead: {
             x: latestFaceRef.current.forehead.x * scaleRatio,
             y: latestFaceRef.current.forehead.y * scaleRatio,
+          },
+          chin: {
+            x: latestFaceRef.current.chin.x * scaleRatio,
+            y: latestFaceRef.current.chin.y * scaleRatio,
           },
           leftCheek: {
             x: latestFaceRef.current.leftCheek.x * scaleRatio,
