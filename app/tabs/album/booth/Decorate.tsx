@@ -176,7 +176,7 @@ export function Decorate({ sb, strip, cfg, tracks, since, onSave, onAlbum, onDel
   return (
     <div
       ref={scrollRef}
-      className="fixed inset-0 z-50 overflow-y-auto bg-[#120c1f] text-lilac"
+      className="fixed inset-0 z-[100] overflow-y-auto overscroll-contain bg-[#120c1f] text-lilac"
       style={{ paddingTop: 'max(env(safe-area-inset-top), 10px)', paddingBottom: 'max(env(safe-area-inset-bottom), 16px)' }}
     >
       <div className="sticky top-0 z-10 flex items-center justify-between bg-[#120c1f]/90 px-4 py-2 backdrop-blur">

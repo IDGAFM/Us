@@ -337,7 +337,7 @@ export function Capture({ side, frames = SHOTS, ghost, pet, onDone, onCancel }: 
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex flex-col gap-3 overflow-y-auto bg-[#0f0a1a] text-lilac"
+      className="fixed inset-0 z-[110] flex flex-col gap-3 overflow-y-auto bg-[#0f0a1a] text-lilac"
       style={{ height: '100dvh', paddingTop: 'max(env(safe-area-inset-top), 12px)', paddingBottom: 'max(env(safe-area-inset-bottom), 14px)' }}
     >
       <div className="mx-auto flex w-full max-w-[560px] items-center justify-between px-3">

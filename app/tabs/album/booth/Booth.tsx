@@ -5,6 +5,7 @@ import { removeMedia, uploadMedia } from '../../../../lib/mediaStorage';
 import { plural } from '../../../shared/ui';
 import { loadBitmap, bmCache } from './assets';
 import { Capture, type Shot } from './Capture';
+import { Overlay } from './Overlay';
 import { Decorate, type Editable } from './Decorate';
 import { StripCanvas } from './StripCanvas';
 import { StripMetaEditor, extractWeatherCities, type BoothTrack } from './StripMetaEditor';
@@ -248,8 +249,9 @@ export function Booth({ me, cfg, sb, tracks, reloadCfg, sync, notify, toAlbum }:
       )}
 
       {setup && (
-        <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/70 p-4" onClick={() => setSetup(false)}>
-          <div className="my-auto grid w-full max-w-sm gap-3 rounded-3xl bg-[#1d1330] p-4 ring-1 ring-white/15" onClick={(e) => e.stopPropagation()}>
+        <Overlay>
+        <div className="fixed inset-0 z-[100] flex items-center justify-center overscroll-contain bg-black/70 p-4" onClick={() => setSetup(false)}>
+          <div className="grid max-h-[calc(100dvh-32px)] w-full max-w-sm content-start gap-3 overflow-y-auto overscroll-contain rounded-3xl bg-[#1d1330] p-4 text-lilac ring-1 ring-white/15" onClick={(e) => e.stopPropagation()}>
             <p className="text-center font-hand text-2xl">Новая лента</p>
             <div className="grid grid-cols-2 gap-2">
               {([
@@ -289,7 +291,7 @@ export function Booth({ me, cfg, sb, tracks, reloadCfg, sync, notify, toAlbum }:
             />
             <p className="text-center text-xs text-lilac/60">Стиль, надписи и стикеры потом можно менять.</p>
             <button
-              className="flex items-center justify-center gap-2 rounded-full bg-coral px-5 py-3 font-semibold text-ink active:scale-95"
+              className="sticky bottom-0 flex items-center justify-center gap-2 rounded-full bg-coral px-5 py-3 font-semibold text-ink shadow-[0_0_0_8px_#1d1330] active:scale-95"
               onClick={() => {
                 setSetup(false);
                 setShoot({ mode: 'new', kind, frames, draft: { ...draft, sub: draft.sub.replace(/^[34] кадра/, `${frames} кадра`) } });
@@ -299,9 +301,11 @@ export function Booth({ me, cfg, sb, tracks, reloadCfg, sync, notify, toAlbum }:
             </button>
           </div>
         </div>
+        </Overlay>
       )}
 
       {shoot && (
+        <Overlay>
         <Capture
           side={shoot.mode === 'new' ? (shoot.kind === 'together' ? 'both' : 'left') : 'right'}
           frames={shoot.mode === 'new' ? shoot.frames : SHOTS}
@@ -310,9 +314,11 @@ export function Booth({ me, cfg, sb, tracks, reloadCfg, sync, notify, toAlbum }:
           onDone={(shots) => void onShotsDone(shots)}
           onCancel={() => setShoot(null)}
         />
+        </Overlay>
       )}
 
       {editing && (
+        <Overlay>
         <Decorate
           key={editing.id}
           sb={sb}
@@ -328,10 +334,11 @@ export function Booth({ me, cfg, sb, tracks, reloadCfg, sync, notify, toAlbum }:
           onDelete={() => void remove(editing)}
           onClose={() => setEditId(null)}
         />
+        </Overlay>
       )}
 
       {toast && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-24 z-[70] grid place-items-center">
+        <div className="pointer-events-none fixed inset-x-0 bottom-24 z-[120] grid place-items-center">
           <span className="rounded-full bg-black/80 px-4 py-2 text-sm text-lilac">{toast}</span>
         </div>
       )}
