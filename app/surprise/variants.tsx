@@ -62,7 +62,7 @@ function TapsChat({ act, theme, onNext }: TapsProps) {
         {act.messages.slice(from, n).map((m, k) => (
           <motion.div key={from + k} className="flex items-end gap-2" initial={{ opacity: 0, y: 22, scale: 0.92 }} animate={{ opacity: from > 0 && k === 0 ? 0.35 : 1, y: 0, scale: 1 }} transition={{ type: 'spring', damping: 18, stiffness: 260 }}>
             {Avatar}
-            <p className="rounded-2xl rounded-bl-md bg-white/15 px-4 py-2.5 text-base text-white ring-1 ring-white/15 backdrop-blur sm:text-lg">{m}</p>
+            <p className="rounded-2xl rounded-bl-md bg-white/15 px-4 py-2.5 text-base text-white ring-1 ring-white/15 sm:text-lg">{m}</p>
           </motion.div>
         ))}
         {typing && (

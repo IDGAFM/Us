@@ -82,7 +82,7 @@ export function SurpriseDeck({ me, tracks, onSurprise }: SurpriseDeckProps) {
       </div>
 
       <div className="text-center">
-        <button type="button" onClick={() => setShowOpts((v) => !v)} className="inline-flex items-center gap-1.5 text-[11px] text-lilac/55 transition hover:text-lilac">
+        <button type="button" onClick={() => setShowOpts((v) => !v)} className="inline-flex items-center gap-1.5 text-xs text-lilac/55 transition hover:text-lilac">
           <Settings2 size={12} /> Какой сюрприз: {sel === 'random' ? '🎲 любой' : `${SCENARIO_BY_ID.get(sel)?.emoji} ${SCENARIO_BY_ID.get(sel)?.label}`} {showOpts ? '▴' : '▾'}
         </button>
         <AnimatePresence initial={false}>

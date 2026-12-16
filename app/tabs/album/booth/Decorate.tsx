@@ -7,6 +7,7 @@ import { StripCanvas } from './StripCanvas';
 import { StripMetaEditor, type BoothTrack } from './StripMetaEditor';
 import { plural } from '../../../shared/ui';
 import { EMOJIS, STICKER_PACK, THEMES, clamp, layoutOf, stickerUrl, uid, type Sticker, type Strip, type ThemeId } from './types';
+import { notifyError } from '../../../components/Feedback';
 
 export interface Editable {
   style: ThemeId;
@@ -152,7 +153,7 @@ export function Decorate({ sb, strip, cfg, tracks, since, onSave, onAlbum, onDel
         setTimeout(() => URL.revokeObjectURL(a.href), 5000);
       }
     } catch {
-      alert('Не получилось сохранить картинку');
+      notifyError('Не получилось сохранить картинку');
     }
     setBusy('');
   };
@@ -163,7 +164,7 @@ export function Decorate({ sb, strip, cfg, tracks, since, onSave, onAlbum, onDel
       const blob = await render('image/jpeg');
       onAlbum(new File([blob], `photobooth-${Date.now()}.jpg`, { type: 'image/jpeg' }));
     } catch {
-      alert('Не получилось отправить в альбом');
+      notifyError('Не получилось отправить в альбом');
     }
     setBusy('');
   };

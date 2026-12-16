@@ -3,6 +3,7 @@ import { Camera, Check, ImagePlus, RefreshCw, Timer, X } from 'lucide-react';
 import { renderPetBitmap, type PetLook } from '../../pets/petBitmap';
 import { CELL, SHOTS, WIDE, gridOf } from './types';
 import { EFFECTS, FILTERS, applyFilter, drawEffect, type EffectId, type FilterId } from './filters';
+import { notifyError } from '../../../components/Feedback';
 
 export interface Shot {
   blob: Blob;
@@ -317,7 +318,7 @@ export function Capture({ side, frames = SHOTS, cols = 1, ghost, pet, onDone, on
       onDone(out);
     } catch {
       setSaving(false);
-      alert('Не получилось подготовить кадры');
+      notifyError('Не получилось подготовить кадры');
     }
   };
 
@@ -402,7 +403,7 @@ export function Capture({ side, frames = SHOTS, cols = 1, ghost, pet, onDone, on
 
       <div className={`mx-auto grid w-full max-w-[560px] shrink-0 gap-2 px-3 ${frames === 3 ? 'grid-cols-3' : frames > 4 ? 'grid-cols-8' : 'grid-cols-4'}`}>
         {shots.map((s, i) => (
-          <button
+          <button aria-label={`Кадр ${i + 1}`}
             key={i}
             disabled={running}
             // первый тап — посмотреть кадр, повторный — переснять
@@ -410,7 +411,7 @@ export function Capture({ side, frames = SHOTS, cols = 1, ghost, pet, onDone, on
             className={`relative overflow-hidden rounded-xl ring-1 ${cur === i ? 'ring-2 ring-gold' : 'ring-white/15'} bg-black/30 disabled:opacity-60`}
             style={{ aspectRatio: aspect }}
           >
-            {s ? <CanvasView source={s} className="h-full w-full object-cover" /> : <span className="text-lg text-lilac/50">{i + 1}</span>}
+            {s ? <CanvasView source={s} className="h-full w-full object-cover" /> : <span className="text-lg text-lilac/60">{i + 1}</span>}
             {s && !running && cur === i && ready && <span className="absolute bottom-1 right-1 grid h-5 w-5 place-items-center rounded-full bg-black/60"><RefreshCw size={11} /></span>}
           </button>
         ))}

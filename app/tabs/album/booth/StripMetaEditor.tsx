@@ -301,7 +301,7 @@ export function StripMetaEditor({ sb, cfg, tracks, title, sub, song, shotsLabel 
           <button
             type="button"
             onClick={() => setSongPickerOpen((v) => !v)}
-            className="rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-medium text-gold transition hover:bg-white/15"
+            className="rounded-full bg-white/10 px-2.5 py-1 text-xs font-medium text-gold transition hover:bg-white/15"
           >
             {songPickerOpen ? 'Свернуть список' : `Выбрать (${allTracks.length})`}
           </button>
@@ -333,7 +333,7 @@ export function StripMetaEditor({ sb, cfg, tracks, title, sub, song, shotsLabel 
         {songPickerOpen && (
           <div className="grid gap-2 pt-1">
             <div className="relative">
-              <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-lilac/50" />
+              <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-lilac/60" />
               <input
                 className="w-full rounded-xl bg-black/45 py-2 pl-9 pr-8 text-sm text-lilac outline-none ring-1 ring-white/15 focus:ring-coral"
                 placeholder={`Поиск по трекам (${allTracks.length})…`}
@@ -354,7 +354,7 @@ export function StripMetaEditor({ sb, cfg, tracks, title, sub, song, shotsLabel 
 
             <div className="grid max-h-52 gap-1 overflow-y-auto pr-0.5">
               {filteredTracks.length === 0 ? (
-                <p className="py-3 text-center text-xs text-lilac/50">Ничего не найдено по запросу «{query}»</p>
+                <p className="py-3 text-center text-xs text-lilac/60">Ничего не найдено по запросу «{query}»</p>
               ) : (
                 filteredTracks.map((t) => {
                   const active = norm(song) === norm(t.title);
@@ -380,7 +380,7 @@ export function StripMetaEditor({ sb, cfg, tracks, title, sub, song, shotsLabel 
                       </div>
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-xs font-semibold text-lilac">{t.title}</p>
-                        <div className="flex items-center gap-1.5 text-[10px] text-lilac/55">
+                        <div className="flex items-center gap-1.5 text-xs text-lilac/55">
                           {t.id === sodId && (
                             <span className="inline-flex items-center gap-0.5 text-gold">
                               <Sparkles size={10} /> Песня дня
@@ -404,7 +404,7 @@ export function StripMetaEditor({ sb, cfg, tracks, title, sub, song, shotsLabel 
             </div>
 
             <div className="grid gap-1 border-t border-white/10 pt-2">
-              <span className="text-[11px] text-lilac/50">Или своя подпись песни вручную:</span>
+              <span className="text-xs text-lilac/60">Или своя подпись песни вручную:</span>
               <input
                 className="w-full rounded-xl bg-black/30 px-3 py-1.5 text-xs text-lilac outline-none ring-1 ring-white/10 focus:ring-gold/50"
                 value={song}
@@ -422,7 +422,7 @@ export function StripMetaEditor({ sb, cfg, tracks, title, sub, song, shotsLabel 
         <span className="text-xs font-medium text-lilac/80">Подпись: кадры, песня и города</span>
 
         <div className="flex flex-wrap items-center gap-1">
-          <span className="mr-1 text-[11px] text-lilac/55">Кадры:</span>
+          <span className="mr-1 text-xs text-lilac/55">Кадры:</span>
           {(
             [
               { id: 'show', label: shotsLabel },
@@ -444,7 +444,7 @@ export function StripMetaEditor({ sb, cfg, tracks, title, sub, song, shotsLabel 
         </div>
 
         <div className="flex flex-wrap items-center gap-1">
-          <span className="mr-1 text-[11px] text-lilac/55">Песня:</span>
+          <span className="mr-1 text-xs text-lilac/55">Песня:</span>
           {(
             [
               { id: 'count', label: song.trim() ? '1 песня' : '0 песен' },
@@ -468,7 +468,7 @@ export function StripMetaEditor({ sb, cfg, tracks, title, sub, song, shotsLabel 
 
         <div className="grid gap-1.5">
           <div className="flex flex-wrap items-center gap-1">
-            <span className="mr-1 text-[11px] text-lilac/55">Города:</span>
+            <span className="mr-1 text-xs text-lilac/55">Города:</span>
             {allCityChoices.map((city) => {
               const on = selectedCities.some((c) => norm(c) === norm(city));
               return (
@@ -514,7 +514,7 @@ export function StripMetaEditor({ sb, cfg, tracks, title, sub, song, shotsLabel 
           )}
 
           <div className="flex flex-wrap items-center gap-1">
-            <span className="mr-1 text-[11px] text-lilac/55">Вид:</span>
+            <span className="mr-1 text-xs text-lilac/55">Вид:</span>
             {(
               [
                 {

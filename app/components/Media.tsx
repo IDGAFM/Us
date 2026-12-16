@@ -26,7 +26,7 @@ export function Media({ p, cls, preview }: { p: Photo; cls: string; preview?: bo
             onError={() => setBad(true)}
           />
           <div className="pointer-events-none absolute inset-0 grid place-items-center bg-black/25">
-            <span className="grid h-9 w-9 place-items-center rounded-full bg-black/65 text-white ring-1 ring-white/25 backdrop-blur-xs">
+            <span className="grid h-9 w-9 place-items-center rounded-full bg-black/65 text-white ring-1 ring-white/25">
               <Play size={16} className="ml-0.5 fill-white" />
             </span>
           </div>

@@ -211,12 +211,13 @@ class CoupleRoomSocket {
 
 export const roomSocket = new CoupleRoomSocket();
 
-export function useNow() {
+/** «Сейчас» с настраиваемой частотой. Секундный тик (по умолчанию) нужен только мелким часам, не целым экранам. */
+export function useNow(intervalMs = 1000) {
   const [n, setN] = useState(() => Date.now());
   useEffect(() => {
-    const t = setInterval(() => setN(Date.now()), 1000);
+    const t = setInterval(() => setN(Date.now()), intervalMs);
     return () => clearInterval(t);
-  }, []);
+  }, [intervalMs]);
   return n;
 }
 

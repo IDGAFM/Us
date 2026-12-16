@@ -96,7 +96,7 @@ export function VoicePill({
         })}
       </div>
 
-      <span className="shrink-0 tabular-nums text-[10px] font-medium text-lilac/75">
+      <span className="shrink-0 tabular-nums text-xs font-medium text-lilac/75">
         {formatSec(dur)}
       </span>
     </div>

@@ -37,6 +37,7 @@ import { type Photo } from '../shared/types';
 import { btn, card } from '../shared/ui';
 import { urlCache } from '../shared/utils';
 import { downloadMedia, removeMedia, resolveUrls, signUrl, uploadMedia } from '../../lib/mediaStorage';
+import { askConfirm } from '../components/Feedback';
 
 type PixelBoard = {
   id: string;
@@ -1894,7 +1895,7 @@ export function DrawTab({ me }: { me: string }) {
   };
 
   const deleteFromMuseum = async (m: MuseumItem) => {
-    if (!window.confirm(`Убрать «${m.title}» из музея?`)) return;
+    if (!(await askConfirm({ title: `Убрать «${m.title}» из музея?`, ok: 'Убрать', danger: true }))) return;
     await removeMedia([m.path]);
     const { error } = await sb.from('settings').delete().eq('key', m.key);
     if (error) return showToast('Не удалилось: ' + error.message);
@@ -2486,9 +2487,9 @@ export function DrawTab({ me }: { me: string }) {
     scheduleSharedSync();
   };
 
-  const changePadSize = (n: PadSize) => {
+  const changePadSize = async (n: PadSize) => {
     if (n === padSize) return;
-    if (padCellsRef.current.some(Boolean) && !window.confirm('Сменить сетку? Текущий рисунок очистится.')) return;
+    if (padCellsRef.current.some(Boolean) && !(await askConfirm({ title: 'Сменить сетку?', text: 'Текущий рисунок очистится.', ok: 'Сменить', danger: true }))) return;
     padHistoryRef.current = [];
     setPadCanUndo(false);
     setPadSize(n);
@@ -2908,7 +2909,7 @@ export function DrawTab({ me }: { me: string }) {
               </div>
 
               <div className="flex flex-wrap items-center gap-1">
-                <span className="text-[11px] text-lilac/55">Кисть:</span>
+                <span className="text-xs text-lilac/55">Кисть:</span>
                 {BRUSHES.map(([rad, lbl]) => (
                   <button
                     key={rad}
@@ -2917,7 +2918,7 @@ export function DrawTab({ me }: { me: string }) {
                       setBrushRadius(rad);
                       setTool('paint');
                     }}
-                    className={`rounded-full px-2 py-0.5 text-[11px] font-medium transition ${
+                    className={`rounded-full px-2 py-0.5 text-xs font-medium transition ${
                       brushRadius === rad && tool === 'paint'
                         ? 'bg-coral text-ink font-semibold'
                         : 'text-lilac/70 hover:text-lilac'
@@ -3034,7 +3035,7 @@ export function DrawTab({ me }: { me: string }) {
                     >
                       <div className="min-w-0">
                         <p className="truncate font-hand text-xl leading-tight text-gold">✨ Картина закончена!</p>
-                        <p className="truncate text-[11px] text-lilac/75">
+                        <p className="truncate text-xs text-lilac/75">
                           Все {paintableTotal} клеток на месте
                         </p>
                       </div>
@@ -3148,7 +3149,7 @@ export function DrawTab({ me }: { me: string }) {
                         type="button"
                         onClick={() => void deleteDraft(d)}
                         title="Удалить черновик"
-                        className="pr-2.5 text-lilac/50 hover:text-coral"
+                        className="pr-2.5 text-lilac/60 hover:text-coral"
                       >
                         <X size={12} />
                       </button>
@@ -3166,7 +3167,7 @@ export function DrawTab({ me }: { me: string }) {
                 <button
                   type="button"
                   onClick={() => setSecretMode((s) => !s)}
-                  className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] ring-1 transition ${
+                  className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-xs ring-1 transition ${
                     secretMode ? 'bg-coral text-ink font-semibold ring-coral' : 'text-lilac/75 ring-white/15'
                   }`}
                 >
@@ -3175,9 +3176,9 @@ export function DrawTab({ me }: { me: string }) {
                 </button>
               </div>
 
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px]">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
                 <div className="flex items-center gap-1">
-                  <span className="text-lilac/50">Кадр:</span>
+                  <span className="text-lilac/60">Кадр:</span>
                   <div className="flex rounded-full bg-ink/65 p-0.5 ring-1 ring-white/15">
                     {([
                       [1, 'Весь'],
@@ -3199,7 +3200,7 @@ export function DrawTab({ me }: { me: string }) {
                 </div>
 
                 <div className="flex items-center gap-1">
-                  <span className="text-lilac/50">Резкость:</span>
+                  <span className="text-lilac/60">Резкость:</span>
                   <div className="flex rounded-full bg-ink/65 p-0.5 ring-1 ring-white/15">
                     {([
                       ['soft', 'Мягко'],
@@ -3221,7 +3222,7 @@ export function DrawTab({ me }: { me: string }) {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1">
-                  <span className="text-lilac/50">Сетка:</span>
+                  <span className="text-lilac/60">Сетка:</span>
                   <div className="flex flex-wrap rounded-full bg-ink/65 p-0.5 ring-1 ring-white/15">
                     {GRID_SIZES.map((sz) => (
                       <button
@@ -3255,11 +3256,11 @@ export function DrawTab({ me }: { me: string }) {
                   className="flex h-16 w-16 shrink-0 flex-col items-center justify-center gap-1 rounded-2xl border border-dashed border-gold/45 bg-ink/60 text-gold transition hover:border-gold hover:bg-gold/10 disabled:opacity-40"
                 >
                   <Upload size={16} />
-                  <span className="text-[10px] font-semibold leading-none">С фото</span>
+                  <span className="text-xs font-semibold leading-none">С фото</span>
                 </button>
 
                 {photos.map((p) => (
-                  <button
+                  <button aria-label="Рисовать по этому фото"
                     key={p.id}
                     type="button"
                     disabled={genBusy || !p.url}
@@ -3291,14 +3292,14 @@ export function DrawTab({ me }: { me: string }) {
                 {museum.map((m) => {
                   const url = urlCache.get(m.path);
                   return (
-                    <button key={m.key} type="button" onClick={() => setMuseumSel(m)} className="group grid min-w-0 gap-1.5 text-left">
+                    <button aria-label={`Открыть «${m.title}»`} key={m.key} type="button" onClick={() => setMuseumSel(m)} className="group grid min-w-0 gap-1.5 text-left">
                       <div className="aspect-square overflow-hidden rounded-2xl bg-ink ring-1 ring-white/15 transition group-hover:ring-gold">
                         {url && (
                           <img src={url} alt={m.title} style={{ imageRendering: 'pixelated' }} className="h-full w-full object-cover" />
                         )}
                       </div>
                       <span className="truncate text-xs font-medium text-lilac">{m.title}</span>
-                      <span className="text-[11px] text-lilac/50">
+                      <span className="text-xs text-lilac/60">
                         {m.size}×{m.size} · {fmtDate(m.at)}
                       </span>
                     </button>
@@ -3332,7 +3333,7 @@ export function DrawTab({ me }: { me: string }) {
                       {museumSel.by ? ` · ${museumSel.by === me ? 'Ты' : 'Партнёр'}` : ''}
                     </p>
                   </div>
-                  <button
+                  <button aria-label="Закрыть"
                     type="button"
                     onClick={() => setMuseumSel(null)}
                     className="shrink-0 rounded-full p-2 text-lilac/70 ring-1 ring-white/15 hover:text-lilac"
@@ -3349,7 +3350,7 @@ export function DrawTab({ me }: { me: string }) {
                         style={{ imageRendering: 'pixelated' }}
                         className="h-full w-full object-contain"
                       />
-                      <div className="absolute inset-x-3 bottom-3 flex items-center gap-2 rounded-full bg-black/75 px-3 py-1.5 text-xs text-gold backdrop-blur-sm">
+                      <div className="absolute inset-x-3 bottom-3 flex items-center gap-2 rounded-full bg-black/75 px-3 py-1.5 text-xs text-gold">
                         <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/15">
                           <div
                             className="h-full rounded-full bg-gold transition-all duration-75"
@@ -3441,7 +3442,7 @@ export function DrawTab({ me }: { me: string }) {
               </p>
             </div>
             {doodleSlot === 'shared' && (
-              <span className="flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-1 text-[11px] font-medium text-emerald-300 ring-1 ring-emerald-400/30">
+              <span className="flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-300 ring-1 ring-emerald-400/30">
                 <span className={`h-2 w-2 rounded-full bg-emerald-400 ${liveSyncing ? 'animate-ping' : ''}`} />
                 <span>{liveSyncing ? 'Синхрон…' : 'Live'}</span>
               </span>
@@ -3530,7 +3531,7 @@ export function DrawTab({ me }: { me: string }) {
 
           <div className={doodleKind === 'pixel' ? 'grid min-w-0 gap-3' : 'hidden'}>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-1 rounded-2xl bg-ink/65 p-0.5 text-[11px] ring-1 ring-white/15" title="Размер сетки">
+              <div className="flex flex-wrap items-center gap-1 rounded-2xl bg-ink/65 p-0.5 text-xs ring-1 ring-white/15" title="Размер сетки">
                 {PAD_SIZES.map((n) => (
                   <button
                     key={n}
@@ -3723,7 +3724,7 @@ export function DrawTab({ me }: { me: string }) {
             </div>
 
             <div className="flex items-center gap-3 rounded-2xl bg-ink/50 px-3 py-2 ring-1 ring-white/10">
-              <span className="text-[11px] text-lilac/60">Размер</span>
+              <span className="text-xs text-lilac/60">Размер</span>
               <input
                 type="range"
                 min={1}

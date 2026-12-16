@@ -1567,7 +1567,7 @@ export const Playroom = forwardRef<StageHandle, PlayroomProps>(function Playroom
               {/* имя */}
               <div className="absolute left-0 whitespace-nowrap" style={{ top: sleepy && room === 'bedroom' ? 56 : 8, transform: 'translateX(-50%)', zIndex: 700 }}>
                 <span
-                  className={`rounded-full px-1.5 py-px font-hand leading-none ${isActive ? 'bg-black/35 text-[13px] text-gold ring-1 ring-gold/40' : 'bg-black/25 text-[11px] text-lilac/80'}`}
+                  className={`rounded-full px-1.5 py-px font-hand leading-none ${isActive ? 'bg-black/35 text-[13px] text-gold ring-1 ring-gold/40' : 'bg-black/25 text-xs text-lilac/80'}`}
                 >
                   {m.pet.name}
                 </span>

@@ -716,7 +716,7 @@ export function AlbumTab({ me, tracks }: { me: string; tracks?: BoothTrack[] }) 
               className="flex items-center gap-0.5 rounded-full bg-plum/80 p-0.5 ring-1 ring-white/15"
               title="Количество фото на странице"
             >
-              <span className="px-2 text-[11px] text-lilac/65">На стр:</span>
+              <span className="px-2 text-xs text-lilac/65">На стр:</span>
               {([4, 6] as const).map((n) => (
                 <button
                   key={n}
@@ -781,13 +781,13 @@ export function AlbumTab({ me, tracks }: { me: string; tracks?: BoothTrack[] }) 
 
         {/* Горизонтальная лента выбора стиля рамки для новых фото */}
         <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          <span className="shrink-0 text-[11px] text-lilac/55">Стиль новых:</span>
+          <span className="shrink-0 text-xs text-lilac/55">Стиль новых:</span>
           {FRAME_STYLES.map((st) => (
             <button
               key={st.id}
               type="button"
               onClick={() => setDefaultStyle(st.id)}
-              className={`flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium outline-none transition ${
+              className={`flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium outline-none transition ${
                 defaultStyle === st.id
                   ? 'bg-coral font-semibold text-ink shadow-xs'
                   : 'bg-plum/70 text-lilac/75 ring-1 ring-white/10 hover:text-lilac'
@@ -851,7 +851,7 @@ export function AlbumTab({ me, tracks }: { me: string; tracks?: BoothTrack[] }) 
                       >
                         <span>{r.emoji}</span>
                         {r.voicePath && <span>🎙️</span>}
-                        {r.note && <span className="max-w-[110px] truncate text-[11px] opacity-85">{r.note}</span>}
+                        {r.note && <span className="max-w-[110px] truncate text-xs opacity-85">{r.note}</span>}
                       </span>
                     ))}
                   </div>
@@ -988,7 +988,7 @@ export function AlbumTab({ me, tracks }: { me: string; tracks?: BoothTrack[] }) 
       {/* Модалка подтверждения удаления */}
       {confirmDelPhoto && (
         <div
-          className="fixed inset-0 z-[70] grid place-items-center bg-black/75 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-[70] grid place-items-center bg-black/75 p-4"
           onClick={() => setConfirmDelPhoto(null)}
         >
           <div
@@ -1018,7 +1018,7 @@ export function AlbumTab({ me, tracks }: { me: string; tracks?: BoothTrack[] }) 
       )}
 
       {askPin && (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4 backdrop-blur-xs" onClick={closePin}>
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4" onClick={closePin}>
           <div className={card + ' grid w-72 gap-3 text-center ring-1 ring-gold/30'} onClick={(e) => e.stopPropagation()}>
             <p className="text-sm text-lilac/80">
               {cfg.vault_check ? 'Введи пароль' : 'Придумай пароль (от 8 символов)'}

@@ -202,7 +202,7 @@ function Scene({ anim, icon }: { anim: Anim; icon: string }) {
           {['left-6', 'right-6'].map((side, i) => (
             <div key={side} className={`absolute top-1/2 grid h-28 w-16 -translate-y-1/2 content-center justify-items-center gap-1 rounded-2xl bg-ink ring-2 ring-white/20 ${side}`}>
               <span className="text-3xl">{i ? '🥰' : '🙂'}</span>
-              <span className="text-[10px] text-lilac/60">{i ? 'партнёр' : 'ты'}</span>
+              <span className="text-xs text-lilac/60">{i ? 'партнёр' : 'ты'}</span>
             </div>
           ))}
           <motion.span
@@ -374,7 +374,7 @@ export function PageGuide({ page, inline }: { page: GuidePage; inline?: boolean 
     <button
       type="button"
       onClick={() => setOpen(true)}
-      className="flex items-center gap-1.5 rounded-full bg-white/5 px-2.5 py-1 text-[11px] text-lilac/60 ring-1 ring-white/10 transition hover:text-gold active:scale-95"
+      className="flex items-center gap-1.5 rounded-full bg-white/5 px-2.5 py-1 text-xs text-lilac/60 ring-1 ring-white/10 transition hover:text-gold active:scale-95"
     >
       <HelpCircle size={12} className="text-gold" />
       <span>Как это работает</span>

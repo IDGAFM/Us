@@ -667,7 +667,7 @@ export function usePlayer(extraTracks: ExtraTrack[] = [], isMusicTab = true) {
               : 'pointer-events-none fixed -left-[9999px] top-0 h-[180px] w-[320px] opacity-0'
           }
         >
-          <div className="overflow-hidden rounded-[1.75rem] bg-plum/70 p-3 ring-1 ring-white/10 backdrop-blur">
+          <div className="overflow-hidden rounded-[1.75rem] bg-plum/70 p-3 ring-1 ring-white/10">
             <iframe
               key={track.embedId}
               title={track.title}
@@ -816,7 +816,7 @@ export function PlayerCard({
           const hInfo = heartsMap?.[tr.id];
           return (
             <div key={tr.id} className="group relative min-w-0">
-              <button
+              <button aria-label={`Включить: ${tr.title}`}
                 onClick={() =>
                   pl.queue
                     ? pl.playById(tr.id, pl.queue.tracks.map((x) => x.id), pl.queue.name)
@@ -837,7 +837,7 @@ export function PlayerCard({
                     </div>
                   )}
                   {tr.badge && (
-                    <span className="absolute left-1.5 top-1.5 rounded-full bg-black/65 px-2 py-0.5 text-[10px] text-lilac/90 backdrop-blur-sm">
+                    <span className="absolute left-1.5 top-1.5 rounded-full bg-black/65 px-2 py-0.5 text-xs text-lilac/90">
                       {tr.badge}
                     </span>
                   )}
@@ -856,7 +856,7 @@ export function PlayerCard({
                   }}
                   aria-label="Оценить сердечком"
                   title={hInfo?.partner ? 'Нравится партнёру ♥' : 'Поставить сердечко'}
-                  className={`absolute bottom-6 right-1.5 flex items-center gap-0.5 rounded-full px-1.5 py-1 text-[10px] backdrop-blur-sm transition active:scale-125 ${
+                  className={`absolute bottom-6 right-1.5 flex items-center gap-0.5 rounded-full px-1.5 py-1 text-xs transition active:scale-125 ${
                     hInfo?.mine || hInfo?.partner
                       ? 'bg-black/75 text-coral ring-1 ring-coral/45'
                       : 'bg-black/55 text-lilac/70 opacity-80 hover:opacity-100 sm:opacity-0 sm:group-hover:opacity-100'

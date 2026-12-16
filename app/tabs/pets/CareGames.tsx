@@ -194,7 +194,7 @@ export function BathGame({
           </div>
         )}
       </div>
-      <p className="mt-2 text-center text-[11px] text-lilac/60">
+      <p className="mt-2 text-center text-xs text-lilac/60">
         {water === 'love'
           ? 'Обожает воду — плещется от радости! 💦'
           : water === 'hate'
@@ -389,7 +389,7 @@ export function WalkGame({
           <CutePetAvatar species={species} coat={coat} accessory={accessory} outfit={outfit} mood={wantPotty ? 'hungry' : 'happy'} squish={false} />
         </div>
         {wantPotty && (
-          <span style={{ animation: 'pet-pop 0.3s ease-out' }} className="pointer-events-none absolute bottom-[10.5rem] left-[10%] z-[3] rounded-2xl rounded-bl-sm bg-white/90 px-2 py-1 text-[11px] font-medium text-[#2A1B24] shadow">
+          <span style={{ animation: 'pet-pop 0.3s ease-out' }} className="pointer-events-none absolute bottom-[10.5rem] left-[10%] z-[3] rounded-2xl rounded-bl-sm bg-white/90 px-2 py-1 text-xs font-medium text-[#2A1B24] shadow">
             Мне надо… 🚽
           </span>
         )}
@@ -424,19 +424,19 @@ export function WalkGame({
         ))}
 
         <div className="pointer-events-none absolute inset-x-0 top-2 z-[6] flex justify-center px-3">
-          <span key={caption} style={{ animation: 'pet-pop 0.25s ease-out' }} className="rounded-full bg-ink/80 px-3 py-1 text-center text-[11px] font-medium text-lilac ring-1 ring-gold/30 backdrop-blur">
+          <span key={caption} style={{ animation: 'pet-pop 0.25s ease-out' }} className="rounded-full bg-ink/80 px-3 py-1 text-center text-xs font-medium text-lilac ring-1 ring-gold/30">
             {caption}
           </span>
         </div>
         <button
           type="button"
           onClick={leave}
-          className="absolute right-2 bottom-2 z-[6] rounded-full bg-black/45 px-3 py-1 text-[11px] text-lilac/85 ring-1 ring-white/20 active:scale-95"
+          className="absolute right-2 bottom-2 z-[6] rounded-full bg-black/45 px-3 py-1 text-xs text-lilac/85 ring-1 ring-white/20 active:scale-95"
         >
           🏠 Домой
         </button>
       </div>
-      <p className="mt-2 text-center text-[11px] text-lilac/60">
+      <p className="mt-2 text-center text-xs text-lilac/60">
         Ловите встречи по пути 🦆, ищите 🎁 и не пропустите 🌳, если малышу срочно надо
       </p>
     </>

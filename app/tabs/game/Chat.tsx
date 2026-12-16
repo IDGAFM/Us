@@ -41,7 +41,7 @@ export function Chat({ title, sub, avatar, msgs, onDone }: { title: string; sub:
         <span className="grid h-9 w-9 place-items-center rounded-full bg-white/10 text-lg">{avatar}</span>
         <span className="min-w-0">
           <span className="block text-sm font-semibold text-lilac">{title}</span>
-          <span className="block text-[11px] text-emerald-300/80">{sub}</span>
+          <span className="block text-xs text-emerald-300/80">{sub}</span>
         </span>
       </div>
       <div ref={box} onClick={push} className="h-[19rem] cursor-pointer space-y-2 overflow-y-auto px-3 py-3">
@@ -89,7 +89,7 @@ export function Chat({ title, sub, avatar, msgs, onDone }: { title: string; sub:
             Дальше ▶
           </button>
         ) : (
-          <p className="py-2 text-center text-[11px] text-lilac/40">нажми на переписку, чтобы листать быстрее</p>
+          <p className="py-2 text-center text-xs text-lilac/60">нажми на переписку, чтобы листать быстрее</p>
         )}
       </div>
     </div>

@@ -173,7 +173,7 @@ export function FridgePanel({
               <X size={16} />
             </button>
           </div>
-          <p className="-mt-2 text-[11px] text-lilac/60">Короткие записки друг другу — висят полтора суток и сами отваливаются</p>
+          <p className="-mt-2 text-xs text-lilac/60">Короткие записки друг другу — висят полтора суток и сами отваливаются</p>
 
           {notes.length === 0 ? (
             <p className="rounded-2xl bg-white/5 px-3 py-5 text-center text-sm text-lilac/60">Пока пусто. Повесь первую записку 💌</p>
@@ -191,7 +191,7 @@ export function FridgePanel({
                   >
                     <span className="absolute -top-1.5 left-1/2 h-3 w-3 -translate-x-1/2 rounded-full bg-[#FF5C7A] ring-2 ring-white/70" />
                     <p className="font-hand text-lg leading-tight break-words">{n.text}</p>
-                    <div className="flex items-center justify-between text-[10px] opacity-65">
+                    <div className="flex items-center justify-between text-xs opacity-65">
                       <span>{mine ? 'от тебя' : 'от половинки'} · ещё {hrs} ч</span>
                       <button type="button" onClick={() => onRemove(n.id)} className="rounded px-1 active:scale-90" aria-label="Снять записку">
                         ✕
@@ -206,7 +206,7 @@ export function FridgePanel({
           <div className="grid gap-2 rounded-2xl bg-ink/60 p-2.5 ring-1 ring-white/10">
             <div className="flex gap-1 overflow-x-auto pb-0.5">
               {NOTE_QUICK.map((q) => (
-                <button key={q} type="button" onClick={() => setText(q)} className="shrink-0 rounded-full bg-white/8 px-2.5 py-1 text-[11px] text-lilac/85 ring-1 ring-white/12 active:scale-95">
+                <button key={q} type="button" onClick={() => setText(q)} className="shrink-0 rounded-full bg-white/8 px-2.5 py-1 text-xs text-lilac/85 ring-1 ring-white/12 active:scale-95">
                   {q}
                 </button>
               ))}
@@ -231,7 +231,7 @@ export function FridgePanel({
                   />
                 ))}
               </div>
-              <span className="text-[10px] text-lilac/45">{text.length}/60</span>
+              <span className="text-xs text-lilac/60">{text.length}/60</span>
               <button
                 type="button"
                 onClick={send}
@@ -275,15 +275,15 @@ export function PostcardView({ card }: { card: PetCard }) {
         <div style={{ position: 'absolute', bottom: -6, left: '50%', width: 224, marginLeft: -112, transform: 'scale(.4)', transformOrigin: '50% 100%' }}>
           <CutePetAvatar species={card.species} coat={card.coat} accessory={card.accessory} outfit={card.outfit} mood="happy" squish={false} />
         </div>
-        <div className="absolute top-1.5 right-1.5 grid h-6 w-5 place-items-center rounded-[2px] border border-dashed border-white/80 text-[9px] text-white/90">💌</div>
+        <div className="absolute top-1.5 right-1.5 grid h-6 w-5 place-items-center rounded-[2px] border border-dashed border-white/80 text-xs text-white/90">💌</div>
       </div>
-      <div className="flex items-center justify-between gap-1 px-1 pb-0.5 text-[10px]">
+      <div className="flex items-center justify-between gap-1 px-1 pb-0.5 text-xs">
         <span className="min-w-0 truncate font-semibold">
           {w.emoji} {w.title} · {TOD_LABEL[card.tod]}
         </span>
         <span className="shrink-0 opacity-60">{fmtDate(card.at)}</span>
       </div>
-      <div className="flex flex-wrap items-center gap-1 px-1 pb-1 text-[9px]">
+      <div className="flex flex-wrap items-center gap-1 px-1 pb-1 text-xs">
         <span className="opacity-70">{card.name}</span>
         {card.stars > 0 && <span>{'⭐'.repeat(card.stars)}</span>}
         {card.rare && <span className="rounded-full bg-[#FFD58A] px-1.5 py-px font-bold text-[#7A4A00]">✨ редкая</span>}
@@ -309,7 +309,7 @@ export function CardsAlbum({ cards, onClose }: { cards: PetCard[]; onClose: () =
               <X size={16} />
             </button>
           </div>
-          <p className="-mt-2 text-[11px] text-lilac/60">
+          <p className="-mt-2 text-xs text-lilac/60">
             {cards.length ? `${cards.length} открыток · ${places} из 6 мест` : 'С прогулок малыш приносит открытки: первая прогулка в новом месте — всегда с открыткой'}
           </p>
           {cards.length > 0 && (
@@ -410,7 +410,7 @@ export function PostmanLetter({ onOpen }: { onOpen?: () => void }) {
     >
       <span
         style={{ animation: 'pet-pop 0.35s ease-out' }}
-        className="mb-0.5 rounded-full bg-white/95 px-2 py-0.5 text-[10px] font-bold whitespace-nowrap text-[#C9456E] shadow-lg"
+        className="mb-0.5 rounded-full bg-white/95 px-2 py-0.5 text-xs font-bold whitespace-nowrap text-[#C9456E] shadow-lg"
       >
         Тебе письмо! 💌
       </span>

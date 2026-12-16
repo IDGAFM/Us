@@ -99,7 +99,7 @@ const sexLabel = (v: string) => {
   return item ? `${item[1]} ${item[2]}` : v;
 };
 
-const card = 'rounded-3xl bg-white/5 p-4 ring-1 ring-white/10 backdrop-blur-xs';
+const card = 'rounded-3xl bg-white/5 p-4 ring-1 ring-white/10';
 const fmt = (s: string) => parse(s).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
 
 function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
@@ -290,7 +290,7 @@ function Calendar({
             <button
               type="button"
               onClick={() => setYm({ y: t.getFullYear(), m: t.getMonth() })}
-              className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-medium text-gold outline-none transition hover:bg-white/15"
+              className="rounded-full bg-white/10 px-2 py-0.5 text-xs font-medium text-gold outline-none transition hover:bg-white/15"
             >
               Сегодня
             </button>
@@ -307,7 +307,7 @@ function Calendar({
         </button>
       </div>
 
-      <div className="grid grid-cols-7 gap-1 text-center text-[11px] text-lilac/50">
+      <div className="grid grid-cols-7 gap-1 text-center text-xs text-lilac/60">
         {WD.map((w) => (
           <div key={w}>{w}</div>
         ))}
@@ -362,7 +362,7 @@ function Calendar({
               {(hearts.length > 0 || hasOtherLogs) && (
                 <span className="pointer-events-none absolute bottom-0.5 flex items-center gap-0.5 leading-none">
                   {hearts.slice(0, 2).map((h, idx) => (
-                    <span key={idx} className="text-[9px] leading-none">
+                    <span key={idx} className="text-xs leading-none">
                       {h}
                     </span>
                   ))}
@@ -374,7 +374,7 @@ function Calendar({
         })}
       </div>
 
-      <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-lilac/65">
+      <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-lilac/65">
         {(['menstrual', 'fertile', 'ovulation', 'luteal', 'pms'] as const).map((p) => (
           <span key={p} className="flex items-center gap-1">
             <span className="h-2.5 w-2.5 rounded-full" style={{ background: PHASE_META[p].color }} />
@@ -452,7 +452,7 @@ function DaySheet({
 
   return (
     <motion.div
-      className="fixed inset-0 z-[70] flex items-end justify-center bg-black/65 backdrop-blur-xs"
+      className="fixed inset-0 z-[70] flex items-end justify-center bg-black/65"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
@@ -683,7 +683,7 @@ function LogView({ date, log, today }: { date: string; log?: CycleLog; today: st
       ) : (
         <p className="text-sm text-lilac/55">В этот день отметок нет.</p>
       )}
-      <p className="mt-3 text-[11px] text-lilac/40">
+      <p className="mt-3 text-xs text-lilac/60">
         Нажми на день в календаре. Точка или сердечко означают, что отметка есть.
       </p>
     </div>
@@ -795,7 +795,7 @@ function BackfillSheet({
 
   return (
     <motion.div
-      className="fixed inset-0 z-[70] flex items-end justify-center bg-black/65 backdrop-blur-xs"
+      className="fixed inset-0 z-[70] flex items-end justify-center bg-black/65"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
@@ -1154,7 +1154,7 @@ export function CycleTab({ me }: { me: string }) {
             <button
               type="button"
               onClick={() => setWantPartner(false)}
-              className="mt-3 block w-full text-lilac/50 underline outline-none"
+              className="mt-3 block w-full text-lilac/60 underline outline-none"
             >
               Назад
             </button>
@@ -1275,7 +1275,7 @@ export function CycleTab({ me }: { me: string }) {
 
         {/* Компактные информационные чипсы: шанс зачатия и длина цикла */}
         {info && (
-          <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5 text-[11px]">
+          <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5 text-xs">
             <span className="rounded-full bg-black/35 px-2.5 py-1 text-lilac/75 ring-1 ring-white/10">
               Шанс зачатия: <strong className="text-lilac">{todayChance.label}</strong>
             </span>
@@ -1408,15 +1408,15 @@ export function CycleTab({ me }: { me: string }) {
             <div className="grid grid-cols-3 gap-2 text-center">
               <div className="rounded-2xl bg-white/5 p-2.5">
                 <div className="text-2xl font-bold tabular-nums text-gold">{stats.cycleLen}</div>
-                <div className="text-[11px] text-lilac/55">дн. цикл</div>
+                <div className="text-xs text-lilac/55">дн. цикл</div>
               </div>
               <div className="rounded-2xl bg-white/5 p-2.5">
                 <div className="text-2xl font-bold tabular-nums text-coral">{stats.periodLen}</div>
-                <div className="text-[11px] text-lilac/55">дн. месячные</div>
+                <div className="text-xs text-lilac/55">дн. месячные</div>
               </div>
               <div className="rounded-2xl bg-white/5 p-2.5">
                 <div className="text-2xl font-bold">{stats.samples < 3 ? '—' : stats.regular ? 'Да' : 'Нет'}</div>
-                <div className="text-[11px] text-lilac/55">регулярный</div>
+                <div className="text-xs text-lilac/55">регулярный</div>
               </div>
             </div>
             {stats.samples < 3 && (
@@ -1481,7 +1481,7 @@ export function CycleTab({ me }: { me: string }) {
                               type="button"
                               aria-label="Удалить"
                               onClick={() => setConfirmDelPeriodId(p.id)}
-                              className="p-1 text-lilac/40 outline-none hover:text-coral"
+                              className="p-1 text-lilac/60 outline-none hover:text-coral"
                             >
                               <Trash2 size={15} />
                             </button>
@@ -1560,7 +1560,7 @@ export function CycleTab({ me }: { me: string }) {
                 </div>
               </div>
             )}
-            <p className="mt-3 text-[11px] leading-snug text-lilac/40">
+            <p className="mt-3 text-xs leading-snug text-lilac/60">
               Прогнозы приблизительны и не заменяют контрацепцию и консультацию врача.
             </p>
           </div>

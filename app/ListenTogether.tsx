@@ -239,7 +239,7 @@ export function ListenTogether({ me, pl }: { me: string; pl: Player }) {
     roomSocket.broadcastSync('settings');
   };
 
-  const pill = 'pointer-events-auto flex items-center gap-2 rounded-full bg-[#1d1330]/95 px-3 py-1.5 text-xs text-lilac shadow-lg ring-1 ring-white/20 backdrop-blur';
+  const pill = 'pointer-events-auto flex items-center gap-2 rounded-full bg-[#1d1330]/95 px-3 py-1.5 text-xs text-lilac shadow-lg ring-1 ring-white/20';
   const btn = 'rounded-full px-3 py-1 text-xs font-semibold active:scale-95';
   const sTrack = session ? pl.tracks.find((t) => t.id === session.trackId) : undefined;
 

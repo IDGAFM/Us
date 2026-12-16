@@ -34,6 +34,7 @@ import { DistanceWeather } from './DistanceWeather';
 import { LettersCard } from './LettersCard';
 import { SurprisePicker } from './SurprisePicker';
 import { PetWidget } from './PetWidget';
+import { notifyError } from '../components/Feedback';
 
 type SongOfDay = { trackId: string; note?: string };
 type WishCat = 'place' | 'games' | 'movies' | 'try';
@@ -109,6 +110,13 @@ function useDoodleUrl(entry: DoodleEntry | null) {
   return url;
 }
 
+/** Часы/минуты/секунды, которые сами тикают раз в секунду, не перерисовывая весь экран. */
+function LiveTimeRow({ ts, dir }: { ts: number; dir: 'since' | 'until' }) {
+  const now = useNow();
+  const diff = Math.max(0, Math.floor((dir === 'since' ? now - ts : ts - now) / 1000));
+  return <MiniTimeRow h={Math.floor((diff % 86400) / 3600)} m={Math.floor((diff % 3600) / 60)} s={diff % 60} />;
+}
+
 function MiniTimeRow({ h, m, s }: { h: number; m: number; s: number }) {
   const items = [
     { v: h, short: 'час', full: 'часов' },
@@ -120,12 +128,12 @@ function MiniTimeRow({ h, m, s }: { h: number; m: number; s: number }) {
       {items.map((it) => (
         <div
           key={it.short}
-          className="rounded-xl bg-black/30 px-1 py-1.5 ring-1 ring-white/10 backdrop-blur-xs sm:rounded-2xl sm:py-2"
+          className="rounded-xl bg-black/30 px-1 py-1.5 ring-1 ring-white/10 sm:rounded-2xl sm:py-2"
         >
           <p className="tabular-nums text-base font-bold leading-tight text-lilac sm:text-xl">
             {String(it.v).padStart(2, '0')}
           </p>
-          <p className="mt-0.5 text-[10px] text-lilac/55 sm:text-[11px]">
+          <p className="mt-0.5 text-xs text-lilac/55 sm:text-xs">
             <span className="sm:hidden">{it.short}</span>
             <span className="hidden sm:inline">{it.full}</span>
           </p>
@@ -328,7 +336,7 @@ function VinylTurntableCard({
             <button
               type="button"
               onClick={() => setDeckMode('sod')}
-              className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold outline-none transition ${
+              className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold outline-none transition ${
                 effectiveMode === 'sod' ? 'bg-gold text-ink shadow-xs' : 'text-lilac/65 hover:text-lilac'
               }`}
             >
@@ -338,7 +346,7 @@ function VinylTurntableCard({
             <button
               type="button"
               onClick={() => setDeckMode('live')}
-              className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold outline-none transition ${
+              className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold outline-none transition ${
                 effectiveMode === 'live' ? 'bg-coral text-ink shadow-xs' : 'text-lilac/65 hover:text-lilac'
               }`}
             >
@@ -369,7 +377,7 @@ function VinylTurntableCard({
             type="button"
             onClick={clearSongOfDay}
             aria-label="Открепить песню дня"
-            className="rounded-full bg-white/5 p-1.5 text-lilac/50 ring-1 ring-white/10 transition hover:text-coral"
+            className="rounded-full bg-white/5 p-1.5 text-lilac/60 ring-1 ring-white/10 transition hover:text-coral"
           >
             <X size={13} />
           </button>
@@ -378,7 +386,7 @@ function VinylTurntableCard({
           <button
             type="button"
             onClick={clearNowPlaying}
-            className="rounded-full bg-white/5 px-2.5 py-1 text-[11px] text-lilac/70 ring-1 ring-white/10 transition hover:text-coral"
+            className="rounded-full bg-white/5 px-2.5 py-1 text-xs text-lilac/70 ring-1 ring-white/10 transition hover:text-coral"
           >
             Снять
           </button>
@@ -546,18 +554,18 @@ function VinylTurntableCard({
             {[1, 2, 3, 4, 5].map((n) => {
               const active = (mySodRating?.hearts || 0) >= n;
               return (
-                <button
+                <button aria-label={`Оценить на ${n} из 5`}
                   key={n}
                   type="button"
                   onClick={() => rateSod(sodTrack.id, { hearts: n })}
-                  className="p-0.5 outline-none transition active:scale-125"
+                  className="p-1.5 outline-none transition active:scale-125"
                 >
                   <Heart size={16} className={active ? 'fill-coral text-coral' : 'text-lilac/35'} />
                 </button>
               );
             })}
             {partnerSodRating && (
-              <span className="ml-1.5 rounded-full bg-black/40 px-2.5 py-0.5 text-[11px] text-coral ring-1 ring-white/10">
+              <span className="ml-1.5 rounded-full bg-black/40 px-2.5 py-0.5 text-xs text-coral ring-1 ring-white/10">
                 ♥ {partnerSodRating.hearts}/5 {partnerSodRating.tag || ''}
               </span>
             )}
@@ -569,7 +577,7 @@ function VinylTurntableCard({
                 key={tg}
                 type="button"
                 onClick={() => rateSod(sodTrack.id, { tag: tg })}
-                className={`rounded-full px-2.5 py-0.5 text-[11px] outline-none transition ${
+                className={`rounded-full px-2.5 py-0.5 text-xs outline-none transition ${
                   mySodRating?.tag === tg
                     ? 'bg-coral font-semibold text-ink'
                     : 'bg-black/35 text-lilac/70 ring-1 ring-white/10 hover:text-lilac'
@@ -590,14 +598,18 @@ export function HomeTab({
   onSurprise,
   pl,
   onOpenPets,
+  onOpenDraw,
 }: {
   me?: string;
   onSurprise: () => void;
   pl: ReturnType<typeof usePlayer>;
   /** Открыть вкладку питомца (по тапу на виджет). Не обязательно. */
   onOpenPets?: () => void;
+  /** Открыть вкладку «Холст» (по тапу на карточку каракуль). */
+  onOpenDraw?: () => void;
 }) {
-  const now = useNow();
+  // Экран обновляется раз в минуту; секунды тикают только в маленьком <LiveTimeRow>
+  const now = useNow(60_000);
   const [view, setView] = useState<HomeView>('main');
   const [datesOpen, setDatesOpen] = useState(false);
   const [fx, setFx] = useState<{ kind: FxKind; key: number } | null>(null);
@@ -653,7 +665,7 @@ export function HomeTab({
     if (!value) return false;
     const { error } = await sb.from('settings').upsert({ key, value });
     if (error) {
-      alert('Не сохранилось: ' + error.message);
+      notifyError('Не сохранилось: ' + error.message);
       return false;
     }
     await reload();
@@ -828,7 +840,7 @@ export function HomeTab({
   const saveWishlist = async (next: WishItem[]) => {
     const { error } = await sb.from('settings').upsert({ key: 'wishlist', value: JSON.stringify(next) });
     if (error) {
-      alert('Не сохранилось: ' + error.message);
+      notifyError('Не сохранилось: ' + error.message);
       return;
     }
     await reload();
@@ -1022,9 +1034,7 @@ export function HomeTab({
     s: s % 60,
   });
   const c = left !== null && left > 0 ? parts(left) : null;
-  const total = Math.floor(sec / 86400),
-    hh = Math.floor((sec % 86400) / 3600),
-    mm = Math.floor((sec % 3600) / 60);
+  const total = Math.floor(sec / 86400);
 
   const meetLabel =
     meetDate && !isNaN(meetDate.getTime())
@@ -1043,7 +1053,7 @@ export function HomeTab({
       </AnimatePresence>
 
       {/* Верхняя полоска: быстрый тык и настройка дат */}
-      <div className="-mt-1 flex items-center justify-between gap-2 px-0.5 text-[11px] text-lilac/55">
+      <div className="-mt-1 flex items-center justify-between gap-2 px-0.5 text-xs text-lilac/55">
         <button
           type="button"
           onClick={triggerLivePulse}
@@ -1114,7 +1124,7 @@ export function HomeTab({
               <Heart className="fill-coral text-coral drop-shadow-[0_0_10px_rgba(255,115,150,0.45)]" size={24} />
             </motion.div>
             <p className="mt-1.5 font-hand text-2xl leading-none text-lilac/90 sm:text-3xl">мы вместе</p>
-            <p className="mt-1 text-[10px] text-coral/80">
+            <p className="mt-1 text-xs text-coral/80">
               {sentPulseAnim > 0 ? '💓 улетело!' : 'двойной тап — тык ♥'}
             </p>
           </div>
@@ -1125,7 +1135,7 @@ export function HomeTab({
                 {total}
               </p>
               <p className="mt-1 text-xs text-lilac/70">{plural(total, ['день', 'дня', 'дней'])}</p>
-              <p className="mt-1.5 truncate text-[11px] text-lilac/80 sm:text-xs">
+              <p className="mt-1.5 truncate text-xs text-lilac/80 sm:text-xs">
                 {[
                   t.y && `${t.y} ${plural(t.y, ['год', 'года', 'лет'])}`,
                   t.m && `${t.m} ${plural(t.m, ['месяц', 'месяца', 'месяцев'])}`,
@@ -1134,7 +1144,7 @@ export function HomeTab({
                   .filter(Boolean)
                   .join(' ')}
               </p>
-              <MiniTimeRow h={hh} m={mm} s={sec % 60} />
+              <LiveTimeRow ts={since!.getTime()} dir="since" />
             </div>
           ) : (
             <button
@@ -1157,7 +1167,7 @@ export function HomeTab({
           <div>
             <Sparkles className="mx-auto text-gold drop-shadow-[0_0_10px_rgba(255,209,102,0.4)]" size={24} />
             <p className="mt-1.5 font-hand text-2xl leading-none text-coral sm:text-3xl">до встречи</p>
-            <p className="mt-1 text-[10px] text-gold/75">
+            <p className="mt-1 text-xs text-gold/75">
               {c ? meetLabel : left !== null ? 'сегодня наш день' : 'обратный отсчёт'}
             </p>
           </div>
@@ -1176,8 +1186,8 @@ export function HomeTab({
                 {c.d}
               </p>
               <p className="mt-1 text-xs text-lilac/70">{plural(c.d, ['день', 'дня', 'дней'])}</p>
-              <p className="mt-1.5 truncate text-[11px] text-gold/85 sm:text-xs">{meetLabel}</p>
-              <MiniTimeRow h={c.h} m={c.m} s={c.s} />
+              <p className="mt-1.5 truncate text-xs text-gold/85 sm:text-xs">{meetLabel}</p>
+              <LiveTimeRow ts={meetDate!.getTime()} dir="until" />
             </div>
           ) : (
             <div className="my-auto py-4">
@@ -1208,7 +1218,7 @@ export function HomeTab({
         </div>
 
         <div className="flex items-center justify-between gap-2 rounded-2xl bg-plum/55 px-3 py-1.5 ring-1 ring-white/10">
-          <span className="shrink-0 text-[11px] text-lilac/55">Анимация:</span>
+          <span className="shrink-0 text-xs text-lilac/55">Анимация:</span>
           <div className="flex flex-wrap items-center justify-end gap-1">
             {(
               [
@@ -1256,7 +1266,7 @@ export function HomeTab({
       <div
         role="tablist"
         aria-label="Разделы главной"
-        className="grid grid-cols-3 gap-1 rounded-2xl bg-ink/75 p-1 ring-1 ring-white/10 backdrop-blur"
+        className="grid grid-cols-3 gap-1 rounded-2xl bg-ink/75 p-1 ring-1 ring-white/10"
       >
         <button
           type="button"
@@ -1328,7 +1338,7 @@ export function HomeTab({
           <span className="relative z-10 truncate">Хотелки</span>
           {activeWishCount > 0 && (
             <span
-              className={`relative z-10 rounded-full px-1.5 py-0.2 text-[10px] font-bold ${
+              className={`relative z-10 rounded-full px-1.5 py-0.2 text-xs font-bold ${
                 view === 'wishes' ? 'bg-ink/20 text-ink' : 'bg-white/10 text-gold'
               }`}
             >
@@ -1353,14 +1363,14 @@ export function HomeTab({
 
             {/* 2. Её статус */}
             {partnerVibe && (
-              <section className="flex items-center justify-between gap-3 rounded-3xl bg-plum/75 px-4 py-3 ring-1 ring-coral/40 backdrop-blur">
+              <section className="flex items-center justify-between gap-3 rounded-3xl bg-plum/75 px-4 py-3 ring-1 ring-coral/40">
                 <div className="flex min-w-0 items-center gap-2.5">
                   <span className="relative flex h-2.5 w-2.5 shrink-0">
                     <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
                     <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-400" />
                   </span>
                   <div className="min-w-0">
-                    <p className="text-[11px] text-lilac/60">Сейчас у второй половинки ♥</p>
+                    <p className="text-xs text-lilac/60">Сейчас у второй половинки ♥</p>
                     <p className="truncate text-sm font-semibold text-lilac">{partnerVibe.mode}</p>
                   </div>
                 </div>
@@ -1380,12 +1390,22 @@ export function HomeTab({
             <section className={card + ' grid gap-3.5'}>
               <div className="flex items-center justify-between">
                 <p className="font-hand text-3xl text-coral">🎨 Наши каракули</p>
-                <span className="text-[11px] text-lilac/50">вкладка «Холст»</span>
+                {onOpenDraw ? (
+                  <button
+                    type="button"
+                    onClick={onOpenDraw}
+                    className="rounded-full bg-white/5 px-3 py-1.5 text-xs text-lilac/80 ring-1 ring-white/10 transition hover:text-gold active:scale-95"
+                  >
+                    Открыть «Холст» →
+                  </button>
+                ) : (
+                  <span className="text-xs text-lilac/60">вкладка «Холст»</span>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="grid gap-1.5 rounded-2xl bg-ink/55 p-2.5 ring-1 ring-coral/25">
-                  <span className="truncate text-center text-[11px] font-semibold text-coral">
+                  <span className="truncate text-center text-xs font-semibold text-coral">
                     От партнёра ♥
                   </span>
                   {partnerDoodleUrl ? (
@@ -1408,14 +1428,14 @@ export function HomeTab({
                       />
                     </button>
                   ) : (
-                    <div className="grid aspect-square w-full place-items-center rounded-xl border border-dashed border-white/15 bg-[#1A1128]/60 p-2 text-center text-[11px] text-lilac/45">
+                    <div className="grid aspect-square w-full place-items-center rounded-xl border border-dashed border-white/15 bg-[#1A1128]/60 p-2 text-center text-xs text-lilac/60">
                       Ждём рисунок ♥
                     </div>
                   )}
                 </div>
 
                 <div className="grid gap-1.5 rounded-2xl bg-ink/55 p-2.5 ring-1 ring-gold/25">
-                  <span className="truncate text-center text-[11px] font-semibold text-gold">
+                  <span className="truncate text-center text-xs font-semibold text-gold">
                     От меня
                   </span>
                   {myDoodleUrl ? (
@@ -1438,7 +1458,7 @@ export function HomeTab({
                       />
                     </button>
                   ) : (
-                    <div className="grid aspect-square w-full place-items-center rounded-xl border border-dashed border-white/15 bg-[#1A1128]/60 p-2 text-center text-[11px] text-lilac/45">
+                    <div className="grid aspect-square w-full place-items-center rounded-xl border border-dashed border-white/15 bg-[#1A1128]/60 p-2 text-center text-xs text-lilac/60">
                       Пока пусто ✨
                     </div>
                   )}
@@ -1452,7 +1472,7 @@ export function HomeTab({
                     <span>Наша общая каракуля</span>
                   </span>
                   {sharedDoodle?.author && (
-                    <span className="text-[11px] text-lilac/55">
+                    <span className="text-xs text-lilac/55">
                       {sharedDoodle.author === me ? 'обновил(а) ты' : 'обновил(а) партнёр ♥'}
                     </span>
                   )}
@@ -1484,7 +1504,7 @@ export function HomeTab({
                     </div>
                   </button>
                 ) : (
-                  <div className="grid place-items-center rounded-xl border border-dashed border-white/15 bg-[#1A1128]/50 py-6 text-center text-xs text-lilac/50">
+                  <div className="grid place-items-center rounded-xl border border-dashed border-white/15 bg-[#1A1128]/50 py-6 text-center text-xs text-lilac/60">
                     Общий холст пока пуст — начните рисовать вдвоём во вкладке «Холст» 🎨
                   </div>
                 )}
@@ -1529,13 +1549,13 @@ export function HomeTab({
               <div>
                 <p className="font-hand text-4xl leading-none text-gold">Хотелки и планы</p>
                 {wishlist.length > 0 && (
-                  <p className="mt-1 text-[11px] text-lilac/55">
+                  <p className="mt-1 text-xs text-lilac/55">
                     выполнено {doneWishCount} из {wishlist.length}
                   </p>
                 )}
               </div>
               <div className="flex items-center gap-2">
-                <span className="hidden text-[11px] text-lilac/45 sm:inline">игры и фильмы</span>
+                <span className="hidden text-xs text-lilac/60 sm:inline">игры и фильмы</span>
                 <button
                   type="button"
                   onClick={spinRoulette}
@@ -1612,7 +1632,7 @@ export function HomeTab({
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-gold">
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold uppercase tracking-wider text-gold">
                         🎉 Выпало · {WISH_CATS[activeWinner.cat].emoji} {WISH_CATS[activeWinner.cat].single}
                       </span>
                       <p className="mt-0.5 text-base font-semibold text-lilac">{activeWinner.text}</p>
@@ -1621,7 +1641,7 @@ export function HomeTab({
                       type="button"
                       onClick={() => setWinnerId(null)}
                       aria-label="Закрыть результат"
-                      className="rounded-full p-1 text-lilac/50 hover:text-lilac"
+                      className="rounded-full p-1 text-lilac/60 hover:text-lilac"
                     >
                       <X size={15} />
                     </button>
@@ -1665,7 +1685,7 @@ export function HomeTab({
 
             {watchingWishes.length > 0 && (
               <div className="grid gap-2">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-coral">▶ Сейчас смотрим / проходим</p>
+                <p className="text-xs font-semibold uppercase tracking-wider text-coral">▶ Сейчас смотрим / проходим</p>
                 {watchingWishes.map((w) => {
                   const u = unitOf(w.cat);
                   const mine = myPos(w);
@@ -1678,7 +1698,7 @@ export function HomeTab({
                         <p className="min-w-0 text-sm font-semibold text-lilac">
                           {WISH_CATS[w.cat].emoji} {w.text}
                         </p>
-                        <label className="flex shrink-0 items-center gap-1 text-[10px] text-lilac/50">
+                        <label className="flex shrink-0 items-center gap-1 text-xs text-lilac/60">
                           всего
                           <input
                             key={`${w.id}:${w.total ?? 0}`}
@@ -1691,7 +1711,7 @@ export function HomeTab({
                             onBlur={(e) => {
                               if (String(w.total ?? '') !== e.target.value) setTotal(w.id, e.target.value);
                             }}
-                            className="w-11 rounded-lg bg-ink/70 px-1.5 py-0.5 text-center text-[11px] text-lilac ring-1 ring-white/10 outline-none focus:ring-gold/60"
+                            className="w-11 rounded-lg bg-ink/70 px-1.5 py-0.5 text-center text-xs text-lilac ring-1 ring-white/10 outline-none focus:ring-gold/60"
                           />
                         </label>
                       </div>
@@ -1701,7 +1721,7 @@ export function HomeTab({
                         { label: 'Половинка', n: her, color: 'bg-coral' },
                       ].map((r) => (
                         <div key={r.label} className="grid gap-1">
-                          <div className="flex items-center justify-between text-[11px] text-lilac/75">
+                          <div className="flex items-center justify-between text-xs text-lilac/75">
                             <span>{r.label}</span>
                             <span className="font-semibold text-lilac">
                               {r.n}
@@ -1717,7 +1737,7 @@ export function HomeTab({
                       ))}
 
                       {lead !== 0 && (
-                        <p className="text-[11px] text-lilac/60">
+                        <p className="text-xs text-lilac/60">
                           {lead > 0
                             ? `Ты убежал(а) вперёд на ${lead} ${u} — не спойлери 🤫`
                             : `Половинка впереди на ${-lead} ${u} — догоняй 🏃`}
@@ -1801,7 +1821,7 @@ export function HomeTab({
             </div>
 
             {visibleWishes.length === 0 ? (
-              <p className="py-3 text-center text-xs text-lilac/50">Пока пусто — добавьте первую идею ✨</p>
+              <p className="py-3 text-center text-xs text-lilac/60">Пока пусто — добавьте первую идею ✨</p>
             ) : (
               <div className="grid gap-1.5">
                 {visibleWishes.map((w) => {
@@ -1830,11 +1850,11 @@ export function HomeTab({
                         {w.done && <Check size={14} />}
                       </button>
                       <span className="text-sm">{WISH_CATS[w.cat].emoji}</span>
-                      <span className={`min-w-0 flex-1 text-sm ${w.done ? 'line-through text-lilac/50' : 'text-lilac'}`}>
+                      <span className={`min-w-0 flex-1 text-sm ${w.done ? 'line-through text-lilac/60' : 'text-lilac'}`}>
                         {w.text}
                       </span>
                       {w.done && avg !== null && (
-                        <span className="shrink-0 rounded-full bg-coral/20 px-2 py-0.5 text-[11px] font-semibold text-coral">♥ {avg}</span>
+                        <span className="shrink-0 rounded-full bg-coral/20 px-2 py-0.5 text-xs font-semibold text-coral">♥ {avg}</span>
                       )}
                       {!w.done && trackable(w) && (
                         <button
@@ -1842,7 +1862,7 @@ export function HomeTab({
                           onClick={() => startWish(w.id)}
                           aria-label="Начать"
                           title="Начать смотреть/проходить"
-                          className="flex shrink-0 items-center gap-1 rounded-full bg-white/10 px-2 py-1 text-[11px] text-lilac transition hover:bg-coral/30 active:scale-95"
+                          className="flex shrink-0 items-center gap-1 rounded-full bg-white/10 px-2 py-1 text-xs text-lilac transition hover:bg-coral/30 active:scale-95"
                         >
                           <Play size={10} />
                           Начать
@@ -1858,7 +1878,7 @@ export function HomeTab({
                       </button>
                       {w.done && trackable(w) && (
                         <div className="flex w-full items-center gap-1 pl-[34px]">
-                          <span className="mr-1 text-[10px] text-lilac/45">твоя оценка</span>
+                          <span className="mr-1 text-xs text-lilac/60">твоя оценка</span>
                           {[1, 2, 3, 4, 5].map((n) => (
                             <button
                               key={n}
@@ -1893,7 +1913,7 @@ export function HomeTab({
           >
             <div className="flex items-center justify-between">
               <p className="font-hand text-3xl text-gold">{zoomDoodle.title}</p>
-              <button
+              <button aria-label="Закрыть"
                 type="button"
                 onClick={() => setZoomDoodle(null)}
                 className="rounded-full p-2 text-lilac/70 ring-1 ring-white/15 hover:text-lilac"
@@ -1919,7 +1939,7 @@ export function HomeTab({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setDatesOpen(false)}
-            className="fixed inset-0 z-[70] flex items-end justify-center bg-black/70 p-3 backdrop-blur-xs sm:items-center"
+            className="fixed inset-0 z-[70] flex items-end justify-center bg-black/70 p-3 sm:items-center"
           >
             <motion.div
               initial={{ y: 36, opacity: 0 }}

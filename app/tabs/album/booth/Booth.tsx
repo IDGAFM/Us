@@ -12,6 +12,7 @@ import { StripMetaEditor, extractWeatherCities, type BoothTrack } from './StripM
 import { isEggAt, parsePet, stageInfo } from '../../pets/logic';
 import type { PetLook } from '../../pets/petBitmap';
 import { LAYOUTS, THEMES, esc, isDone, parseStrips, uid, type Strip, type StripMode, type ThemeId } from './types';
+import { askConfirm, notifyError } from '../../../components/Feedback';
 
 interface Props {
   me: string;
@@ -99,7 +100,7 @@ export function Booth({ me, cfg, sb, tracks, reloadCfg, sync, notify, toAlbum }:
     if (deleted.current.has(id)) return false;
     const { error } = await sb.from('settings').upsert({ key, value: JSON.stringify(next) });
     if (error) {
-      alert('Не сохранилось: ' + error.message);
+      notifyError('Не сохранилось: ' + error.message);
       return false;
     }
     await reloadCfg();
@@ -161,7 +162,7 @@ export function Booth({ me, cfg, sb, tracks, reloadCfg, sync, notify, toAlbum }:
         paths.forEach((p) => bmCache.delete(p));
       }
       setFailed({ shoot: mode, shots });
-      alert('Не загрузилось: ' + ((e as { message?: string })?.message || e));
+      notifyError('Не загрузилось: ' + ((e as { message?: string })?.message || e));
     }
     setBusy('');
   };
@@ -174,14 +175,14 @@ export function Booth({ me, cfg, sb, tracks, reloadCfg, sync, notify, toAlbum }:
   };
 
   const remove = async (s: Strip) => {
-    if (!confirm('Удалить ленту вместе с кадрами?')) return;
+    if (!(await askConfirm({ title: 'Удалить ленту?', text: 'Кадры тоже удалятся, вернуть их не получится.', ok: 'Удалить', danger: true }))) return;
     setBusy('Удаляю…');
     deleted.current.add(s.id);
     // сначала запись, потом файлы: иначе при ошибке останется лента без фото
     const { error } = await sb.from('settings').delete().eq('key', 'booth:' + s.id);
     if (error) {
       deleted.current.delete(s.id);
-      alert('Не удалилось: ' + error.message);
+      notifyError('Не удалилось: ' + error.message);
     } else {
       setEditId(null);
       await removeMedia([...s.left, ...s.right]).catch(() => {});
@@ -212,7 +213,7 @@ export function Booth({ me, cfg, sb, tracks, reloadCfg, sync, notify, toAlbum }:
         <div className="flex flex-wrap items-center justify-center gap-2 rounded-2xl bg-coral/15 p-3 text-sm ring-1 ring-coral/40">
           <span>Кадры не загрузились, но они ещё здесь.</span>
           <button disabled={!!busy} onClick={() => void onShotsDone(failed.shots, failed.shoot)} className={chip + ' bg-coral font-semibold text-ink'}>Повторить</button>
-          <button disabled={!!busy} onClick={() => confirm('Выбросить эти кадры?') && setFailed(null)} className={chip}>Выбросить</button>
+          <button disabled={!!busy} onClick={async () => { if (await askConfirm({ title: 'Выбросить эти кадры?', text: 'Они не загрузились, второй раз сделать такие же не получится.', ok: 'Выбросить', danger: true })) setFailed(null); }} className={chip}>Выбросить</button>
         </div>
       )}
 
@@ -228,7 +229,7 @@ export function Booth({ me, cfg, sb, tracks, reloadCfg, sync, notify, toAlbum }:
             const mine = s.by === me;
             return (
               <div key={s.id} className="grid content-start gap-2 rounded-2xl bg-plum/60 p-2 ring-1 ring-white/10">
-                <button disabled={!done} onClick={() => setEditId(s.id)} className="block text-left">
+                <button aria-label="Открыть ленту" disabled={!done} onClick={() => setEditId(s.id)} className="block text-left">
                   <StripCanvas sb={sb} data={s} scale={0.7} />
                 </button>
                 {done ? (
@@ -261,7 +262,7 @@ export function Booth({ me, cfg, sb, tracks, reloadCfg, sync, notify, toAlbum }:
               ] as const).map((m) => (
                 <button key={m.id} onClick={() => setKind(m.id)} aria-pressed={kind === m.id} className={`grid justify-items-center gap-0.5 rounded-2xl px-2 py-2.5 ring-1 ring-white/15 active:scale-95 ${kind === m.id ? 'bg-lilac text-ink' : ''}`}>
                   <span className="flex items-center gap-1.5 text-sm font-semibold">{m.id === 'together' && <Heart size={14} />}{m.label}</span>
-                  <span className="text-[11px] opacity-70">{m.hint}</span>
+                  <span className="text-xs opacity-70">{m.hint}</span>
                 </button>
               ))}
             </div>

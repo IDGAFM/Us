@@ -667,7 +667,7 @@ export function RoomScene({
         </div>
       )}
       {room === 'bath' && mess > 0 && (
-        <span className="pointer-events-none absolute right-2 bottom-1 z-[5] rounded-full bg-black/45 px-2 py-0.5 text-[10px] text-lilac/90">
+        <span className="pointer-events-none absolute right-2 bottom-1 z-[5] rounded-full bg-black/45 px-2 py-0.5 text-xs text-lilac/90">
           🧹 нажми на кучку, чтобы убрать
         </span>
       )}
@@ -679,7 +679,7 @@ export function RoomScene({
             e.stopPropagation();
             onPuddle();
           }}
-          className="absolute bottom-3 left-[14%] z-[5] flex items-center gap-1 rounded-full bg-sky-300/25 px-2.5 py-1 text-[11px] font-medium text-sky-100 ring-1 ring-sky-200/50 active:scale-90"
+          className="absolute bottom-3 left-[14%] z-[5] flex items-center gap-1 rounded-full bg-sky-300/25 px-2.5 py-1 text-xs font-medium text-sky-100 ring-1 ring-sky-200/50 active:scale-90"
         >
           <span className="text-lg">💦</span>
           <span>Лужица! Убрать</span>

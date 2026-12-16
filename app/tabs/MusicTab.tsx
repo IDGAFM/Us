@@ -708,19 +708,19 @@ export function MusicTab({
                 : 'bg-gold/55 shadow-[0_0_5px_rgba(255,209,102,0.5)]'
             }`}
           />
-          <span className="text-[9px] font-bold uppercase tracking-[0.16em] text-gold/80">
+          <span className="text-xs font-bold uppercase tracking-[0.16em] text-gold/80">
             33⅓ RPM · OUR VINYL
           </span>
         </div>
 
         <div className="flex items-center gap-1">
           {isDeckSod && (
-            <span className="rounded-full bg-gold/20 px-2 py-0.5 text-[10px] font-semibold text-gold ring-1 ring-gold/35">
+            <span className="rounded-full bg-gold/20 px-2 py-0.5 text-xs font-semibold text-gold ring-1 ring-gold/35">
               ✨ Песня дня
             </span>
           )}
           {isDeckNowPlaying && (
-            <span className="rounded-full bg-coral/20 px-2 py-0.5 text-[10px] font-semibold text-coral ring-1 ring-coral/35">
+            <span className="rounded-full bg-coral/20 px-2 py-0.5 text-xs font-semibold text-coral ring-1 ring-coral/35">
               🎧 В эфире
             </span>
           )}
@@ -752,7 +752,7 @@ export function MusicTab({
               aria-hidden
               className="pointer-events-none absolute inset-y-0 left-0 w-2 bg-gradient-to-r from-black/55 via-white/10 to-transparent"
             />
-            <span className="pointer-events-none absolute bottom-1.5 left-1.5 rounded bg-black/60 px-1 py-0.2 text-[8px] font-bold tracking-wider text-gold/90">
+            <span className="pointer-events-none absolute bottom-1.5 left-1.5 rounded bg-black/60 px-1 py-0.2 text-xs font-bold tracking-wider text-gold/90">
               SIDE A
             </span>
           </div>
@@ -848,7 +848,7 @@ export function MusicTab({
                 {deckTrack.title}
               </p>
 
-              <p className="mt-0.5 truncate text-[11px] text-lilac/60">
+              <p className="mt-0.5 truncate text-xs text-lilac/60">
                 {isDeckSod && songOfDay?.note
                   ? `«${songOfDay.note}»`
                   : deckTrack.note || deckTrack.badge || 'В нашей фонотеке'}
@@ -908,7 +908,7 @@ export function MusicTab({
           ) : (
             <div>
               <p className="font-hand text-2xl leading-none text-gold">Фонотека пуста</p>
-              <p className="mt-1 text-[11px] leading-snug text-lilac/65">
+              <p className="mt-1 text-xs leading-snug text-lilac/65">
                 Добавь первый трек сверху, и пластинка оживёт ✨
               </p>
             </div>
@@ -925,18 +925,18 @@ export function MusicTab({
               {[1, 2, 3, 4, 5].map((n) => {
                 const active = (myDeckRating?.hearts || 0) >= n;
                 return (
-                  <button
+                  <button aria-label={`Оценить на ${n} из 5`}
                     key={n}
                     type="button"
                     onClick={() => rateTrack(deckTrack.id, { hearts: n })}
-                    className="p-0.5 outline-none transition active:scale-125"
+                    className="p-1.5 outline-none transition active:scale-125"
                   >
                     <Heart size={15} className={active ? 'fill-coral text-coral' : 'text-lilac/35'} />
                   </button>
                 );
               })}
               {partnerDeckRating && (
-                <span className="ml-1.5 rounded-full bg-black/45 px-2 py-0.2 text-[10px] text-coral ring-1 ring-white/10">
+                <span className="ml-1.5 rounded-full bg-black/45 px-2 py-0.2 text-xs text-coral ring-1 ring-white/10">
                   ♥ {partnerDeckRating.hearts}/5
                 </span>
               )}
@@ -948,7 +948,7 @@ export function MusicTab({
                 type="button"
                 disabled={npBusy}
                 onClick={() => toggleNowPlaying(deckTrack.id)}
-                className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold outline-none transition active:scale-95 ${
+                className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold outline-none transition active:scale-95 ${
                   isDeckNowPlaying
                     ? 'bg-coral text-ink shadow-sm'
                     : 'bg-black/40 text-coral ring-1 ring-coral/40 hover:ring-coral'
@@ -961,7 +961,7 @@ export function MusicTab({
               <button
                 type="button"
                 onClick={() => openSodPicker(deckTrack.id, deckTrack.title)}
-                className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold outline-none transition active:scale-95 ${
+                className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold outline-none transition active:scale-95 ${
                   isDeckSod
                     ? 'bg-gold text-ink shadow-sm'
                     : 'bg-black/40 text-gold ring-1 ring-gold/40 hover:ring-gold'
@@ -980,7 +980,7 @@ export function MusicTab({
                 key={tg}
                 type="button"
                 onClick={() => rateTrack(deckTrack.id, { tag: tg })}
-                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] outline-none transition ${
+                className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs outline-none transition ${
                   myDeckRating?.tag === tg
                     ? 'bg-coral font-semibold text-ink'
                     : 'bg-black/40 text-lilac/75 ring-1 ring-white/10 hover:text-lilac'
@@ -1037,7 +1037,7 @@ export function MusicTab({
               <span className="font-hand text-3xl text-gold">
                 {playlists.some((x) => x.id === editingPl.id) ? 'Настроить плейлист' : 'Новый плейлист'}
               </span>
-              <button
+              <button aria-label="Закрыть"
                 type="button"
                 onClick={() => setEditingPl(null)}
                 className="rounded-full p-1 text-lilac/60 outline-none hover:text-lilac"
@@ -1104,7 +1104,7 @@ export function MusicTab({
                 </span>
                 {pl.tracks.length > 6 && (
                   <input
-                    className="w-full rounded-full bg-ink/60 px-3 py-1 text-xs text-lilac ring-1 ring-white/15 outline-none placeholder:text-lilac/40 focus:ring-coral sm:w-44"
+                    className="w-full rounded-full bg-ink/60 px-3 py-1 text-xs text-lilac ring-1 ring-white/15 outline-none placeholder:text-lilac/55 focus:ring-coral sm:w-44"
                     placeholder="Поиск трека…"
                     value={trackQuery}
                     onChange={(e) => setTrackQuery(e.target.value)}
@@ -1134,7 +1134,7 @@ export function MusicTab({
                       </div>
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium text-lilac">{item.title}</p>
-                        <p className="truncate text-xs text-lilac/50">{item.note || item.badge || 'В списке'}</p>
+                        <p className="truncate text-xs text-lilac/60">{item.note || item.badge || 'В списке'}</p>
                       </div>
                       <span
                         className={`grid h-6 w-6 shrink-0 place-items-center rounded-full transition ${
@@ -1283,7 +1283,7 @@ export function MusicTab({
                         isCurrent ? 'bg-coral/20 ring-1 ring-coral/60' : 'bg-ink/45 hover:bg-ink/75'
                       }`}
                     >
-                      <span className="w-4 shrink-0 text-center text-xs tabular-nums text-lilac/45">
+                      <span className="w-4 shrink-0 text-center text-xs tabular-nums text-lilac/60">
                         {isCurrent ? '♪' : idx + 1}
                       </span>
                       <div className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-xl bg-plum">
@@ -1473,14 +1473,14 @@ export function MusicTab({
         <div
           role="tablist"
           aria-label="Разделы музыки"
-          className="grid min-w-0 flex-1 grid-cols-3 gap-0.5 rounded-2xl bg-ink/75 p-1 ring-1 ring-white/10 backdrop-blur"
+          className="grid min-w-0 flex-1 grid-cols-3 gap-0.5 rounded-2xl bg-ink/75 p-1 ring-1 ring-white/10"
         >
           <button
             type="button"
             role="tab"
             aria-selected={sub === 'all'}
             onClick={() => setSub('all')}
-            className={`relative flex items-center justify-center gap-1 rounded-xl py-2 text-[11px] font-semibold outline-none transition sm:text-xs ${
+            className={`relative flex items-center justify-center gap-1 rounded-xl py-2 text-xs font-semibold outline-none transition sm:text-xs ${
               sub === 'all' ? 'text-ink' : 'text-lilac/65 hover:text-lilac'
             }`}
           >
@@ -1500,7 +1500,7 @@ export function MusicTab({
             role="tab"
             aria-selected={sub === 'playlists'}
             onClick={() => setSub('playlists')}
-            className={`relative flex items-center justify-center gap-1 rounded-xl py-2 text-[11px] font-semibold outline-none transition sm:text-xs ${
+            className={`relative flex items-center justify-center gap-1 rounded-xl py-2 text-xs font-semibold outline-none transition sm:text-xs ${
               sub === 'playlists' ? 'text-ink' : 'text-lilac/65 hover:text-lilac'
             }`}
           >
@@ -1515,7 +1515,7 @@ export function MusicTab({
             <span className="relative z-10">Плейлисты</span>
             {playlists.length > 0 && (
               <span
-                className={`relative z-10 rounded-full px-1 py-0.2 text-[9px] font-bold ${
+                className={`relative z-10 rounded-full px-1 py-0.2 text-xs font-bold ${
                   sub === 'playlists' ? 'bg-ink/20 text-ink' : 'bg-white/10 text-gold'
                 }`}
               >
@@ -1529,7 +1529,7 @@ export function MusicTab({
             role="tab"
             aria-selected={sub === 'top'}
             onClick={() => setSub('top')}
-            className={`relative flex items-center justify-center gap-1 rounded-xl py-2 text-[11px] font-semibold outline-none transition sm:text-xs ${
+            className={`relative flex items-center justify-center gap-1 rounded-xl py-2 text-xs font-semibold outline-none transition sm:text-xs ${
               sub === 'top' ? 'text-ink' : 'text-lilac/65 hover:text-lilac'
             }`}
           >
@@ -1544,7 +1544,7 @@ export function MusicTab({
             <span className="relative z-10">Топ</span>
             {topTracks.length > 0 && (
               <span
-                className={`relative z-10 rounded-full px-1 py-0.2 text-[9px] font-bold ${
+                className={`relative z-10 rounded-full px-1 py-0.2 text-xs font-bold ${
                   sub === 'top' ? 'bg-ink/20 text-ink' : 'bg-white/10 text-gold'
                 }`}
               >
@@ -1557,7 +1557,7 @@ export function MusicTab({
         <button
           type="button"
           onClick={() => setAdding((v) => !v)}
-          className={`flex h-9 shrink-0 items-center gap-1 rounded-2xl px-2.5 text-[11px] font-semibold outline-none transition active:scale-95 sm:px-3.5 sm:text-xs ${
+          className={`flex h-9 shrink-0 items-center gap-1 rounded-2xl px-2.5 text-xs font-semibold outline-none transition active:scale-95 sm:px-3.5 sm:text-xs ${
             adding ? 'bg-plum text-lilac ring-1 ring-white/20' : 'bg-coral text-ink shadow-md shadow-coral/20'
           }`}
         >
@@ -1568,7 +1568,7 @@ export function MusicTab({
 
       {/* Живой эфир партнёра */}
       {partnerLiveTrack && (
-        <section className="flex items-center justify-between gap-3 rounded-3xl bg-plum/75 px-3.5 py-2.5 ring-1 ring-gold/40 backdrop-blur">
+        <section className="flex items-center justify-between gap-3 rounded-3xl bg-plum/75 px-3.5 py-2.5 ring-1 ring-gold/40">
           <div className="flex min-w-0 items-center gap-2.5">
             <div className="relative grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-xl bg-ink/70 ring-1 ring-white/15">
               {coverSrc(partnerLiveTrack.cover) ? (
@@ -1578,7 +1578,7 @@ export function MusicTab({
               )}
             </div>
             <div className="min-w-0">
-              <p className="flex items-center gap-1 text-[10px] font-medium text-gold">
+              <p className="flex items-center gap-1 text-xs font-medium text-gold">
                 <Headphones size={11} />
                 <span>Сейчас играет у второй половинки ♥</span>
               </p>
@@ -1616,7 +1616,7 @@ export function MusicTab({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setSodDraft(null)}
-            className="fixed inset-0 z-[90] grid place-items-center bg-black/65 p-4 backdrop-blur-xs"
+            className="fixed inset-0 z-[90] grid place-items-center bg-black/65 p-4"
           >
             <motion.div
               ref={sodRef}
@@ -1631,7 +1631,7 @@ export function MusicTab({
                   <p className="font-hand text-3xl text-gold">Песня дня</p>
                   <p className="truncate text-xs text-lilac/75">{sodDraft.title}</p>
                 </div>
-                <button
+                <button aria-label="Закрыть"
                   type="button"
                   onClick={() => setSodDraft(null)}
                   className="shrink-0 rounded-full p-1 text-lilac/60 outline-none hover:text-lilac"
@@ -1646,7 +1646,7 @@ export function MusicTab({
                     key={preset}
                     type="button"
                     onClick={() => setSodNote(preset)}
-                    className={`rounded-full px-2.5 py-1 text-[11px] outline-none transition ${
+                    className={`rounded-full px-2.5 py-1 text-xs outline-none transition ${
                       sodNote === preset
                         ? 'bg-coral font-semibold text-ink'
                         : 'bg-ink/60 text-lilac/75 ring-1 ring-white/10 hover:text-lilac'
@@ -1846,7 +1846,7 @@ export function MusicTab({
                         <p className={`truncate text-sm font-semibold ${isCurrent ? 'text-gold' : 'text-lilac'}`}>
                           {track.title}
                         </p>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-lilac/60">
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-lilac/60">
                           <span>
                             ты {myHearts} · партнёр {partnerHearts}
                           </span>

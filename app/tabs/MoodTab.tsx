@@ -2143,7 +2143,7 @@ export function MoodTab({ me }: { me: string }) {
             whileTap={{ scale: 0.93 }}
             disabled={pulseCooldown}
             onClick={sendWarmPulse}
-            className={`flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-semibold outline-none transition ${
+            className={`flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold outline-none transition ${
               pulseCooldown
                 ? 'bg-white/10 text-lilac/55'
                 : 'bg-gradient-to-r from-coral to-[#FF8EA8] text-ink shadow-md shadow-coral/25'
@@ -2157,8 +2157,8 @@ export function MoodTab({ me }: { me: string }) {
         {/* Две карточки: Партнёр и Я */}
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           {/* Карточка партнёра */}
-          <div className="flex flex-col justify-between gap-2.5 overflow-hidden rounded-2xl bg-black/35 p-3.5 ring-1 ring-coral/35 backdrop-blur-xs">
-            <div className="flex items-center justify-between gap-2 text-[11px] text-lilac/60">
+          <div className="flex flex-col justify-between gap-2.5 overflow-hidden rounded-2xl bg-black/35 p-3.5 ring-1 ring-coral/35">
+            <div className="flex items-center justify-between gap-2 text-xs text-lilac/60">
               <span className="flex items-center gap-1.5 font-semibold text-coral">
                 <span className="h-1.5 w-1.5 rounded-full bg-coral" />
                 <span>Партнёр ♥</span>
@@ -2216,7 +2216,7 @@ export function MoodTab({ me }: { me: string }) {
                         className="h-full w-full object-cover"
                       />
                       {partnerVibe.caption && (
-                        <div className="absolute inset-x-0 bottom-0 line-clamp-2 bg-gradient-to-t from-black/90 via-black/65 to-transparent px-1.5 pb-1 pt-2.5 text-center text-[10px] font-medium leading-tight text-white">
+                        <div className="absolute inset-x-0 bottom-0 line-clamp-2 bg-gradient-to-t from-black/90 via-black/65 to-transparent px-1.5 pb-1 pt-2.5 text-center text-xs font-medium leading-tight text-white">
                           {partnerVibe.caption}
                         </div>
                       )}
@@ -2251,13 +2251,13 @@ export function MoodTab({ me }: { me: string }) {
                 )}
               </>
             ) : (
-              <p className="my-auto py-4 text-xs text-lilac/45">Ждём статус от второй половинки…</p>
+              <p className="my-auto py-4 text-xs text-lilac/60">Ждём статус от второй половинки…</p>
             )}
           </div>
 
           {/* Моя карточка */}
-          <div className="flex flex-col justify-between gap-2.5 overflow-hidden rounded-2xl bg-black/35 p-3.5 ring-1 ring-white/12 backdrop-blur-xs">
-            <div className="flex items-center justify-between gap-2 text-[11px] text-lilac/60">
+          <div className="flex flex-col justify-between gap-2.5 overflow-hidden rounded-2xl bg-black/35 p-3.5 ring-1 ring-white/12">
+            <div className="flex items-center justify-between gap-2 text-xs text-lilac/60">
               <span className="shrink-0 font-semibold text-lilac">Твой вайб</span>
               <div className="flex min-w-0 items-center gap-1.5">
                 <button
@@ -2265,7 +2265,7 @@ export function MoodTab({ me }: { me: string }) {
                   disabled={vibeUploading}
                   onClick={toggleVibeVoice}
                   title="Записать голосовое до 12 сек"
-                  className={`flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ring-1 outline-none transition disabled:opacity-45 ${
+                  className={`flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 outline-none transition disabled:opacity-45 ${
                     voiceRecording
                       ? 'animate-pulse bg-red-500 text-white ring-red-400'
                       : 'bg-gold/15 text-gold ring-gold/40 hover:bg-gold/25'
@@ -2279,7 +2279,7 @@ export function MoodTab({ me }: { me: string }) {
                   type="button"
                   disabled={vibeUploading}
                   onClick={() => setCamOpen((o) => !o)}
-                  className="flex shrink-0 items-center gap-1 rounded-full bg-coral/20 px-2.5 py-0.5 text-[11px] font-semibold text-coral ring-1 ring-coral/40 outline-none transition hover:bg-coral/30 disabled:opacity-45"
+                  className="flex shrink-0 items-center gap-1 rounded-full bg-coral/20 px-2.5 py-0.5 text-xs font-semibold text-coral ring-1 ring-coral/40 outline-none transition hover:bg-coral/30 disabled:opacity-45"
                 >
                   <Camera size={12} />
                   <span>{camOpen ? 'Закрыть' : hasMyVisual ? 'Переснять' : 'Камера'}</span>
@@ -2344,7 +2344,7 @@ export function MoodTab({ me }: { me: string }) {
                         removeLiveMedia();
                       }}
                       title="Убрать фото/кружок"
-                      className={`absolute z-10 grid h-5 w-5 place-items-center rounded-full bg-black/70 text-white/85 backdrop-blur-xs outline-none transition hover:bg-coral hover:text-ink ${
+                      className={`absolute z-10 grid h-5 w-5 place-items-center rounded-full bg-black/70 text-white/85 outline-none transition hover:bg-coral hover:text-ink ${
                         myVideoUrl ? 'right-1.5 top-1.5' : 'right-1 top-1'
                       }`}
                     >
@@ -2359,7 +2359,7 @@ export function MoodTab({ me }: { me: string }) {
                           setEditingCaption((v) => !v);
                         }}
                         title="Изменить подпись"
-                        className="absolute inset-x-0 bottom-0 z-10 flex items-center justify-center gap-1 bg-gradient-to-t from-black/90 via-black/65 to-transparent px-1.5 pb-1 pt-2.5 text-center text-[10px] font-medium leading-tight text-white/95 outline-none transition hover:text-gold"
+                        className="absolute inset-x-0 bottom-0 z-10 flex items-center justify-center gap-1 bg-gradient-to-t from-black/90 via-black/65 to-transparent px-1.5 pb-1 pt-2.5 text-center text-xs font-medium leading-tight text-white/95 outline-none transition hover:text-gold"
                       >
                         {myVibe.caption ? (
                           <span className="line-clamp-2 break-words">{myVibe.caption}</span>
@@ -2396,7 +2396,7 @@ export function MoodTab({ me }: { me: string }) {
                       placeholder="Подпись…"
                       className={inp + ' min-w-0 flex-1 !px-2.5 !py-1 text-xs'}
                     />
-                    <button
+                    <button aria-label="Сохранить подпись"
                       type="button"
                       onClick={saveInlineCaption}
                       className="shrink-0 rounded-xl bg-coral p-1.5 text-ink outline-none"
@@ -2448,10 +2448,10 @@ export function MoodTab({ me }: { me: string }) {
                           setBatteryDraft(lvl);
                           void saveVibe({ battery: lvl });
                         }}
-                        className={`rounded-full px-2 py-0.2 text-[10px] tabular-nums outline-none transition ${
+                        className={`rounded-full px-2 py-0.2 text-xs tabular-nums outline-none transition ${
                           batteryDraft === lvl
                             ? 'bg-gold/25 font-bold text-gold ring-1 ring-gold/40'
-                            : 'bg-white/5 text-lilac/50 hover:text-lilac'
+                            : 'bg-white/5 text-lilac/60 hover:text-lilac'
                         }`}
                       >
                         {lvl}%
@@ -2488,7 +2488,7 @@ export function MoodTab({ me }: { me: string }) {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -8 }}
               transition={{ duration: 0.22 }}
-              className="grid gap-3 rounded-2xl bg-black/55 p-3.5 ring-1 ring-coral/45 backdrop-blur-sm"
+              className="grid gap-3 rounded-2xl bg-black/55 p-3.5 ring-1 ring-coral/45"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1 rounded-full bg-white/5 p-1 ring-1 ring-white/10">
@@ -2519,7 +2519,7 @@ export function MoodTab({ me }: { me: string }) {
                 <div className="flex items-center gap-1.5">
                   {maskId !== 'none' && (
                     <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                      className={`rounded-full px-2 py-0.5 text-xs font-medium ${
                         faceTracked
                           ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-400/30'
                           : 'bg-white/5 text-lilac/55'
@@ -2533,7 +2533,7 @@ export function MoodTab({ me }: { me: string }) {
                     disabled={circleRecording || countdown !== null}
                     onClick={() => setTimerSec((t) => (t === 0 ? 3 : 0))}
                     title="Автоспуск 3 секунды"
-                    className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] ring-1 outline-none transition ${
+                    className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-xs ring-1 outline-none transition ${
                       timerSec === 3
                         ? 'bg-gold/25 font-semibold text-gold ring-gold/50'
                         : 'bg-white/5 text-lilac/80 ring-white/15 hover:text-lilac'
@@ -2546,7 +2546,7 @@ export function MoodTab({ me }: { me: string }) {
                     type="button"
                     disabled={circleRecording || countdown !== null}
                     onClick={() => setFacingMode((m) => (m === 'user' ? 'environment' : 'user'))}
-                    className="flex items-center gap-1 rounded-full bg-white/5 px-2.5 py-1 text-[11px] text-lilac/80 ring-1 ring-white/15 outline-none hover:text-lilac"
+                    className="flex items-center gap-1 rounded-full bg-white/5 px-2.5 py-1 text-xs text-lilac/80 ring-1 ring-white/15 outline-none hover:text-lilac"
                   >
                     <RefreshCw size={11} />
                     <span>{facingMode === 'user' ? 'Фронт' : 'Тыл'}</span>
@@ -2555,7 +2555,7 @@ export function MoodTab({ me }: { me: string }) {
                     <button
                       type="button"
                       onClick={() => fallbackFileRef.current?.click()}
-                      className="flex items-center gap-1 rounded-full bg-white/5 px-2.5 py-1 text-[11px] text-lilac/80 ring-1 ring-white/15 outline-none hover:text-lilac"
+                      className="flex items-center gap-1 rounded-full bg-white/5 px-2.5 py-1 text-xs text-lilac/80 ring-1 ring-white/15 outline-none hover:text-lilac"
                     >
                       <Upload size={11} />
                       <span>Файл</span>
@@ -2613,12 +2613,12 @@ export function MoodTab({ me }: { me: string }) {
                   )}
 
                   {circleRecording && (
-                    <div className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded-full bg-black/70 px-3 py-1 text-xs font-bold tabular-nums text-red-400 backdrop-blur-sm">
+                    <div className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded-full bg-black/70 px-3 py-1 text-xs font-bold tabular-nums text-red-400">
                       ● {formatSec(circleElapsed)} / 0:08
                     </div>
                   )}
                   {photoCaptionDraft.trim() && camMode === 'photo' && (
-                    <div className="pointer-events-none absolute inset-x-3 bottom-3 rounded-2xl bg-black/65 px-3 py-1.5 text-center text-xs font-medium text-white ring-1 ring-white/15 backdrop-blur-sm">
+                    <div className="pointer-events-none absolute inset-x-3 bottom-3 rounded-2xl bg-black/65 px-3 py-1.5 text-center text-xs font-medium text-white ring-1 ring-white/15">
                       {photoCaptionDraft.trim()}
                     </div>
                   )}
@@ -2727,7 +2727,7 @@ export function MoodTab({ me }: { me: string }) {
                   key={g.id}
                   type="button"
                   onClick={() => setVibeGroup(g.id)}
-                  className={`relative shrink-0 rounded-full px-2.5 py-1 text-[11px] outline-none transition ${
+                  className={`relative shrink-0 rounded-full px-2.5 py-1 text-xs outline-none transition ${
                     active ? 'font-semibold text-ink' : 'text-lilac/65 hover:text-lilac'
                   }`}
                 >
@@ -2784,7 +2784,7 @@ export function MoodTab({ me }: { me: string }) {
             <Sparkles size={15} className="text-gold" />
             <h3 className="font-hand text-2xl leading-none text-gold">Поделиться чувством</h3>
           </div>
-          <span className="text-[11px] text-lilac/50">двойной тап по сообщению = ❤️</span>
+          <span className="text-xs text-lilac/60">двойной тап по сообщению = ❤️</span>
         </div>
 
         <div className="flex items-center justify-between gap-1 overflow-x-auto py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -2829,7 +2829,7 @@ export function MoodTab({ me }: { me: string }) {
               <CornerUpLeft size={13} className="shrink-0 text-coral" />
               <span className="truncate">Ответ на: «{replyQuote}»</span>
             </div>
-            <button
+            <button aria-label="Убрать цитату"
               type="button"
               onClick={() => setReplyQuote(null)}
               className="shrink-0 rounded-full p-0.5 text-lilac/65 outline-none hover:text-lilac"
@@ -2884,7 +2884,7 @@ export function MoodTab({ me }: { me: string }) {
                   key={tab.id}
                   type="button"
                   onClick={() => setFeedFilter(tab.id)}
-                  className={`rounded-full px-2.5 py-1 text-[11px] font-semibold outline-none transition ${
+                  className={`rounded-full px-2.5 py-1 text-xs font-semibold outline-none transition ${
                     active ? 'bg-plum text-gold ring-1 ring-gold/30' : 'text-lilac/60 hover:text-lilac'
                   }`}
                 >
@@ -2918,7 +2918,7 @@ export function MoodTab({ me }: { me: string }) {
             return (
               <div key={m.id} className="grid gap-2">
                 {showDay && (
-                  <div className="my-1 flex items-center gap-3 text-[11px] font-medium text-lilac/50">
+                  <div className="my-1 flex items-center gap-3 text-xs font-medium text-lilac/60">
                     <span className="h-px flex-1 bg-gradient-to-r from-transparent via-white/15 to-transparent" />
                     <span className="rounded-full bg-white/5 px-2.5 py-0.5">{curDay}</span>
                     <span className="h-px flex-1 bg-gradient-to-r from-transparent via-white/15 to-transparent" />
@@ -2971,8 +2971,8 @@ export function MoodTab({ me }: { me: string }) {
                     <p className="whitespace-pre-wrap text-sm leading-relaxed">{parsed.text}</p>
 
                     <div
-                      className={`mt-1.5 flex items-center justify-between gap-3 text-[11px] ${
-                        mine ? 'text-ink/70' : 'text-lilac/50'
+                      className={`mt-1.5 flex items-center justify-between gap-3 text-xs ${
+                        mine ? 'text-ink/70' : 'text-lilac/60'
                       }`}
                     >
                       <span>
@@ -3006,7 +3006,7 @@ export function MoodTab({ me }: { me: string }) {
 
                         {mine && (
                           confirmDelMoodId === m.id ? (
-                            <span className="flex items-center gap-1 rounded-full bg-black/20 px-1.5 py-0.2 text-[10px] font-bold">
+                            <span className="flex items-center gap-1 rounded-full bg-black/20 px-1.5 py-0.2 text-xs font-bold">
                               <button
                                 type="button"
                                 onClick={() => removeMood(m.id)}

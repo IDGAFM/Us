@@ -461,7 +461,7 @@ export function RainGame({ good, onDone }: { good: string[]; onDone: (s: number)
           </div>
         )}
       </div>
-      <p className="mt-2 text-center text-[11px] text-lilac/60">
+      <p className="mt-2 text-center text-xs text-lilac/60">
         Режь свайпом, 3 фрукта подряд — комбо. 💣 не трогай, пропустишь 3 — конец
       </p>
     </>

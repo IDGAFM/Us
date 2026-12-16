@@ -60,7 +60,7 @@ export function PageSurface({ entries, editing, sel, busy, defaultStyle, reactio
                 {busy ? <Loader2 className="animate-spin" size={26} /> : <Plus size={30} />}
                 <span className="font-hand text-base leading-5 sm:text-2xl sm:leading-6">{busy || 'Добавить'}</span>
                 {!busy && (
-                  <span className="rounded-full bg-ink/10 px-2 py-0.5 text-[10px] font-medium text-ink/70 sm:text-xs">
+                  <span className="rounded-full bg-ink/10 px-2 py-0.5 text-xs font-medium text-ink/70 sm:text-xs">
                     {activeStyleMeta.badge} {activeStyleMeta.label}
                   </span>
                 )}
@@ -120,7 +120,7 @@ export function PageSurface({ entries, editing, sel, busy, defaultStyle, reactio
                   return (
                     <span
                       key={uid}
-                      className={`inline-flex max-w-full items-start gap-1 rounded-xl bg-[#1A1128]/90 px-2 py-0.5 text-[10px] leading-tight text-white shadow-md ring-1 backdrop-blur-sm sm:text-[11px] ${
+                      className={`inline-flex max-w-full items-start gap-1 rounded-xl bg-[#1A1128]/90 px-2 py-0.5 text-xs leading-tight text-white shadow-md ring-1 sm:text-xs ${
                         isMine ? 'ring-gold/55' : 'ring-coral/55'
                       }`}
                     >

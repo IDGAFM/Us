@@ -161,7 +161,7 @@ function WeatherBackdrop({ kind }: { kind: SkyKind }) {
               left: f.left,
               animation: `dw-snow ${f.dur} linear ${f.delay} infinite`,
             }}
-            className="absolute -top-2 text-[10px] text-sky-100/45 select-none"
+            className="absolute -top-2 text-xs text-sky-100/45 select-none"
           >
             ❄
           </span>
@@ -229,9 +229,9 @@ function WeatherCol({
       {theme && <WeatherBackdrop kind={theme.kind} />}
 
       <div className="relative z-10 flex items-center justify-between gap-1">
-        <span className="text-[11px] font-medium text-lilac/70">{who}</span>
+        <span className="text-xs font-medium text-lilac/70">{who}</span>
         {w && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-black/25 px-1.5 py-0.5 text-[10px] text-lilac/70 ring-1 ring-white/10">
+          <span className="inline-flex items-center gap-1 rounded-full bg-black/25 px-1.5 py-0.5 text-xs text-lilac/70 ring-1 ring-white/10">
             {isDay ? <Sun size={10} className="text-gold" /> : <Moon size={10} className="text-indigo-300" />}
             <span>{isDay ? 'День' : 'Ночь'}</span>
           </span>
@@ -270,29 +270,29 @@ function WeatherCol({
                 {fmtTemp(w.temp)}
               </span>
 
-              <span className="mt-0.5 line-clamp-1 text-[11px] text-lilac/75">{d.text}</span>
+              <span className="mt-0.5 line-clamp-1 text-xs text-lilac/75">{d.text}</span>
             </>
           ) : (
             <div className="grid h-24 place-items-center">
-              <Loader2 size={18} className="animate-spin text-lilac/50" />
+              <Loader2 size={18} className="animate-spin text-lilac/60" />
             </div>
           )}
         </div>
       ) : (
         <div className="relative z-10 my-4 grid justify-items-center gap-1.5">
           <div className="grid h-9 w-9 place-items-center rounded-full bg-white/5 ring-1 ring-dashed ring-white/20">
-            <MapPin size={15} className="text-lilac/45" />
+            <MapPin size={15} className="text-lilac/60" />
           </div>
           {onPickCity ? (
             <button
               type="button"
               onClick={onPickCity}
-              className="rounded-full bg-coral/20 px-2.5 py-1 text-[11px] font-medium text-coral ring-1 ring-coral/40 transition active:scale-95"
+              className="rounded-full bg-coral/20 px-2.5 py-1 text-xs font-medium text-coral ring-1 ring-coral/40 transition active:scale-95"
             >
               Указать город
             </button>
           ) : (
-            <span className="text-[11px] text-lilac/45">город не выбран</span>
+            <span className="text-xs text-lilac/60">город не выбран</span>
           )}
         </div>
       )}
@@ -301,7 +301,7 @@ function WeatherCol({
 }
 
 export function DistanceWeather({ me, cfg, reload }: Props) {
-  const now = useNow();
+  const now = useNow(15_000);
   const myKey = `city:${me}`;
   const myCity = useMemo(() => parseCity(cfg[myKey]), [cfg, myKey]);
   const partnerEntry = useMemo(
@@ -499,7 +499,7 @@ export function DistanceWeather({ me, cfg, reload }: Props) {
       {editing && (
         <div className="grid gap-2 rounded-2xl bg-ink/60 p-3 ring-1 ring-white/15">
           <div className="flex items-center gap-2 rounded-xl bg-black/35 px-3 ring-1 ring-white/15 focus-within:ring-gold/60">
-            <Search size={15} className="shrink-0 text-lilac/50" />
+            <Search size={15} className="shrink-0 text-lilac/60" />
             <input
               autoFocus
               value={q}
@@ -507,7 +507,7 @@ export function DistanceWeather({ me, cfg, reload }: Props) {
               placeholder={myCity ? `Сейчас: ${myCity.name}` : 'Твой город, например Астана'}
               className="w-full bg-transparent py-2 text-base text-lilac outline-none"
             />
-            {busy && <Loader2 size={15} className="animate-spin text-lilac/50" />}
+            {busy && <Loader2 size={15} className="animate-spin text-lilac/60" />}
           </div>
           {err && <p className="text-xs text-coral/90">{err}</p>}
           {res.map((c) => (
@@ -520,11 +520,11 @@ export function DistanceWeather({ me, cfg, reload }: Props) {
               <MapPin size={14} className="shrink-0 text-gold" />
               <span className="min-w-0 truncate">
                 {c.name}
-                {c.country ? <span className="text-lilac/50">, {c.country}</span> : null}
+                {c.country ? <span className="text-lilac/60">, {c.country}</span> : null}
               </span>
             </button>
           ))}
-          <p className="text-[11px] text-lilac/45">
+          <p className="text-xs text-lilac/60">
             Каждый выбирает свой город один раз. Точное местоположение телефона не используется.
           </p>
         </div>
@@ -536,14 +536,14 @@ export function DistanceWeather({ me, cfg, reload }: Props) {
       </div>
 
       {weatherCompare && (
-        <div className="flex items-center justify-center gap-1.5 rounded-full bg-white/5 px-3 py-1 text-center text-[11px] text-lilac/80 ring-1 ring-white/10">
+        <div className="flex items-center justify-center gap-1.5 rounded-full bg-white/5 px-3 py-1 text-center text-xs text-lilac/80 ring-1 ring-white/10">
           <Sparkles size={12} className="shrink-0 text-gold" />
           <span>{weatherCompare}</span>
         </div>
       )}
 
       {!partnerCity && myCity && (
-        <p className="text-center text-[11px] text-lilac/50">
+        <p className="text-center text-xs text-lilac/60">
           Вторая половинка тоже выбирает свой город здесь, и появится её погода.
         </p>
       )}
@@ -556,14 +556,14 @@ export function DistanceWeather({ me, cfg, reload }: Props) {
           }}
           className="grid gap-1.5 rounded-3xl p-3.5 text-center ring-1 ring-white/10"
         >
-          <div className="flex items-center justify-between gap-2 px-1 text-[11px] font-medium text-lilac/65">
+          <div className="flex items-center justify-between gap-2 px-1 text-xs font-medium text-lilac/65">
             <span className="max-w-[30%] truncate text-left">{myCity.name.split(',')[0]}</span>
 
             <button
               type="button"
               onClick={() => void cycleFlyDir()}
               title="Нажми, чтобы выбрать направление полёта"
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] ring-1 transition active:scale-95 ${
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs ring-1 transition active:scale-95 ${
                 flyDir !== 'neutral'
                   ? 'bg-coral/15 font-medium text-coral ring-coral/35'
                   : 'bg-white/5 text-lilac/65 ring-white/15 hover:text-lilac'
@@ -632,9 +632,9 @@ export function DistanceWeather({ me, cfg, reload }: Props) {
             <div className="mt-1 grid gap-1">
               <p className="text-xs text-lilac/85">
                 до встречи осталось <span className="font-bold text-gold">≈ {fmtKm(remainKm)} км</span>
-                <span className="ml-1.5 text-[11px] text-lilac/50">({Math.round(pct * 100)}%)</span>
+                <span className="ml-1.5 text-xs text-lilac/60">({Math.round(pct * 100)}%)</span>
               </p>
-              <p className="text-[10px] text-lilac/40">
+              <p className="text-xs text-lilac/60">
                 символический отсчёт: километры тают каждый день до даты встречи
               </p>
             </div>

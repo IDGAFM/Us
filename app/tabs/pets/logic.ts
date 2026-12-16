@@ -103,7 +103,7 @@ export const ROOM_ITEMS: { level: number; emoji: string; cls: string; text?: str
   {
     level: 7,
     emoji: '✨',
-    cls: 'inset-x-0 top-0.5 text-center text-[11px] tracking-[0.55em] text-gold/80',
+    cls: 'inset-x-0 top-0.5 text-center text-xs tracking-[0.55em] text-gold/80',
     text: '✦ ✧ ✦ ✧ ✦ ✧ ✦ ✧ ✦',
     anim: 'pet-twinkle 2.4s ease-in-out infinite',
   },

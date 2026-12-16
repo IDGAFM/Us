@@ -8,6 +8,7 @@ import { type Photo, type PhotoReaction, type PhotoReactions } from '../../share
 import { inp } from '../../shared/ui';
 import { urlCache } from '../../shared/utils';
 import { removeMedia, resolveUrls, uploadMedia } from '../../../lib/mediaStorage';
+import { notifyError } from '../../components/Feedback';
 
 const REACTIONS = ['❤️', '🥰', '🥺', '😂', '🔥', '🤍'] as const;
 
@@ -117,7 +118,7 @@ export function Viewer({
         voiceDur: rec.duration,
       });
     } catch (err: any) {
-      alert('Не удалось сохранить голосовое: ' + (err?.message || 'ошибка'));
+      notifyError('Не удалось сохранить голосовое: ' + (err?.message || 'ошибка'));
     }
     setVoiceBusy(false);
   };
@@ -149,7 +150,7 @@ export function Viewer({
       recCtrlRef.current = ctrl;
       setVoiceRec(true);
     } catch (err: any) {
-      alert(err?.message || 'Не удалось получить доступ к микрофону');
+      notifyError(err?.message || 'Не удалось получить доступ к микрофону');
     }
   };
 
@@ -281,13 +282,13 @@ export function Viewer({
           {(liveMyNote || partnerReact?.note) && (
             <div className="pointer-events-none absolute inset-x-2 bottom-2 flex flex-col items-center gap-1">
               {partnerReact?.note && (
-                <span className="inline-flex max-w-[92%] items-center gap-1.5 rounded-full bg-[#1A1128]/90 px-3 py-1 text-xs text-white shadow-lg ring-1 ring-coral/50 backdrop-blur-sm">
+                <span className="inline-flex max-w-[92%] items-center gap-1.5 rounded-full bg-[#1A1128]/90 px-3 py-1 text-xs text-white shadow-lg ring-1 ring-coral/50">
                   <span>{partnerReact.emoji}</span>
                   <span className="truncate">{partnerReact.note}</span>
                 </span>
               )}
               {liveMyNote && (
-                <span className="inline-flex max-w-[92%] items-center gap-1.5 rounded-full bg-[#1A1128]/90 px-3 py-1 text-xs text-white shadow-lg ring-1 ring-gold/55 backdrop-blur-sm">
+                <span className="inline-flex max-w-[92%] items-center gap-1.5 rounded-full bg-[#1A1128]/90 px-3 py-1 text-xs text-white shadow-lg ring-1 ring-gold/55">
                   <span>{myReact?.emoji || '❤️'}</span>
                   <span className="truncate">{liveMyNote}</span>
                 </span>
@@ -303,7 +304,7 @@ export function Viewer({
               <MessageCircle size={13} className="shrink-0 text-coral" />
               <span>Личные надписи, голосовые и реакции</span>
             </span>
-            {savedFlag && <span className="shrink-0 text-[11px] font-semibold text-emerald-400">Сохранено ✓</span>}
+            {savedFlag && <span className="shrink-0 text-xs font-semibold text-emerald-400">Сохранено ✓</span>}
           </div>
 
           <div className="grid gap-2 sm:grid-cols-2">
@@ -311,7 +312,7 @@ export function Viewer({
               <div className="flex items-start gap-2">
                 <span className="text-xl leading-none">{partnerReact?.emoji || '💭'}</span>
                 <div className="min-w-0 flex-1">
-                  <p className="text-[11px] font-medium text-coral">Партнёр ♥</p>
+                  <p className="text-xs font-medium text-coral">Партнёр ♥</p>
                   <p className="mt-0.5 whitespace-pre-wrap break-words text-xs text-lilac sm:text-sm">
                     {partnerReact?.note || (partnerReact ? 'Поставил(а) реакцию' : 'Пока без надписи')}
                   </p>
@@ -327,7 +328,7 @@ export function Viewer({
                 <span className="text-xl leading-none">{myReact?.emoji || '❤️'}</span>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
-                    <p className="text-[11px] font-medium text-gold">Твоя подпись на фото</p>
+                    <p className="text-xs font-medium text-gold">Твоя подпись на фото</p>
                     {onReact && myReact && (
                       <button
                         type="button"
@@ -338,7 +339,7 @@ export function Viewer({
                           setNoteDraft('');
                           onReact(p, null);
                         }}
-                        className="shrink-0 text-[11px] text-lilac/45 hover:text-coral"
+                        className="shrink-0 text-xs text-lilac/60 hover:text-coral"
                       >
                         убрать всё
                       </button>
@@ -454,7 +455,7 @@ export function Viewer({
           className={inp + ' !py-2 text-center font-hand text-xl sm:text-2xl'}
         />
 
-        <div className="flex items-center justify-between gap-2 text-xs text-lilac/50">
+        <div className="flex items-center justify-between gap-2 text-xs text-lilac/60">
           <span className="truncate">
             {new Date(p.created_at).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })}
             {p.author !== me ? ' ♥' : ''}

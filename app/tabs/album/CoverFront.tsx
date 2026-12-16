@@ -125,7 +125,7 @@ export function CoverFront({ photos: _photos, onOpen }: { photos: Photo[]; onOpe
         <div className="mt-4 flex flex-col items-center gap-2">
           <div className="flex items-center gap-3 text-gold/80">
             <span className="h-px w-8 bg-gradient-to-r from-transparent to-gold/60 sm:w-14" />
-            <span className="text-[11px] font-medium tracking-[0.22em] uppercase sm:text-xs">
+            <span className="text-xs font-medium tracking-[0.22em] uppercase sm:text-xs">
               нажми, чтобы открыть
             </span>
             <span className="h-px w-8 bg-gradient-to-l from-transparent to-gold/60 sm:w-14" />

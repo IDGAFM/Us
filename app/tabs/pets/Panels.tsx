@@ -29,7 +29,7 @@ export function FoodPanel({
             key={c.id}
             type="button"
             onClick={() => setTab(c.id)}
-            className={`flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] ring-1 transition active:scale-95 ${
+            className={`flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs ring-1 transition active:scale-95 ${
               tab === c.id ? 'bg-gold/25 font-semibold text-gold ring-gold/50' : 'bg-white/5 text-lilac/70 ring-white/10'
             }`}
           >
@@ -52,13 +52,13 @@ export function FoodPanel({
                 locked ? 'bg-black/25 opacity-55 ring-white/5' : 'bg-white/5 ring-white/10 hover:bg-white/10'
               }`}
             >
-              <span className="absolute top-1 right-1.5 text-[10px]">{f.cat === 'fav' ? '❤️' : dislike ? '🚫' : ''}</span>
+              <span className="absolute top-1 right-1.5 text-xs">{f.cat === 'fav' ? '❤️' : dislike ? '🚫' : ''}</span>
               <span className={`text-2xl ${locked ? 'grayscale' : ''}`}>{locked ? '🔒' : f.emoji}</span>
               <span className="px-0.5 text-center font-medium leading-tight text-lilac">{f.label}</span>
               {locked ? (
-                <span className="text-[10px] text-lilac/50">Ур. {f.minLevel}</span>
+                <span className="text-xs text-lilac/60">Ур. {f.minLevel}</span>
               ) : (
-                <span className="text-[10px] text-gold">
+                <span className="text-xs text-gold">
                   +{dislike ? Math.round(f.hunger * 0.5) : f.hunger}%
                   {f.teeth >= 6 ? ' 🦷↑' : f.teeth <= -8 ? ' 🦷↓' : ''}
                 </span>
@@ -67,7 +67,7 @@ export function FoodPanel({
           );
         })}
       </div>
-      <p className="text-[10px] text-lilac/45">❤️ любимое · 🚫 не любит · 🦷 влияет на зубки · от еды и питья хочется в туалет</p>
+      <p className="text-xs text-lilac/60">❤️ любимое · 🚫 не любит · 🦷 влияет на зубки · от еды и питья хочется в туалет</p>
     </div>
   );
 }
@@ -98,7 +98,7 @@ export function WardrobePanel({
             key={id}
             type="button"
             onClick={() => setTab(id)}
-            className={`rounded-xl py-1.5 text-[11px] ring-1 transition active:scale-95 ${
+            className={`rounded-xl py-1.5 text-xs ring-1 transition active:scale-95 ${
               tab === id ? 'bg-coral/20 font-semibold text-lilac ring-coral/50' : 'bg-white/5 text-lilac/65 ring-white/10'
             }`}
           >
@@ -117,24 +117,24 @@ export function WardrobePanel({
               type="button"
               disabled={!owned}
               onClick={() => (tab === 'outfit' ? onOutfit(it.id as OutfitId) : onAccessory(it.id as AccessoryId))}
-              className={`grid justify-items-center gap-0.5 rounded-xl px-1 py-2 text-[11px] ring-1 transition ${
+              className={`grid justify-items-center gap-0.5 rounded-xl px-1 py-2 text-xs ring-1 transition ${
                 active
                   ? 'bg-coral/20 font-semibold text-lilac ring-coral/50'
                   : owned
                     ? 'bg-white/5 text-lilac/80 ring-white/10 active:scale-95'
-                    : 'bg-black/25 text-lilac/40 ring-white/5'
+                    : 'bg-black/25 text-lilac/60 ring-white/5'
               }`}
             >
               <span className="text-xl">{owned ? it.emoji : '🔒'}</span>
               <span className="text-center leading-tight">{it.label}</span>
               {!owned && (
-                <span className="text-[9px] text-lilac/50">{w ? `найти: ${w.emoji} ${w.title}` : `Ур. ${it.minLevel}`}</span>
+                <span className="text-xs text-lilac/60">{w ? `найти: ${w.emoji} ${w.title}` : `Ур. ${it.minLevel}`}</span>
               )}
             </button>
           );
         })}
       </div>
-      <p className="text-[10px] text-lilac/45">Часть вещей можно только найти на прогулках 🎁 — загляни в каждую локацию</p>
+      <p className="text-xs text-lilac/60">Часть вещей можно только найти на прогулках 🎁 — загляни в каждую локацию</p>
     </div>
   );
 }
@@ -150,7 +150,7 @@ export function WalkPicker({
 }) {
   return (
     <div className="grid gap-2 rounded-2xl bg-ink/65 p-2.5 ring-1 ring-gold/30">
-      <p className="text-[11px] text-lilac/60">🌤️ Куда пойдём гулять? Погода и время суток — как у вас сейчас</p>
+      <p className="text-xs text-lilac/60">🌤️ Куда пойдём гулять? Погода и время суток — как у вас сейчас</p>
       <div className="grid grid-cols-2 gap-2">
         {WALKS.map((w) => {
           const seen = pet.visited.includes(w.id);
@@ -169,20 +169,20 @@ export function WalkPicker({
                 <span className="text-2xl">{w.emoji}</span>
                 <span className="grid">
                   <span className="text-xs font-semibold text-lilac">{w.title}</span>
-                  <span className="text-[10px] text-lilac/55">{w.hint}</span>
+                  <span className="text-xs text-lilac/55">{w.hint}</span>
                 </span>
               </span>
-              <span className="flex flex-wrap gap-x-2 text-[10px] text-lilac/60">
+              <span className="flex flex-wrap gap-x-2 text-xs text-lilac/60">
                 <span>⚡−{w.cost.energy}</span>
                 <span>🛁−{w.cost.hygiene}</span>
                 {w.teethHit ? <span>🦷−{w.teethHit}</span> : null}
               </span>
-              <span className="flex flex-wrap gap-x-2 text-[10px]">
+              <span className="flex flex-wrap gap-x-2 text-xs">
                 {seen ? <span className="text-emerald-300">✅ были</span> : <span className="text-gold">✨ новое +XP</span>}
                 {left.length > 0 && <span className="text-lilac/55">🎁 {left.map((f) => f.emoji).join('')}</span>}
                 {cozy && <span className="text-coral">👗 в тему</span>}
               </span>
-              {partnerLoc === w.id && <span className="absolute top-1 right-1.5 text-[10px] text-coral">💞 зовёт</span>}
+              {partnerLoc === w.id && <span className="absolute top-1 right-1.5 text-xs text-coral">💞 зовёт</span>}
             </button>
           );
         })}
@@ -207,7 +207,7 @@ export function StatPill({
   const pct = Math.round(value);
   return (
     <div className="grid gap-1 rounded-2xl bg-black/25 p-2.5 ring-1 ring-white/10">
-      <div className="flex items-center justify-between text-[11px]">
+      <div className="flex items-center justify-between text-xs">
         <span className="flex items-center gap-1 text-lilac/75">
           <span>{icon}</span>
           <span>{label}</span>

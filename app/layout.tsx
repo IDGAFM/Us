@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { Manrope, Caveat } from 'next/font/google';
 import './globals.css';
+import { FeedbackHost } from './components/Feedback';
 
 const ui = Manrope({ subsets: ['latin', 'cyrillic'], variable: '--f-ui' });
 const hand = Caveat({ subsets: ['latin', 'cyrillic'], variable: '--f-hand' });
@@ -34,7 +35,10 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="ru">
       <head>{sbUrl && <link rel="preconnect" href={sbUrl} crossOrigin="anonymous" />}</head>
-      <body className={`${ui.variable} ${hand.variable} font-sans min-h-screen`}>{children}</body>
+      <body className={`${ui.variable} ${hand.variable} font-sans min-h-dvh`}>
+        {children}
+        <FeedbackHost />
+      </body>
     </html>
   );
 }

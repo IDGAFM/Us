@@ -1,7 +1,7 @@
 'use client';
 import dynamic from 'next/dynamic';
 import { useEffect, useMemo, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import {
   Flower2,
   Gamepad2,
@@ -21,6 +21,7 @@ import { sb } from '../lib/supabase';
 import { MiniPlayer, Surprise, usePlayer, type ExtraTrack } from './extras';
 import { ListenTogether } from './ListenTogether';
 import { Login } from './components/Login';
+import { signOutUs } from './shared/auth';
 import { useLive } from './shared/hooks';
 import { type Song, type Tab } from './shared/types';
 import { sourceBadge, urlCache } from './shared/utils';
@@ -60,6 +61,12 @@ const CycleTab = dynamic(() => chunk(() => import('./tabs/CycleTab')).then((m) =
 const MusicTab = dynamic(() => chunk(() => import('./tabs/MusicTab')).then((m) => m.MusicTab), { ssr: false, loading: tabLoading });
 const PetsTab = dynamic(() => chunk(() => import('./tabs/PetsTab')).then((m) => m.PetsTab), { ssr: false, loading: tabLoading });
 const GameTab = dynamic(() => chunk(() => import('./tabs/GameTab')).then((m) => m.GameTab), { ssr: false, loading: tabLoading });
+
+const TABS: Tab[] = ['home', 'album', 'music', 'mood', 'cycle', 'draw', 'pet', 'game'];
+const tabFromHash = (): Tab => {
+  const h = typeof location === 'undefined' ? '' : location.hash.replace('#', '');
+  return (TABS as string[]).includes(h) ? (h as Tab) : 'home';
+};
 
 type IdleWindow = Window & {
   requestIdleCallback?: (cb: () => void) => number;
@@ -159,6 +166,21 @@ export default function App() {
     return () => clearTimeout(t);
   }, [ready]);
 
+  // Вкладка живёт в адресе (#album, #mood…): работает кнопка/жест «Назад», обновление не сбрасывает раздел
+  useEffect(() => {
+    const sync = () => {
+      setTab(tabFromHash());
+      setDrawerOpen(false);
+    };
+    sync();
+    window.addEventListener('popstate', sync);
+    window.addEventListener('hashchange', sync);
+    return () => {
+      window.removeEventListener('popstate', sync);
+      window.removeEventListener('hashchange', sync);
+    };
+  }, []);
+
   // Закрытие шторки по Escape
   useEffect(() => {
     if (!drawerOpen) return undefined;
@@ -190,7 +212,7 @@ export default function App() {
   if (!ready) {
     return (
       <main
-        className="grid min-h-screen place-items-center"
+        className="grid min-h-dvh place-items-center"
         style={{
           paddingTop: 'env(safe-area-inset-top)',
           paddingBottom: 'env(safe-area-inset-bottom)',
@@ -234,13 +256,21 @@ export default function App() {
 
   const isMoreActive = moreTabs.some((t) => t.id === tab);
 
+  const activeMore = moreTabs.find((t) => t.id === tab);
+  const MoreIcon = activeMore?.Icon ?? LayoutGrid;
+
   const selectTab = (next: Tab) => {
-    setTab(next);
     setDrawerOpen(false);
+    if (next === tab) return;
+    try {
+      history.pushState(null, '', next === 'home' ? location.pathname + location.search : `#${next}`);
+    } catch {}
+    setTab(next);
+    window.scrollTo({ top: 0 });
   };
 
   return (
-    <>
+    <MotionConfig reducedMotion="user">
       <main
         className={`mx-auto w-full min-w-0 overflow-x-clip px-3 sm:px-6 ${
           tab === 'album' ? 'max-w-[1440px]' : 'max-w-2xl'
@@ -262,6 +292,8 @@ export default function App() {
               setSurpriseKey((k) => k + 1);
             }}
             pl={pl}
+            onOpenPets={() => selectTab('pet')}
+            onOpenDraw={() => selectTab('draw')}
           />
         )}
         {tab === 'album' && <AlbumTab me={s.user.id} />}
@@ -288,24 +320,34 @@ export default function App() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setDrawerOpen(false)}
-            className="fixed inset-0 z-[60] flex items-end justify-center bg-black/65 backdrop-blur-xs"
+            className="fixed inset-0 z-[60] flex items-end justify-center bg-black/65"
           >
             <motion.div
               initial={{ y: '100%' }}
               animate={{ y: 0 }}
               exit={{ y: '100%' }}
               transition={{ type: 'spring', stiffness: 400, damping: 36 }}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Наше пространство"
+              drag="y"
+              dragConstraints={{ top: 0, bottom: 0 }}
+              dragElastic={{ top: 0, bottom: 0.5 }}
+              onDragEnd={(_, info) => {
+                if (info.offset.y > 80 || info.velocity.y > 500) setDrawerOpen(false);
+              }}
               onClick={(e) => e.stopPropagation()}
               className="w-full max-w-md rounded-t-[2rem] bg-[#1E1430] px-4 pt-4 ring-1 ring-white/15"
               style={{ paddingBottom: 'calc(5.75rem + env(safe-area-inset-bottom))' }}
             >
+              <div aria-hidden className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/20" />
               <div className="mb-3 flex items-center justify-between px-1">
                 <span className="font-hand text-3xl leading-none text-lilac">Наше пространство</span>
                 <button
                   type="button"
                   onClick={() => setDrawerOpen(false)}
                   aria-label="Закрыть меню"
-                  className="rounded-full p-1.5 text-lilac/60 hover:text-lilac"
+                  className="rounded-full p-2 text-lilac/60 hover:text-lilac"
                 >
                   <X size={20} />
                 </button>
@@ -330,7 +372,7 @@ export default function App() {
                       </span>
                       <div>
                         <p className="text-sm font-semibold text-lilac">{title}</p>
-                        <p className="mt-0.5 text-[11px] leading-snug text-lilac/55">{desc}</p>
+                        <p className="mt-0.5 text-xs leading-snug text-lilac/55">{desc}</p>
                       </div>
                     </button>
                   );
@@ -339,8 +381,8 @@ export default function App() {
 
               <button
                 type="button"
-                onClick={() => sb.auth.signOut()}
-                className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl bg-white/5 py-2.5 text-xs text-lilac/55 ring-1 ring-white/10 transition hover:text-coral"
+                onClick={() => void signOutUs()}
+                className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl bg-white/5 py-3 text-sm text-lilac/55 ring-1 ring-white/10 transition hover:text-coral"
               >
                 <LogOut size={14} />
                 <span>Выйти из аккаунта</span>
@@ -376,7 +418,7 @@ export default function App() {
                 type="button"
                 onClick={() => selectTab(id)}
                 aria-current={on ? 'page' : undefined}
-                className="relative flex h-13 flex-col items-center justify-center gap-0.5 transition active:scale-90"
+                className="relative flex min-h-[3.25rem] flex-col items-center justify-center gap-0.5 transition active:scale-90"
               >
                 {on && (
                   <motion.span
@@ -388,9 +430,9 @@ export default function App() {
                 <Ic
                   size={20}
                   strokeWidth={on ? 2.25 : 1.7}
-                  className={`relative transition-colors ${on ? 'text-coral' : 'text-lilac/50'}`}
+                  className={`relative transition-colors ${on ? 'text-coral' : 'text-lilac/60'}`}
                 />
-                <span className={`relative text-[10px] font-medium ${on ? 'text-coral' : 'text-lilac/45'}`}>
+                <span className={`relative text-xs font-medium ${on ? 'text-coral' : 'text-lilac/60'}`}>
                   {name}
                 </span>
               </button>
@@ -400,9 +442,10 @@ export default function App() {
           <button
             type="button"
             onClick={() => setDrawerOpen((v) => !v)}
-            aria-label="Ещё"
+            aria-label={activeMore ? `${activeMore.title}. Другие разделы` : 'Ещё'}
+            aria-haspopup="dialog"
             aria-expanded={drawerOpen}
-            className="relative flex h-13 flex-col items-center justify-center gap-0.5 transition active:scale-90"
+            className="relative flex min-h-[3.25rem] flex-col items-center justify-center gap-0.5 transition active:scale-90"
           >
             {(drawerOpen || isMoreActive) && (
               <motion.span
@@ -411,23 +454,23 @@ export default function App() {
                 transition={{ type: 'spring', stiffness: 400, damping: 32 }}
               />
             )}
-            <LayoutGrid
+            <MoreIcon
               size={20}
               strokeWidth={drawerOpen || isMoreActive ? 2.25 : 1.7}
               className={`relative transition-colors ${
-                drawerOpen || isMoreActive ? 'text-coral' : 'text-lilac/50'
+                drawerOpen || isMoreActive ? 'text-coral' : 'text-lilac/60'
               }`}
             />
             <span
-              className={`relative text-[10px] font-medium ${
-                drawerOpen || isMoreActive ? 'text-coral' : 'text-lilac/45'
+              className={`relative text-xs font-medium ${
+                drawerOpen || isMoreActive ? 'text-coral' : 'text-lilac/60'
               }`}
             >
-              Ещё
+              {activeMore ? activeMore.title : 'Ещё'}
             </span>
           </button>
         </div>
       </nav>
-    </>
+    </MotionConfig>
   );
 }

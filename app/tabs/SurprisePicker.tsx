@@ -105,14 +105,14 @@ function ScenarioGlyph({ id, emoji, active }: { id: string; emoji: string; activ
       return (
         <>
           <motion.span
-            className="pointer-events-none absolute bottom-1.5 left-2.5 text-[9px] text-pink-200/80"
+            className="pointer-events-none absolute bottom-1.5 left-2.5 text-xs text-pink-200/80"
             animate={{ y: [0, -18], opacity: [0, 0.9, 0] }}
             transition={{ duration: 2.1, repeat: Infinity, ease: 'easeOut' }}
           >
             ♥
           </motion.span>
           <motion.span
-            className="pointer-events-none absolute bottom-2 right-2.5 text-[8px] text-amber-200/80"
+            className="pointer-events-none absolute bottom-2 right-2.5 text-xs text-amber-200/80"
             animate={{ y: [0, -16], opacity: [0, 0.9, 0] }}
             transition={{ duration: 2.1, delay: 0.9, repeat: Infinity, ease: 'easeOut' }}
           >
@@ -177,7 +177,7 @@ function ScenarioGlyph({ id, emoji, active }: { id: string; emoji: string; activ
       return (
         <>
           <motion.span
-            className="pointer-events-none absolute right-2 top-2 text-[9px] text-indigo-200"
+            className="pointer-events-none absolute right-2 top-2 text-xs text-indigo-200"
             animate={{ opacity: [0.2, 1, 0.2], scale: [0.8, 1.25, 0.8] }}
             transition={{ duration: 2.4, repeat: Infinity }}
           >
@@ -338,7 +338,7 @@ export function SurprisePicker({ open, tracks, onClose, onPick }: Props) {
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <p className="font-hand text-3xl leading-none text-coral">Какой сюрприз?</p>
-                    <p className="mt-1 text-[11px] text-lilac/55">
+                    <p className="mt-1 text-xs text-lilac/55">
                       {SCENARIOS.length} разных историй · выбери или жми случайный
                     </p>
                   </div>
@@ -389,7 +389,7 @@ export function SurprisePicker({ open, tracks, onClose, onPick }: Props) {
                         <span className="flex items-center gap-1.5">
                           <span className="truncate text-[15px] font-semibold text-lilac">{s.label}</span>
                           {wasRecent && (
-                            <span className="shrink-0 rounded-full bg-white/10 px-1.5 py-0.5 text-[10px] font-medium text-lilac/60">
+                            <span className="shrink-0 rounded-full bg-white/10 px-1.5 py-0.5 text-xs font-medium text-lilac/60">
                               недавно
                             </span>
                           )}
@@ -401,7 +401,7 @@ export function SurprisePicker({ open, tracks, onClose, onPick }: Props) {
                           {s.acts.map((a, i) => (
                             <span
                               key={i}
-                              className="inline-flex items-center gap-0.5 rounded-full bg-black/25 px-2 py-0.5 text-[10px] text-lilac/75 ring-1 ring-white/10"
+                              className="inline-flex items-center gap-0.5 rounded-full bg-black/25 px-2 py-0.5 text-xs text-lilac/75 ring-1 ring-white/10"
                             >
                               <span>{ACT_META[a.type].icon}</span>
                               <span>{ACT_META[a.type].label}</span>
@@ -431,7 +431,7 @@ export function SurprisePicker({ open, tracks, onClose, onPick }: Props) {
 
               {/* Нижняя панель: компактные настройки + кнопки запуска */}
               <div
-                className="grid shrink-0 gap-2.5 border-t border-white/10 bg-[#180f29]/95 px-4 pt-3 backdrop-blur"
+                className="grid shrink-0 gap-2.5 border-t border-white/10 bg-[#180f29]/95 px-4 pt-3"
                 style={{ paddingBottom: 'max(env(safe-area-inset-bottom), 14px)' }}
               >
                 <button
@@ -442,13 +442,13 @@ export function SurprisePicker({ open, tracks, onClose, onPick }: Props) {
                   <span className="flex min-w-0 items-center gap-1.5 truncate">
                     <Settings2 size={13} className="shrink-0 text-gold" />
                     <span className="truncate">{selectedTrackTitle}</span>
-                    <span className="shrink-0 text-lilac/40">·</span>
+                    <span className="shrink-0 text-lilac/60">·</span>
                     <span className="shrink-0">{photos ? '🖼 с фото' : 'без фото'}</span>
                   </span>
                   {optsOpen ? (
-                    <ChevronDown size={15} className="shrink-0 text-lilac/50" />
+                    <ChevronDown size={15} className="shrink-0 text-lilac/60" />
                   ) : (
-                    <ChevronUp size={15} className="shrink-0 text-lilac/50" />
+                    <ChevronUp size={15} className="shrink-0 text-lilac/60" />
                   )}
                 </button>
 

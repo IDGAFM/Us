@@ -125,7 +125,7 @@ const LAYOUT: Record<number, { w: number; xs: number[] }> = {
 
 export function PetWidget({ cfg, music = false, onOpen }: Props) {
   ensureStyles();
-  const now = useNow();
+  const now = useNow(10_000);
   const slots = useMemo(() => parseSlots(cfg), [cfg.pet_state, cfg.pet_state_2, cfg.pet_state_3]);
   const list = livePets(slots);
   // Питомцев ещё нет (не усыновили) — виджет не показываем
@@ -149,7 +149,7 @@ export function PetWidget({ cfg, music = false, onOpen }: Props) {
   return (
     <Wrap
       {...(onOpen ? { type: 'button' as const, onClick: onOpen } : {})}
-      className="pw-card group relative flex w-full items-center gap-3 overflow-hidden rounded-3xl bg-plum/75 p-2.5 text-left ring-1 ring-gold/25 backdrop-blur transition-transform duration-200 active:scale-[0.985]"
+      className="pw-card group relative flex w-full items-center gap-3 overflow-hidden rounded-3xl bg-plum/75 p-2.5 text-left ring-1 ring-gold/25 transition-transform duration-200 active:scale-[0.985]"
     >
       <div
         aria-hidden
@@ -182,7 +182,7 @@ export function PetWidget({ cfg, music = false, onOpen }: Props) {
               {/* значок состояния над головой */}
               {!inf.egg && (
                 <span className="pw-anim absolute -top-1 right-0 z-[3] grid h-4 w-4 place-items-center rounded-full bg-white/90 shadow" style={{ animation: `pw-float 2.2s ${EASE} ${j * 0.3}s infinite`, display: inf.pet.sleeping || inf.hungry || inf.dirty || inf.happy ? undefined : 'none' }}>
-                  {inf.pet.sleeping ? <span className="font-hand text-[11px] leading-none font-bold text-indigo-500">z</span> : inf.hungry ? <Bowl className="h-2.5 w-2.5 text-[#C0663A]" /> : inf.dirty ? <Drop className="h-2.5 w-2.5 text-sky-500" /> : <Heart className="h-2.5 w-2.5 text-[#FF6B8B]" />}
+                  {inf.pet.sleeping ? <span className="font-hand text-xs leading-none font-bold text-indigo-500">z</span> : inf.hungry ? <Bowl className="h-2.5 w-2.5 text-[#C0663A]" /> : inf.dirty ? <Drop className="h-2.5 w-2.5 text-sky-500" /> : <Heart className="h-2.5 w-2.5 text-[#FF6B8B]" />}
                 </span>
               )}
               <div className="pw-anim relative h-full w-full" style={showHP ? { animation: `pw-bob ${0.9 + j * 0.07}s ${EASE} infinite`, transformOrigin: '50% 92%', willChange: 'transform' } : undefined}>
@@ -218,10 +218,10 @@ export function PetWidget({ cfg, music = false, onOpen }: Props) {
             <div className="flex items-center justify-between gap-2">
               <p className="truncate font-hand text-2xl leading-none text-coral">{first.pet.name}</p>
               {!first.egg && (
-                <span className="shrink-0 rounded-full bg-ink/70 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-gold ring-1 ring-gold/20">ур. {first.live.level}</span>
+                <span className="shrink-0 rounded-full bg-ink/70 px-2 py-0.5 text-xs font-semibold tracking-wide text-gold ring-1 ring-gold/20">ур. {first.live.level}</span>
               )}
             </div>
-            <p className="flex items-center gap-1.5 truncate text-[11px] text-lilac/70">
+            <p className="flex items-center gap-1.5 truncate text-xs text-lilac/70">
               <span className="pw-anim h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: first.dot, boxShadow: `0 0 8px ${first.dot}`, animation: `pw-low 2.4s ${EASE} infinite` }} />
               <span className="truncate">{first.status}</span>
             </p>
@@ -244,7 +244,7 @@ export function PetWidget({ cfg, music = false, onOpen }: Props) {
               {infos.map((inf, j) => (
                 <div key={j} className="flex items-center gap-1.5">
                   <span className="pw-anim h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: inf.dot, boxShadow: `0 0 6px ${inf.dot}`, animation: `pw-low 2.4s ${EASE} infinite` }} />
-                  <span className="w-14 shrink-0 truncate text-[11px] font-semibold text-lilac/90">{inf.pet.name}</span>
+                  <span className="w-14 shrink-0 truncate text-xs font-semibold text-lilac/90">{inf.pet.name}</span>
                   {inf.egg ? (
                     <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/10">
                       <div className="h-full rounded-full" style={{ width: `${Math.round(inf.eggProgress * 100)}%`, background: 'linear-gradient(90deg,#FFD58A,#FF9F7A)' }} />
@@ -264,7 +264,7 @@ export function PetWidget({ cfg, music = false, onOpen }: Props) {
       </div>
 
       {onOpen && (
-        <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0 text-lilac/40 transition-transform duration-300 group-hover:translate-x-0.5" aria-hidden>
+        <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0 text-lilac/60 transition-transform duration-300 group-hover:translate-x-0.5" aria-hidden>
           <path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       )}

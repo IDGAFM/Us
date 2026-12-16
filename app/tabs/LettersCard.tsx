@@ -15,6 +15,7 @@ import { card } from '../shared/ui';
 import { urlCache } from '../shared/utils';
 import { useAlbumPhotos } from '../surprise/usePhotos';
 import { STICKER_PACK, stickerUrl, uid } from './album/booth/types';
+import { askConfirm } from '../components/Feedback';
 
 /* Письма лежат в таблице settings: key = "letter:<id>", value = JSON (см. Letter).
    photos — пути фото ИЗ АЛЬБОМА (сами фото не копируются и не удаляются вместе с письмом),
@@ -188,7 +189,7 @@ export function LettersCard({ me, cfg, reload, pl }: Props) {
   };
 
   const remove = async (l: Letter) => {
-    if (!confirm('Удалить письмо?')) return;
+    if (!(await askConfirm({ title: 'Удалить письмо?', text: 'Это нельзя отменить.', ok: 'Удалить', danger: true }))) return;
     // удаляем только свою загруженную картинку; фото из альбома не трогаем
     if (l.img && l.img.startsWith('b2:letters/')) await removeMedia([l.img]);
     await sb.from('settings').delete().eq('key', 'letter:' + l.id);
@@ -228,7 +229,7 @@ export function LettersCard({ me, cfg, reload, pl }: Props) {
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className={`block truncate text-sm ${isNew ? 'font-bold text-lilac' : 'text-lilac/85'}`}>{l.title || 'Без названия'}</span>
-                  <span className="block truncate text-[11px] text-lilac/50">
+                  <span className="block truncate text-xs text-lilac/60">
                     {mine ? (l.openedAt ? 'ты написал(а) · прочитано ✓' : 'ты написал(а) · ещё не открыто') : isNew ? 'новое письмо' : 'от второй половинки'} · {dateStr(l.at)}
                     {extras && ` · ${extras}`}
                   </span>
@@ -303,7 +304,7 @@ function SongChip({ pl, trackId, theme }: { pl: Player; trackId: string; theme: 
   const current = pl.track?.id === trackId;
   const playing = current && pl.playing;
   return (
-    <button
+    <button aria-label={playing ? 'Пауза' : 'Слушать'}
       onClick={() => (current ? pl.toggle() : pl.playById(trackId))}
       className="flex items-center gap-2 rounded-full px-3.5 py-2 text-left text-sm font-semibold active:scale-95"
       style={{ background: theme.accent, color: '#fff' }}
@@ -444,7 +445,7 @@ function PhotoPicker({ selected, onChange, onClose }: { selected: string[]; onCh
         <div className="min-h-0 overflow-y-auto px-4 pb-3">
           {loading ? (
             <div className="grid place-items-center py-10">
-              <Loader2 className="animate-spin text-lilac/50" />
+              <Loader2 className="animate-spin text-lilac/60" />
             </div>
           ) : photos.length === 0 ? (
             <p className="py-8 text-center text-sm text-lilac/55">В альбоме пока нет фото</p>
@@ -453,10 +454,10 @@ function PhotoPicker({ selected, onChange, onClose }: { selected: string[]; onCh
               {photos.map((p) => {
                 const k = sel.indexOf(p.path);
                 return (
-                  <button key={p.id} onClick={() => toggle(p.path)} className={`relative aspect-square overflow-hidden rounded-xl ring-2 ${k >= 0 ? 'ring-gold' : 'ring-transparent'}`}>
+                  <button aria-label="Выбрать фото" aria-pressed={k >= 0} key={p.id} onClick={() => toggle(p.path)} className={`relative aspect-square overflow-hidden rounded-xl ring-2 ${k >= 0 ? 'ring-gold' : 'ring-transparent'}`}>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={p.url} alt="" loading="lazy" draggable={false} className="h-full w-full object-cover" />
-                    {k >= 0 && <span className="absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-gold text-[11px] font-bold text-ink">{k + 1}</span>}
+                    {k >= 0 && <span className="absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-gold text-xs font-bold text-ink">{k + 1}</span>}
                   </button>
                 );
               })}
@@ -694,7 +695,7 @@ function Compose({ me, pl, initialTitle, reload, onClose, onSent }: { me: string
                 )}
               </div>
             )}
-            {file && <p className="text-[11px] text-lilac/45">Своё фото сожмётся до ~150 КБ перед отправкой.</p>}
+            {file && <p className="text-xs text-lilac/60">Своё фото сожмётся до ~150 КБ перед отправкой.</p>}
           </div>
 
           {err && <p className="text-xs text-coral">{err}</p>}

@@ -1113,7 +1113,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
 
         <div className="text-center">
           <p className="font-hand text-3xl text-coral">🥚 {pet.name}</p>
-          <p className="text-[11px] text-lilac/65">
+          <p className="text-xs text-lilac/65">
             {progress > 0.88 ? 'Скорлупка трескается… вот-вот!' : progress > 0.5 ? 'Внутри кто-то шевелится' : 'Яичко ждёт вашего тепла'}
           </p>
         </div>
@@ -1127,7 +1127,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
           }}
           className="relative overflow-hidden rounded-3xl pt-4 pb-2 ring-1 ring-white/10 outline-none touch-manipulation"
         >
-          <span className="pointer-events-none absolute top-3 left-3.5 z-10 rounded-full bg-black/25 px-2.5 py-0.5 text-[10px] text-lilac/65 ring-1 ring-white/10">
+          <span className="pointer-events-none absolute top-3 left-3.5 z-10 rounded-full bg-black/25 px-2.5 py-0.5 text-xs text-lilac/65 ring-1 ring-white/10">
             Нажимай, чтобы согреть 🔥
           </span>
           <PetEgg coat={pet.coat} progress={progress} shake={squish} />
@@ -1153,7 +1153,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
               style={{ width: `${Math.round(progress * 100)}%` }}
             />
           </div>
-          <p className="text-[10px] text-lilac/55">
+          <p className="text-xs text-lilac/55">
             {partnerHere
               ? 'Вы оба рядом — греете вдвое быстрее 💞'
               : 'Каждое касание приближает рождение. Вдвоём — вдвое быстрее'}
@@ -1161,7 +1161,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
         </div>
 
         {pet.logs.length > 0 && (
-          <div className="grid gap-1 rounded-2xl bg-ink/40 px-3 py-2 text-[11px] text-lilac/60 ring-1 ring-white/10">
+          <div className="grid gap-1 rounded-2xl bg-ink/40 px-3 py-2 text-xs text-lilac/60 ring-1 ring-white/10">
             {pet.logs.slice(0, 3).map((l) => (
               <p key={l.id} className="truncate">
                 <span className="font-semibold text-coral">{l.by === me ? 'Ты' : 'Половинка'}</span> {l.text} · {fmtAgo(l.at, now)}
@@ -1383,20 +1383,20 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <p className="truncate font-hand text-3xl text-coral">{pet.name}</p>
-            <span className="inline-flex items-center gap-1 rounded-full bg-gold/15 px-2.5 py-0.5 text-[11px] font-bold text-gold ring-1 ring-gold/35">
+            <span className="inline-flex items-center gap-1 rounded-full bg-gold/15 px-2.5 py-0.5 text-xs font-bold text-gold ring-1 ring-gold/35">
               <Sparkles size={11} />
               <span>Ур. {live.level}</span>
             </span>
             <span
               title={grow.nextIn != null ? `Следующая стадия через ${fmtLeft(grow.nextIn)}` : 'Совсем взрослый'}
-              className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 text-[11px] text-lilac/80 ring-1 ring-white/15"
+              className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 text-xs text-lilac/80 ring-1 ring-white/15"
             >
               {grow.stage.emoji} {grow.stage.label}
-              {grow.nextIn != null && <span className="text-lilac/50">· {fmtLeft(grow.nextIn)}</span>}
+              {grow.nextIn != null && <span className="text-lilac/60">· {fmtLeft(grow.nextIn)}</span>}
             </span>
           </div>
-          <p className="text-[11px] text-lilac/65">{statusText}</p>
-          <div className="mt-1 flex items-center gap-1.5 text-[10px]">
+          <p className="text-xs text-lilac/65">{statusText}</p>
+          <div className="mt-1 flex items-center gap-1.5 text-xs">
             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-400/15 px-2 py-0.5 text-emerald-300 ring-1 ring-emerald-400/30">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
               Ты
@@ -1405,7 +1405,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
               className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 ring-1 ${
                 partnerHere
                   ? 'bg-emerald-400/15 text-emerald-300 ring-emerald-400/30'
-                  : 'bg-white/5 text-lilac/40 ring-white/10'
+                  : 'bg-white/5 text-lilac/60 ring-white/10'
               }`}
             >
               <span className={`h-1.5 w-1.5 rounded-full ${partnerHere ? 'bg-emerald-400' : 'bg-lilac/30'}`} />
@@ -1431,7 +1431,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
 
       {/* Прогресс уровня привязанности */}
       <div className="grid gap-1">
-        <div className="flex justify-between text-[10px] text-lilac/50">
+        <div className="flex justify-between text-xs text-lilac/60">
           <span>Привязанность пары</span>
           <span>{live.levelPct} / 100 XP</span>
         </div>
@@ -1442,7 +1442,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
           />
         </div>
         {nextUnlock && (
-          <p className="text-[10px] text-lilac/40">
+          <p className="text-xs text-lilac/60">
             Уровень {nextUnlock.level} откроет: {nextUnlock.emojis}
           </p>
         )}
@@ -1493,7 +1493,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
                 setShowCustom(false);
                 setRelease('ask');
               }}
-              className="flex items-center gap-1 text-[11px] text-lilac/60 hover:text-coral"
+              className="flex items-center gap-1 text-xs text-lilac/60 hover:text-coral"
             >
               <span>🕊️</span>
               <span>Отпустить на волю</span>
@@ -1512,7 +1512,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
               key={r.id}
               type="button"
               onClick={() => setRoom(r.id)}
-              className={`relative flex items-center justify-center gap-1 rounded-xl py-1.5 text-[11px] ring-1 transition active:scale-95 ${
+              className={`relative flex items-center justify-center gap-1 rounded-xl py-1.5 text-xs ring-1 transition active:scale-95 ${
                 active ? 'bg-gold/20 font-semibold text-gold ring-gold/45' : 'bg-white/5 text-lilac/70 ring-white/10'
               }`}
             >
@@ -1565,7 +1565,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
               e.stopPropagation();
               if (cityCount > 1) setCityIdx((i) => i + 1);
             }}
-            className="absolute top-3 right-3.5 z-10 rounded-full bg-black/30 px-2.5 py-0.5 text-[10px] text-lilac/80 ring-1 ring-white/10 active:scale-95"
+            className="absolute top-3 right-3.5 z-10 rounded-full bg-black/30 px-2.5 py-0.5 text-xs text-lilac/80 ring-1 ring-white/10 active:scale-95"
           >
             {WX_EMOJI[wx.kind]} {wx.city} {wx.temp > 0 ? `+${wx.temp}` : wx.temp}°
           </button>
@@ -1574,7 +1574,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
 
         {potting && (
           <div className="pointer-events-none absolute top-[4.2rem] right-3 z-20" style={{ animation: 'pet-pop 0.3s ease-out' }}>
-            <div className="rounded-2xl rounded-br-sm bg-white/90 px-2.5 py-1.5 text-[11px] font-medium text-[#2A1B24] shadow-lg">Не подглядывай! 🙈</div>
+            <div className="rounded-2xl rounded-br-sm bg-white/90 px-2.5 py-1.5 text-xs font-medium text-[#2A1B24] shadow-lg">Не подглядывай! 🙈</div>
           </div>
         )}
 
@@ -1587,7 +1587,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
         </div>
 
         {/* Подсказка */}
-        <span className="pointer-events-none absolute top-3 left-3.5 z-10 rounded-full bg-black/25 px-2.5 py-0.5 text-[10px] text-lilac/70 ring-1 ring-white/10">
+        <span className="pointer-events-none absolute top-3 left-3.5 z-10 rounded-full bg-black/25 px-2.5 py-0.5 text-xs text-lilac/70 ring-1 ring-white/10">
           {pet.sleeping ? 'Нажми, чтобы разбудить' : 'Тапай по комнате и вещам ✨'}
         </span>
 
@@ -1631,7 +1631,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
             <div
               key={toast.id}
               style={{ animation: 'pet-pop 0.25s ease-out' }}
-              className="rounded-full bg-ink/85 px-3 py-1.5 text-xs font-medium text-lilac ring-1 ring-gold/40 backdrop-blur"
+              className="rounded-full bg-ink/85 px-3 py-1.5 text-xs font-medium text-lilac ring-1 ring-gold/40"
             >
               {toast.text}
             </div>
@@ -1698,7 +1698,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
               <span className="text-2xl">{g.emoji}</span>
               <span className="grid">
                 <span className="text-xs font-semibold text-lilac">{g.title}</span>
-                <span className="text-[10px] text-lilac/55">{g.hint}</span>
+                <span className="text-xs text-lilac/55">{g.hint}</span>
               </span>
             </button>
           ))}
@@ -1735,7 +1735,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
         <button
           type="button"
           onClick={() => handlePet()}
-          className="grid justify-items-center gap-1 rounded-2xl bg-coral/15 px-0.5 py-2.5 text-[11px] font-medium text-coral ring-1 ring-coral/35 transition active:scale-95"
+          className="grid justify-items-center gap-1 rounded-2xl bg-coral/15 px-0.5 py-2.5 text-xs font-medium text-coral ring-1 ring-coral/35 transition active:scale-95"
         >
           <Heart size={16} className="fill-coral/40" />
           <span>Погладить</span>
@@ -1749,7 +1749,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
             setShowTreats(open);
             if (open) setRoom('kitchen');
           }}
-          className={`grid justify-items-center gap-1 rounded-2xl px-0.5 py-2.5 text-[11px] font-medium ring-1 transition active:scale-95 ${
+          className={`grid justify-items-center gap-1 rounded-2xl px-0.5 py-2.5 text-xs font-medium ring-1 transition active:scale-95 ${
             showTreats
               ? 'bg-gold/25 text-gold ring-gold/50'
               : 'bg-white/5 text-lilac/85 ring-white/15'
@@ -1767,7 +1767,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
             setShowGames(open);
             if (open) setRoom('living');
           }}
-          className={`grid justify-items-center gap-1 rounded-2xl px-0.5 py-2.5 text-[11px] font-medium ring-1 transition active:scale-95 ${
+          className={`grid justify-items-center gap-1 rounded-2xl px-0.5 py-2.5 text-xs font-medium ring-1 transition active:scale-95 ${
             showGames ? 'bg-gold/25 text-gold ring-gold/50' : 'bg-white/5 text-lilac/85 ring-white/15'
           }`}
         >
@@ -1778,7 +1778,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
         <button
           type="button"
           onClick={handleHug}
-          className={`grid justify-items-center gap-1 rounded-2xl px-0.5 py-2.5 text-[11px] font-medium ring-1 transition active:scale-95 ${
+          className={`grid justify-items-center gap-1 rounded-2xl px-0.5 py-2.5 text-xs font-medium ring-1 transition active:scale-95 ${
             partnerHere
               ? 'bg-coral/25 text-coral ring-coral/60'
               : 'bg-white/5 text-lilac/85 ring-white/15'
@@ -1791,7 +1791,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
         <button
           type="button"
           onClick={handleToggleSleep}
-          className={`grid justify-items-center gap-1 rounded-2xl px-0.5 py-2.5 text-[11px] font-medium ring-1 transition active:scale-95 ${
+          className={`grid justify-items-center gap-1 rounded-2xl px-0.5 py-2.5 text-xs font-medium ring-1 transition active:scale-95 ${
             pet.sleeping
               ? 'bg-indigo-500/25 text-indigo-200 ring-indigo-400/45'
               : 'bg-white/5 text-lilac/85 ring-white/15'
@@ -1812,7 +1812,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
         return (
           <div className="flex items-center gap-2 rounded-2xl bg-gold/10 px-3 py-2 ring-1 ring-gold/35">
             <span className="text-lg">{ph === 'm' ? '☀️' : '🌙'}</span>
-            <span className="min-w-0 flex-1 text-[11px] leading-tight text-lilac/90">
+            <span className="min-w-0 flex-1 text-xs leading-tight text-lilac/90">
               {ph === 'm' ? 'Утренние дела' : 'Перед сном'}: {miss.includes('bath') ? 'умыться' : ''}{miss.length > 1 ? ' и ' : ''}{miss.includes('teeth') ? 'зубки' : ''}
             </span>
             {miss.map((k) => (
@@ -1820,7 +1820,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
                 key={k}
                 type="button"
                 onClick={() => startCare(k, true)}
-                className="rounded-full bg-gold/25 px-2.5 py-1 text-[11px] font-semibold text-gold ring-1 ring-gold/45 active:scale-95"
+                className="rounded-full bg-gold/25 px-2.5 py-1 text-xs font-semibold text-gold ring-1 ring-gold/45 active:scale-95"
               >
                 {k === 'bath' ? '🛁 Умыть' : '🪥 Зубки'}
               </button>
@@ -1862,7 +1862,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
             key={label}
             type="button"
             onClick={fn}
-            className={`grid justify-items-center gap-1 rounded-2xl px-0.5 py-2.5 text-[11px] font-medium ring-1 transition active:scale-95 ${
+            className={`grid justify-items-center gap-1 rounded-2xl px-0.5 py-2.5 text-xs font-medium ring-1 transition active:scale-95 ${
               on ? 'bg-gold/25 text-gold ring-gold/50' : 'bg-white/5 text-lilac/85 ring-white/15'
             }`}
           >
@@ -1877,7 +1877,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
         <button
           type="button"
           onClick={openFridge}
-          className="relative flex items-center justify-center gap-1.5 rounded-2xl bg-white/5 px-2 py-2 text-[11px] font-medium text-lilac/85 ring-1 ring-white/15 transition active:scale-95"
+          className="relative flex items-center justify-center gap-1.5 rounded-2xl bg-white/5 px-2 py-2 text-xs font-medium text-lilac/85 ring-1 ring-white/15 transition active:scale-95"
         >
           <span className="text-base leading-none">🧲</span>
           <span>Записки{notesLive.length ? ` (${notesLive.length})` : ''}</span>
@@ -1886,7 +1886,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
         <button
           type="button"
           onClick={() => setCardsOpen(true)}
-          className="flex items-center justify-center gap-1.5 rounded-2xl bg-white/5 px-2 py-2 text-[11px] font-medium text-lilac/85 ring-1 ring-white/15 transition active:scale-95"
+          className="flex items-center justify-center gap-1.5 rounded-2xl bg-white/5 px-2 py-2 text-xs font-medium text-lilac/85 ring-1 ring-white/15 transition active:scale-95"
         >
           <span className="text-base leading-none">🗺️</span>
           <span>Открытки{cards.length ? ` (${cards.length})` : ''}</span>
@@ -1896,8 +1896,8 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
       {/* ───── ЗАДАНИЯ ДНЯ (общие на двоих) + НАГРАДЫ ───── */}
       <div className="grid gap-2 rounded-2xl bg-ink/45 p-3 ring-1 ring-white/10">
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-medium text-lilac/60">🎁 Задания дня — на двоих</span>
-          <span className="inline-flex items-center gap-1 rounded-full bg-gold/15 px-2 py-0.5 text-[10px] font-bold text-gold ring-1 ring-gold/30">
+          <span className="text-xs font-medium text-lilac/60">🎁 Задания дня — на двоих</span>
+          <span className="inline-flex items-center gap-1 rounded-full bg-gold/15 px-2 py-0.5 text-xs font-bold text-gold ring-1 ring-gold/30">
             <Flame size={11} />
             {streakNow} дн
           </span>
@@ -1915,13 +1915,13 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
                   ok ? 'bg-emerald-400/15 ring-emerald-400/35' : 'bg-white/5 ring-white/10'
                 }`}
               >
-                <div className="flex items-center justify-between text-[11px] text-lilac/80">
+                <div className="flex items-center justify-between text-xs text-lilac/80">
                   <span>{ok ? '✅' : q.emoji}</span>
                   <span className="font-bold tabular-nums">
                     {v}/{goal}
                   </span>
                 </div>
-                <span className="text-[10px] text-lilac/60">{q.label}</span>
+                <span className="text-xs text-lilac/60">{q.label}</span>
                 <div className="h-1 overflow-hidden rounded-full bg-white/10">
                   <div
                     className="h-full rounded-full bg-gold transition-all duration-500"
@@ -1933,7 +1933,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
           })}
         </div>
 
-        <p className="text-[10px] text-lilac/50">
+        <p className="text-xs text-lilac/60">
           {dq.done
             ? `🎉 Награда получена!${dq.by.length >= 2 ? ' Справились вместе 💞' : ''}`
             : 'Награда: 30 XP, а если заботятся оба — 60 💞'}
@@ -1943,13 +1943,13 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
         <button
           type="button"
           onClick={() => setShowAch((v) => !v)}
-          className="flex items-center justify-between border-t border-white/10 pt-2 text-[11px] text-lilac/60"
+          className="flex items-center justify-between border-t border-white/10 pt-2 text-xs text-lilac/60"
         >
           <span className="flex items-center gap-1.5">
             <Trophy size={12} className="text-gold" />
             Награды {pet.ach.length}/{ACHIEVEMENTS.length}
           </span>
-          <span className="text-lilac/40">{showAch ? 'скрыть' : 'показать'}</span>
+          <span className="text-lilac/60">{showAch ? 'скрыть' : 'показать'}</span>
         </button>
 
         {showAch && (
@@ -1964,7 +1964,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
                   }`}
                 >
                   <span className="text-xl">{a.emoji}</span>
-                  <span className="px-1 text-[9px] leading-tight text-lilac/80">{a.label}</span>
+                  <span className="px-1 text-xs leading-tight text-lilac/80">{a.label}</span>
                 </div>
               );
             })}
@@ -1975,18 +1975,18 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
       {/* ───── ДНЕВНИК ЗАБОТЫ ПАРЫ ───── */}
       {pet.logs.length > 0 && (
         <div className="grid gap-1.5 rounded-2xl bg-ink/45 p-3 ring-1 ring-white/10">
-          <div className="flex items-center gap-1.5 text-[11px] font-medium text-lilac/60">
+          <div className="flex items-center gap-1.5 text-xs font-medium text-lilac/60">
             <Crown size={12} className="text-gold" />
             <span>Дневник заботы</span>
           </div>
           <div className="grid gap-1">
             {pet.logs.slice(0, 5).map((item) => (
-              <div key={item.id} className="flex items-center justify-between gap-2 text-[11px]">
+              <div key={item.id} className="flex items-center justify-between gap-2 text-xs">
                 <span className="truncate text-lilac/80">
                   <span className="font-semibold text-coral">{item.by === me ? 'Ты' : 'Половинка'}</span>{' '}
                   {item.text}
                 </span>
-                <span className="shrink-0 text-[10px] text-lilac/40">{fmtAgo(item.at, now)}</span>
+                <span className="shrink-0 text-xs text-lilac/60">{fmtAgo(item.at, now)}</span>
               </div>
             ))}
           </div>
@@ -2065,7 +2065,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
                 {walkRes.loc === 'winter' && !walkRes.cozy && (
                   <p className="mt-1 text-xs text-sky-300">🥶 Было прохладно — в следующий раз оденьте потеплее</p>
                 )}
-                {walkRes.loc === 'fair' && <p className="mt-1 text-[11px] text-lilac/60">🦷 Сладости с ярмарки чуть испортили зубки</p>}
+                {walkRes.loc === 'fair' && <p className="mt-1 text-xs text-lilac/60">🦷 Сладости с ярмарки чуть испортили зубки</p>}
                 {walkRes.duo && <p className="mt-1 text-xs text-coral">Гуляли вместе — бонус за дуэт 💞</p>}
                 {lastCard && lastCard.loc === walkRes.loc && (
                   <div className="mt-3 text-left">
@@ -2136,7 +2136,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
                     {golden ? '🌟' : meta.toy}
                   </button>
                 </div>
-                <p className="mt-2 text-center text-[11px] text-lilac/60">
+                <p className="mt-2 text-center text-xs text-lilac/60">
                   {Date.now() - partnerAt.current.play < 20_000
                     ? 'Половинка тоже играет — будет бонус за игру вдвоём 💞'
                     : 'Лови игрушку! 🌟 даёт x3, комбо растёт, если не мазать'}
@@ -2259,7 +2259,7 @@ export function PetsTab({ me, cfg: cfgIn, reload, music: musicProp, unreadLetter
               </div>
               <p className="font-hand text-5xl text-gold">{celebrate.title}</p>
               <p className="mt-1 text-sm text-lilac/80">{celebrate.sub}</p>
-              <p className="mt-3 text-[11px] text-lilac/45">Нажми, чтобы закрыть</p>
+              <p className="mt-3 text-xs text-lilac/60">Нажми, чтобы закрыть</p>
             </div>
           </div>
         </Portal>

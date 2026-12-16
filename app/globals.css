@@ -31,11 +31,25 @@ body::before {
     radial-gradient(1.5px 1.5px at 10% 70%, #ff7a9399 50%, transparent);
 }
 
+/* Убираем декоративное движение, но оставляем индикаторы загрузки: иначе они выглядят «зависшими» */
 @media (prefers-reduced-motion: reduce) {
-  * {
+  *:not(.animate-spin) {
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* Видимый фокус для клавиатуры и внешних устройств (на тач-экранах не показывается) */
+button:focus-visible,
+a:focus-visible,
+summary:focus-visible,
+select:focus-visible,
+[role='button']:focus-visible,
+[role='tab']:focus-visible,
+input[type='checkbox']:focus-visible,
+input[type='range']:focus-visible {
+  outline: 2px solid #ff7a93;
+  outline-offset: 2px;
 }
 
 @keyframes rise {

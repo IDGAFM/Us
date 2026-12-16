@@ -67,7 +67,7 @@ export function PetSwitcher({
             <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" />
           </svg>
           <span>Питомец</span>
-          <span className="text-lilac/40">{list.length}/{MAX_PETS}</span>
+          <span className="text-lilac/60">{list.length}/{MAX_PETS}</span>
         </button>
       )}
     </div>
