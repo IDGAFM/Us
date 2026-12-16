@@ -1,7 +1,7 @@
 import type { G } from './gfx';
 
 export type ActorId = 'me' | 'him' | 'cam' | 'sis' | 'g1' | 'g2' | 'g3' | 'fr' | 'clerk' | 'guest1' | 'guest2';
-export type SceneId = 'home' | 'homeNight' | 'field' | 'entrance' | 'street' | 'shop' | 'yard' | 'path' | 'room' | 'village' | 'grey' | 'bedroom' | 'cafe';
+export type SceneId = 'home' | 'homeNight' | 'field' | 'entrance' | 'street' | 'shop' | 'yard' | 'path' | 'room' | 'kirovsk' | 'grey' | 'bedroom' | 'cafe';
 export type Hold = 'bag' | 'eggs' | 'guitar' | 'phone' | null;
 export type Pose = 'stand' | 'sit';
 export type Fx = 'shake' | 'flash' | 'hearts' | 'notes' | 'snap';
@@ -82,7 +82,7 @@ export type World = {
 };
 
 /* ───── Сюжет ───── */
-export type CM = { from: 'me' | 'him' | 'cam' | 'sys' | 'sis'; text: string } | { ask: Array<{ text: string; then?: CM[] }> };
+export type CM = { from: 'me' | 'him' | 'cam' | 'her' | 'sys' | 'sis'; text: string } | { ask: Array<{ text: string; then?: CM[] }> };
 
 export type Beat =
   | { t: 'say'; text: string; who?: string; acts?: Acts; fx?: Fx; focus?: ActorId }
@@ -90,7 +90,7 @@ export type Beat =
   | { t: 'scene'; id: SceneId; acts?: Acts; caption?: string; focus?: ActorId }
   | { t: 'act'; acts: Acts; wait?: number; fx?: Fx; focus?: ActorId }
   | { t: 'explore'; as: ActorId; goal: string; intro?: string; need: string[]; done?: string; torch?: boolean }
-  | { t: 'game'; kind: 'timing' | 'tap' | 'rps'; title: string; hint: string; zone?: number; time?: number; win: Beat[]; lose: Beat[] }
+  | { t: 'game'; kind: 'timing' | 'tap' | 'rps' | 'football'; title: string; hint: string; zone?: number; time?: number; win: Beat[]; lose: Beat[] }
   | { t: 'chat'; title: string; sub: string; avatar: string; msgs: CM[] }
   | { t: 'end' };
 

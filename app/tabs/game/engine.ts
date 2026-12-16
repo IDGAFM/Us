@@ -264,3 +264,8 @@ export function render(g: G, w: World, now: number) {
   g.restore();
   void D;
 }
+
+/** Рисует только фон сцены (без людей и подсказок): для мини-игр со своим холстом. */
+export function drawBackdrop(g: G, id: SceneId, camX: number) {
+  for (const L of bake(SCENES[id])) if (!L.front) g.drawImage(L.c, -Math.round(camX * L.par), 0);
+}

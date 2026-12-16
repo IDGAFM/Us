@@ -1,7 +1,8 @@
 /** Имена героев. Меняй здесь. */
 export const NAMES: Record<string, string> = {
-  me: 'Я',
+  me: 'Лаура',
   him: 'Он',
+  her: 'Лаура',
   cam: 'Камилла',
   sis: 'Сестра',
   clerk: 'Продавщица',
