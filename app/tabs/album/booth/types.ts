@@ -37,6 +37,8 @@ export interface Strip {
   sub: string;
   song: string;
   at: string; // ISO
+  /** Колонок в режиме together (нет поля — одна). */
+  cols?: 1 | 2;
   /** Нет поля — старая лента, это 'duo'. */
   mode?: StripMode;
   left: string[]; // пути в Storage: кадры автора, а в режиме together — все кадры (3 или 4)
@@ -155,13 +157,51 @@ export const stickerUrl = (id: string) => `${process.env.NEXT_PUBLIC_BASE_PATH |
 
 export const uid = () => crypto.randomUUID();
 export const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-export const isDone = (s: Strip) => s.mode === 'together' || s.right.length >= SHOTS;
+export const isDone = (s: Strip) => s.mode === 'together' || s.right.length >= s.left.length;
 
 /** Размер клетки/кадра в логических пикселях ленты. */
 export const CELL = 312;
 export const GAP = 8;
 export const WIDE = 2 * CELL + GAP;
-export const togetherHeight = (frames: number) => (4 * CELL + 3 * GAP - (frames - 1) * GAP) / frames;
+const BASE_GRID = 4 * CELL + 3 * GAP;
+
+/** Варианты раскладки. shots — сколько кадров снимает один заход камеры. */
+export interface Layout {
+  id: string;
+  label: string;
+  sub: string;
+  shots: number;
+  cols: 1 | 2;
+}
+export const LAYOUTS: Record<StripMode, Layout[]> = {
+  duo: [
+    { id: 'd4', label: '4×2', sub: '4 кадра', shots: 4, cols: 2 },
+    { id: 'd8', label: '8×2', sub: '8 кадров', shots: 8, cols: 2 },
+  ],
+  together: [
+    { id: 't4', label: '4', sub: '4 кадра', shots: 4, cols: 1 },
+    { id: 't8', label: '8', sub: '8 кадров', shots: 8, cols: 1 },
+    { id: 't42', label: '4×2', sub: '4×2 кадра', shots: 8, cols: 2 },
+    { id: 't82', label: '8×2', sub: '8×2 кадра', shots: 16, cols: 2 },
+    { id: 't3', label: '3 крупных', sub: '3 кадра', shots: 3, cols: 1 },
+  ],
+};
+
+export const layoutOf = (mode: StripMode | undefined, cols: number | undefined, shots: number): Layout => {
+  const list = LAYOUTS[mode || 'duo'];
+  return list.find((l) => l.shots === shots && (mode !== 'together' || l.cols === (cols || 1))) || list[0];
+};
+
+/** Сколько рядов и какой высоты: по этому считается и лента, и пропорции кадра в камере. */
+export function gridOf(mode: StripMode | undefined, cols: number | undefined, shots: number) {
+  const together = mode === 'together';
+  const columns = together ? (cols === 2 ? 2 : 1) : 2;
+  const rows = together ? Math.ceil(shots / columns) : shots || SHOTS;
+  // 3–4 ряда делят стандартную высоту, длинные ленты растут вниз
+  const rowH = columns === 1 && rows <= 4 ? (BASE_GRID - (rows - 1) * GAP) / rows : CELL;
+  const height = rows * rowH + (rows - 1) * GAP;
+  return { columns, rows, rowH, gridH: height, stripH: H + Math.max(0, height - BASE_GRID) };
+}
 
 export const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
@@ -186,6 +226,7 @@ export function parseStrips(cfg: Record<string, string>): Strip[] {
         right: Array.isArray(o.right) ? o.right.filter((p: unknown) => typeof p === 'string') : [],
         stickers: Array.isArray(o.stickers) ? o.stickers : [],
         mode: o.mode === 'together' ? 'together' : 'duo',
+        cols: o.cols === 2 ? 2 : 1,
       });
     } catch {
       /* битая запись — пропускаем */

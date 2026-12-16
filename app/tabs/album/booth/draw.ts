@@ -1,6 +1,6 @@
 // Единая отрисовка ленты на canvas. Её же используем и для показа на экране, и для экспорта в PNG/JPEG,
 // поэтому то, что видно в редакторе, 1 в 1 попадёт в сохранённый файл.
-import { CELL, GAP, H, W, WIDE, togetherHeight, type Sticker, type StripMode, type ThemeId } from './types';
+import { CELL, GAP, W, WIDE, gridOf, type Sticker, type StripMode, type ThemeId } from './types';
 
 export interface DrawData {
   id: string;
@@ -11,7 +11,8 @@ export interface DrawData {
   at: string;
   stickers: Sticker[];
   mode?: StripMode;
-  /** Кадры в режиме together (3 или 4). */
+  cols?: 1 | 2;
+  /** Пути кадров: по их числу определяется раскладка. */
   left?: string[];
 }
 
@@ -31,7 +32,6 @@ export interface Fonts {
 // Геометрия сетки: 4 ряда × 2 клетки (слева — первый, справа — второй)
 const PAD = 44;
 const Y0 = 250;
-const FOOT = Y0 + 4 * CELL + 3 * GAP; // 1522 — начало подвала
 
 interface Rect {
   x: number;
@@ -41,25 +41,28 @@ interface Rect {
   bmp: ImageBitmap | null;
 }
 
-const framesOf = (d: DrawData) => (d.left?.length === 3 ? 3 : 4);
+const gridFor = (d: DrawData) => gridOf(d.mode, d.cols, d.left?.length || 4);
+/** Высота ленты в логических пикселях (ширина всегда W). */
+export const stripHeight = (d: DrawData) => gridFor(d).stripH;
+const footY = (d: DrawData) => Y0 + gridFor(d).gridH;
 
 /** Ряды ленты: по ним рисуются рамки и номера кадров. */
 function rows(d: DrawData): { y: number; h: number }[] {
-  const n = d.mode === 'together' ? framesOf(d) : 4;
-  const h = d.mode === 'together' ? togetherHeight(n) : CELL;
-  return Array.from({ length: n }, (_, i) => ({ y: Y0 + i * (h + GAP), h }));
+  const g = gridFor(d);
+  return Array.from({ length: g.rows }, (_, i) => ({ y: Y0 + i * (g.rowH + GAP), h: g.rowH }));
 }
 
-/** Все клетки с фото: 4×2 на расстоянии или 3–4 широких кадра вместе. */
+/** Все клетки с фото. На расстоянии левая колонка — автор, правая — партнёр; вместе кадры идут по порядку. */
 function cells(d: DrawData, a: Assets): Rect[] {
-  return rows(d).flatMap(({ y, h }, i) =>
-    d.mode === 'together'
-      ? [{ x: PAD, y, w: WIDE, h, bmp: a.left[i] || null }]
-      : [
-          { x: PAD, y, w: CELL, h, bmp: a.left[i] || null },
-          { x: PAD + CELL + GAP, y, w: CELL, h, bmp: a.right[i] || null },
-        ],
-  );
+  const { columns } = gridFor(d);
+  return rows(d).flatMap(({ y, h }, i) => {
+    if (columns === 1) return [{ x: PAD, y, w: WIDE, h, bmp: a.left[i] || null }];
+    const together = d.mode === 'together';
+    return [
+      { x: PAD, y, w: CELL, h, bmp: (together ? a.left[i * 2] : a.left[i]) || null },
+      { x: PAD + CELL + GAP, y, w: CELL, h, bmp: (together ? a.left[i * 2 + 1] : a.right[i]) || null },
+    ];
+  });
 }
 
 /* ───── шрифты приложения: берём реальное семейство у Tailwind-классов font-hand / font-sans ───── */
@@ -181,6 +184,8 @@ function reset(c: Ctx) {
 
 /* ───── 1. Classic Booth ───── */
 function classic(c: Ctx, d: DrawData, a: Assets, f: Fonts) {
+  const H = stripHeight(d);
+  const FOOT = footY(d);
   c.fillStyle = '#FBF8F2';
   c.fillRect(0, 0, W, H);
   c.strokeStyle = '#E6DFD0';
@@ -225,6 +230,8 @@ function classic(c: Ctx, d: DrawData, a: Assets, f: Fonts) {
 
 /* ───── 2. Receipt (кассовый чек) ───── */
 function receipt(c: Ctx, d: DrawData, a: Assets, f: Fonts) {
+  const H = stripHeight(d);
+  const FOOT = footY(d);
   c.fillStyle = '#D9D3C7';
   c.fillRect(0, 0, W, H);
   // бумага с зубчатыми краями
@@ -289,11 +296,11 @@ function receipt(c: Ctx, d: DrawData, a: Assets, f: Fonts) {
   };
   dash(FOOT + 20);
   if (d.mode === 'together') {
-    row('КАДРЫ ВМЕСТЕ', `x${framesOf(d)}`, FOOT + 58);
+    row('КАДРЫ ВМЕСТЕ', `x${d.left?.length || 4}`, FOOT + 58);
     row('РАССТОЯНИЕ МЕЖДУ НАМИ', '0 КМ', FOOT + 94);
   } else {
-    row('КАДРЫ ТВОИ', 'x4', FOOT + 58);
-    row('КАДРЫ ВТОРОЙ ПОЛОВИНКИ', 'x4', FOOT + 94);
+    row('КАДРЫ ТВОИ', `x${d.left?.length || 4}`, FOOT + 58);
+    row('КАДРЫ ВТОРОЙ ПОЛОВИНКИ', `x${d.left?.length || 4}`, FOOT + 94);
   }
   dash(FOOT + 112);
   c.textAlign = 'left';
@@ -322,6 +329,8 @@ function receipt(c: Ctx, d: DrawData, a: Assets, f: Fonts) {
 
 /* ───── 3. Plum Neon ───── */
 function plum(c: Ctx, d: DrawData, a: Assets, f: Fonts) {
+  const H = stripHeight(d);
+  const FOOT = footY(d);
   const g = c.createLinearGradient(0, 0, 0, H);
   g.addColorStop(0, '#34205A');
   g.addColorStop(1, '#1A1128');
@@ -377,6 +386,8 @@ function plum(c: Ctx, d: DrawData, a: Assets, f: Fonts) {
 
 /* ───── 4. Kodak Film ───── */
 function film(c: Ctx, d: DrawData, a: Assets, f: Fonts) {
+  const H = stripHeight(d);
+  const FOOT = footY(d);
   c.fillStyle = '#0E0C12';
   c.fillRect(0, 0, W, H);
   c.fillStyle = '#EDE6D6';
@@ -420,6 +431,8 @@ function film(c: Ctx, d: DrawData, a: Assets, f: Fonts) {
 
 /* ───── 5. Coquette Pink ───── */
 function pink(c: Ctx, d: DrawData, a: Assets, f: Fonts) {
+  const H = stripHeight(d);
+  const FOOT = footY(d);
   c.fillStyle = '#FFE0EA';
   c.fillRect(0, 0, W, H);
   c.fillStyle = 'rgba(255,255,255,.7)';
@@ -516,7 +529,7 @@ export function stickerBox(c: Ctx, st: Sticker, imgs: Map<string, HTMLImageEleme
   return { w: c.measureText(st.src.slice(4)).width + size * 0.5, h: size * 1.35 };
 }
 
-function drawSticker(c: Ctx, st: Sticker, imgs: Map<string, HTMLImageElement>, f: Fonts) {
+function drawSticker(c: Ctx, st: Sticker, imgs: Map<string, HTMLImageElement>, f: Fonts, H: number) {
   const b = stickerBox(c, st, imgs, f);
   if (!b) return;
   c.save();
@@ -554,14 +567,14 @@ export function drawStrip(c: Ctx, d: DrawData, a: Assets) {
   reset(c);
   THEME_FN[d.style](c, d, a, f);
   reset(c);
-  for (const st of d.stickers) drawSticker(c, st, a.imgs, f);
+  for (const st of d.stickers) drawSticker(c, st, a.imgs, f, stripHeight(d));
   c.restore();
 }
 
 export function renderBlob(d: DrawData, a: Assets, type: 'image/png' | 'image/jpeg', quality = 0.92, S = 2): Promise<Blob> {
   const cv = document.createElement('canvas');
   cv.width = W * S;
-  cv.height = H * S;
+  cv.height = stripHeight(d) * S;
   const ctx = cv.getContext('2d') as Ctx;
   ctx.setTransform(S, 0, 0, S, 0, 0);
   drawStrip(ctx, d, a);

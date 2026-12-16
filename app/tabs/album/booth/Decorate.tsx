@@ -6,7 +6,7 @@ import { renderBlob } from './draw';
 import { StripCanvas } from './StripCanvas';
 import { StripMetaEditor, type BoothTrack } from './StripMetaEditor';
 import { plural } from '../../../shared/ui';
-import { EMOJIS, STICKER_PACK, THEMES, clamp, stickerUrl, uid, type Sticker, type Strip, type ThemeId } from './types';
+import { EMOJIS, STICKER_PACK, THEMES, clamp, layoutOf, stickerUrl, uid, type Sticker, type Strip, type ThemeId } from './types';
 
 export interface Editable {
   style: ThemeId;
@@ -116,7 +116,7 @@ export function Decorate({ sb, strip, cfg, tracks, since, onSave, onAlbum, onDel
     }
   };
 
-  const data = { id: strip.id, at: strip.at, mode: strip.mode, left: strip.left, right: strip.right, ...loc };
+  const data = { id: strip.id, at: strip.at, mode: strip.mode, cols: strip.cols, left: strip.left, right: strip.right, ...loc };
   const visibleStickers = stickersOpen ? STICKER_PACK : STICKER_PACK.slice(0, PREVIEW_COUNT);
 
   const render = async (type: 'image/png' | 'image/jpeg') => {
@@ -125,7 +125,7 @@ export function Decorate({ sb, strip, cfg, tracks, since, onSave, onAlbum, onDel
     const load = (paths: string[]) => Promise.all(paths.map((p) => loadBitmap(sb, p)));
     const [left, right] = await Promise.all([load(strip.left), load(strip.right)]);
     if ([...left, ...right].some((b) => !b)) throw new Error('photos not loaded');
-    return renderBlob({ id: strip.id, at: strip.at, mode: strip.mode, left: strip.left, ...locRef.current }, { left, right, imgs }, type, 0.92, 2);
+    return renderBlob({ id: strip.id, at: strip.at, mode: strip.mode, cols: strip.cols, left: strip.left, ...locRef.current }, { left, right, imgs }, type, 0.92, 2);
   };
 
   const saveToGallery = async () => {
@@ -218,7 +218,7 @@ export function Decorate({ sb, strip, cfg, tracks, since, onSave, onAlbum, onDel
               sb={sb}
               cfg={cfg}
               tracks={tracks}
-              frames={strip.mode === 'together' ? strip.left.length : 4}
+              shotsLabel={layoutOf(strip.mode, strip.cols, strip.left.length).sub}
               title={loc.title}
               sub={loc.sub}
               song={loc.song}

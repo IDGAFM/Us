@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { urlCache } from '../../../shared/utils';
 import { resolveUrls } from '../../../../lib/mediaStorage';
-import { SHOTS, stickerUrl, type Sticker } from './types';
+import { stickerUrl, type Sticker } from './types';
 
 /* ───── фото из Storage → ImageBitmap (кэш на всё время сессии) ───── */
 
@@ -35,9 +35,9 @@ export function loadBitmap(_sb: SupabaseClient, path: string): Promise<ImageBitm
   return p;
 }
 
-/** Возвращает массив из 4 bitmap (null, пока не загрузилось или пути нет). */
+/** Возвращает bitmap на каждый путь (null, пока не загрузилось или пути нет). */
 export function useBitmaps(sb: SupabaseClient, paths: string[]): (ImageBitmap | null)[] {
-  const padded = Array.from({ length: SHOTS }, (_, i) => paths[i] || '');
+  const padded = paths.map((p) => p || '');
   const key = padded.join('|');
   const [, setTick] = useState(0);
   useEffect(() => {

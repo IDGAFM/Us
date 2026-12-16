@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { Camera, Check, ImagePlus, RefreshCw, Timer, X } from 'lucide-react';
 import { renderPetBitmap, type PetLook } from '../../pets/petBitmap';
-import { SHOTS, WIDE, togetherHeight } from './types';
-import { EFFECTS, FILTERS, applyFilter, cssPreview, drawEffect, type EffectId, type FilterId } from './filters';
+import { CELL, SHOTS, WIDE, gridOf } from './types';
+import { EFFECTS, FILTERS, applyFilter, drawEffect, type EffectId, type FilterId } from './filters';
 
 export interface Shot {
   blob: Blob;
@@ -32,10 +32,10 @@ const PET_PAD = 0.02;
 
 type Side = 'left' | 'right' | 'both';
 
-/** Размер кадра в пикселях: квадрат для половинки, широкий — когда мы вместе. */
-function frameSize(side: Side, frames: number): [number, number] {
-  if (side !== 'both') return [720, 720];
-  return [1080, Math.round((1080 * togetherHeight(frames)) / WIDE)];
+/** Размер кадра в пикселях: квадрат для клетки в две колонки, широкий — для одной. */
+function frameSize(side: Side, frames: number, cols: number): [number, number] {
+  if (side !== 'both' || cols === 2) return [720, 720];
+  return [1080, Math.round((1080 * gridOf('together', 1, frames).rowH) / WIDE)];
 }
 
 /** Обрезает источник по центру под нужные пропорции. Фильтры накладываются позже, их можно менять. */
@@ -85,6 +85,39 @@ function CanvasView({ source, className }: { source: HTMLCanvasElement; classNam
   return <canvas ref={ref} className={className} />;
 }
 
+/**
+ * Живое превью на canvas: та же обрезка и тот же фильтр, что и в готовом кадре.
+ * Само <video> прозрачное: iOS умеет рисовать его в контейнере лишь частично.
+ */
+function LiveView({ video, size, mirror, filter, className }: { video: RefObject<HTMLVideoElement | null>; size: [number, number]; mirror: boolean; filter: FilterId; className?: string }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const [w, h] = size;
+  useEffect(() => {
+    const c = ref.current;
+    if (!c) return;
+    // меньше кадра, чтобы фильтр успевал считаться на телефоне
+    c.width = CELL * (w > h ? 2 : 1);
+    c.height = Math.round((c.width * h) / w);
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return;
+    let raf = 0;
+    let last = 0;
+    const tick = (now: number) => {
+      raf = requestAnimationFrame(tick);
+      const v = video.current;
+      if (!v || !v.videoWidth || now - last < 40) return;
+      last = now;
+      const frame = cropFrame(v, v.videoWidth, v.videoHeight, [c.width, c.height], mirror);
+      if (!frame) return;
+      ctx.drawImage(frame, 0, 0);
+      applyFilter(ctx, c.width, c.height, filter);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [video, w, h, mirror, filter]);
+  return <canvas ref={ref} className={className} />;
+}
+
 /** Эффект поверх живого видео — тем же кодом, что и в готовом кадре. */
 function EffectView({ effect, size, className }: { effect: EffectId; size: [number, number]; className?: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -103,8 +136,10 @@ function EffectView({ effect, size, className }: { effect: EffectId; size: [numb
 interface Props {
   /** left — начинаем ленту, right — отвечаем, both — мы вместе, оба в одном кадре. */
   side: Side;
-  /** Сколько кадров снимаем (3 бывает только в режиме «вместе»). */
+  /** Сколько кадров снимаем. */
   frames?: number;
+  /** Колонок в ленте: от этого зависят пропорции кадра. */
+  cols?: 1 | 2;
   /** Кадры партнёра для «стыковки» (пусто, если снимаем первыми). */
   ghost: (ImageBitmap | null)[];
   /** Питомец пары (в актуальном окрасе и одежде) — можно поставить рядом на снимке. */
@@ -113,9 +148,9 @@ interface Props {
   onCancel: () => void;
 }
 
-export function Capture({ side, frames = SHOTS, ghost, pet, onDone, onCancel }: Props) {
+export function Capture({ side, frames = SHOTS, cols = 1, ghost, pet, onDone, onCancel }: Props) {
   const together = side === 'both';
-  const size = frameSize(side, frames);
+  const size = frameSize(side, frames, cols);
   const aspect = `${size[0]} / ${size[1]}`;
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -171,7 +206,7 @@ export function Capture({ side, frames = SHOTS, ghost, pet, onDone, onCancel }: 
       try {
         if (!navigator.mediaDevices?.getUserMedia) throw new Error('no camera api');
         const s = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: facing, width: { ideal: 1920 }, height: { ideal: together ? 1080 : 1920 } },
+          video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 1280 } },
           audio: false,
         });
         if (dead) {
@@ -192,7 +227,7 @@ export function Capture({ side, frames = SHOTS, ghost, pet, onDone, onCancel }: 
     return () => {
       dead = true;
     };
-  }, [facing, restart, together]);
+  }, [facing, restart]);
 
   // вернулись в приложение — перезапускаем камеру, если iOS её заглушила
   useEffect(() => {
@@ -294,9 +329,9 @@ export function Capture({ side, frames = SHOTS, ghost, pet, onDone, onCancel }: 
         playsInline
         muted
         autoPlay
-        className="absolute inset-0 h-full w-full object-cover"
-        style={{ transform: facing === 'user' ? 'scaleX(-1)' : undefined, filter: cssPreview(filter) }}
+        className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-0"
       />
+      {ready && <LiveView video={videoRef} size={size} mirror={facing === 'user'} filter={filter} className="absolute inset-0 h-full w-full" />}
       {shown ? (
         <CanvasView source={shown} className="absolute inset-0 h-full w-full object-cover" />
       ) : (
@@ -365,7 +400,7 @@ export function Capture({ side, frames = SHOTS, ghost, pet, onDone, onCancel }: 
         )}
       </div>
 
-      <div className={`mx-auto grid w-full max-w-[560px] shrink-0 gap-2 px-3 ${frames === 3 ? 'grid-cols-3' : 'grid-cols-4'}`}>
+      <div className={`mx-auto grid w-full max-w-[560px] shrink-0 gap-2 px-3 ${frames === 3 ? 'grid-cols-3' : frames > 4 ? 'grid-cols-8' : 'grid-cols-4'}`}>
         {shots.map((s, i) => (
           <button
             key={i}

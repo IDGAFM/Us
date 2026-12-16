@@ -3,8 +3,8 @@ import type { PointerEvent as RPointerEvent, ReactElement, WheelEvent as RWheelE
 import { X } from 'lucide-react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { useBitmaps, useStickerImgs } from './assets';
-import { drawStrip, getFonts, measureCtx, stickerBox, type DrawData } from './draw';
-import { H, W, clamp, type Sticker } from './types';
+import { drawStrip, getFonts, measureCtx, stickerBox, stripHeight, type DrawData } from './draw';
+import { W, clamp, type Sticker } from './types';
 
 export function useFontsReady(): boolean {
   const [ok, setOk] = useState(false);
@@ -45,6 +45,7 @@ export function StripCanvas({ sb, data, interactive, selected, onSelect, onChang
   const left = useBitmaps(sb, data.left);
   const right = useBitmaps(sb, data.right);
   const imgs = useStickerImgs(data.stickers);
+  const H = stripHeight(data);
 
   useEffect(() => {
     const cv = ref.current;
@@ -69,6 +70,7 @@ export function StripCanvas({ sb, data, interactive, selected, onSelect, onChang
         <Handle
           key={st.id}
           st={st}
+          H={H}
           box={box}
           selected={selected === st.id}
           getRect={() => (wrap.current as HTMLDivElement).getBoundingClientRect()}
@@ -90,6 +92,7 @@ export function StripCanvas({ sb, data, interactive, selected, onSelect, onChang
 
 interface HandleProps {
   st: Sticker;
+  H: number;
   box: { w: number; h: number };
   selected: boolean;
   getRect: () => DOMRect;
@@ -98,7 +101,7 @@ interface HandleProps {
   onDelete?: () => void;
 }
 
-function Handle({ st, box, selected, getRect, onSelect, onChange, onDelete }: HandleProps) {
+function Handle({ st, H, box, selected, getRect, onSelect, onChange, onDelete }: HandleProps) {
   const pts = useRef(new Map<number, { x: number; y: number }>());
   const pinch = useRef<{ d0: number; a0: number; s0: number; r0: number } | null>(null);
   const resize = useRef<{ id: number; d0: number; s0: number } | null>(null);

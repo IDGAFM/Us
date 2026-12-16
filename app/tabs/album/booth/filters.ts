@@ -36,21 +36,6 @@ export type FilterId = (typeof FILTERS)[number]['id'];
 
 const lookOf = (id: FilterId): Look => FILTERS.find((f) => f.id === id) || FILTERS[0];
 
-/** Приближение для живого видео (CSS). Точный результат виден на снятых кадрах. */
-export function cssPreview(id: FilterId): string {
-  const l = lookOf(id);
-  const out: string[] = [];
-  if (l.sat !== undefined) out.push(`saturate(${l.sat})`);
-  if (l.sepia) out.push(`sepia(${l.sepia})`);
-  if (l.tint && l.tint[0] > l.tint[2]) out.push('sepia(.15)');
-  if (l.tint && l.tint[2] > l.tint[0]) out.push('hue-rotate(8deg)');
-  const contrast = (l.contrast ?? 1) * (1 - (l.fade ?? 0));
-  if (contrast !== 1) out.push(`contrast(${contrast.toFixed(2)})`);
-  const bright = (l.bright ?? 1) + (l.fade ?? 0) / 2;
-  if (bright !== 1) out.push(`brightness(${bright.toFixed(2)})`);
-  return out.join(' ') || 'none';
-}
-
 export function applyFilter(ctx: CanvasRenderingContext2D, w: number, h: number, id: FilterId) {
   if (id === 'none') return;
   const { sat = 1, contrast = 1, bright = 1, sepia = 0, fade = 0, tint = [1, 1, 1], vignette = 0, grain = 0, glow = 0 } = lookOf(id);

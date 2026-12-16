@@ -11,7 +11,7 @@ import { StripCanvas } from './StripCanvas';
 import { StripMetaEditor, extractWeatherCities, type BoothTrack } from './StripMetaEditor';
 import { isEggAt, parsePet, stageInfo } from '../../pets/logic';
 import type { PetLook } from '../../pets/petBitmap';
-import { SHOTS, THEMES, esc, isDone, parseStrips, uid, type Strip, type StripMode, type ThemeId } from './types';
+import { LAYOUTS, THEMES, esc, isDone, parseStrips, uid, type Strip, type StripMode, type ThemeId } from './types';
 
 interface Props {
   me: string;
@@ -30,7 +30,7 @@ interface Props {
 }
 
 type Draft = { style: ThemeId; title: string; sub: string; song: string };
-type Shoot = { mode: 'new'; kind: StripMode; frames: number; draft: Draft } | { mode: 'reply'; strip: Strip; ghost: (ImageBitmap | null)[] };
+type Shoot = { mode: 'new'; kind: StripMode; shots: number; cols: 1 | 2; draft: Draft } | { mode: 'reply'; strip: Strip; ghost: (ImageBitmap | null)[] };
 
 const chip = 'flex items-center gap-1.5 rounded-full px-3.5 py-2 text-sm ring-1 ring-white/15 active:scale-95 disabled:opacity-35';
 
@@ -45,8 +45,9 @@ export function Booth({ me, cfg, sb, tracks, reloadCfg, sync, notify, toAlbum }:
   }, [cfg.pet_state]);
   const [setup, setSetup] = useState(false);
   const [kind, setKind] = useState<StripMode>('duo');
-  const [bigFrames, setBigFrames] = useState(false);
-  const frames = kind === 'together' && bigFrames ? 3 : 4;
+  const [layoutId, setLayoutId] = useState<Record<StripMode, string>>({ duo: 'd4', together: 't4' });
+  const layout = LAYOUTS[kind].find((l) => l.id === layoutId[kind]) || LAYOUTS[kind][0];
+  const withLayout = (sub: string) => sub.replace(/^\d+(×\d+)? кадр(ов|а)?/, layout.sub);
   /** Кадры, которые не удалось загрузить: держим в памяти, чтобы не переснимать. */
   const [failed, setFailed] = useState<{ shoot: Shoot; shots: Shot[] } | null>(null);
   const deleted = useRef(new Set<string>());
@@ -133,7 +134,7 @@ export function Booth({ me, cfg, sb, tracks, reloadCfg, sync, notify, toAlbum }:
     try {
       paths = await uploadShots(shots);
       if (mode.mode === 'new') {
-        const strip: Strip = { id: uid(), by: me, ...mode.draft, mode: mode.kind, at: new Date().toISOString(), left: paths, right: [], stickers: [] };
+        const strip: Strip = { id: uid(), by: me, ...mode.draft, mode: mode.kind, cols: mode.cols, at: new Date().toISOString(), left: paths, right: [], stickers: [] };
         const { error } = await sb.from('settings').upsert({ key: 'booth:' + strip.id, value: JSON.stringify(strip) });
         if (error) throw error;
         paths = [];
@@ -167,7 +168,7 @@ export function Booth({ me, cfg, sb, tracks, reloadCfg, sync, notify, toAlbum }:
 
   const startReply = async (strip: Strip) => {
     setBusy('Готовлю камеру…');
-    const ghost = await Promise.all(Array.from({ length: SHOTS }, (_, i) => loadBitmap(sb, strip.left[i] || '')));
+    const ghost = await Promise.all(strip.left.map((p) => loadBitmap(sb, p)));
     setBusy('');
     setShoot({ mode: 'reply', strip, ghost });
   };
@@ -264,12 +265,14 @@ export function Booth({ me, cfg, sb, tracks, reloadCfg, sync, notify, toAlbum }:
                 </button>
               ))}
             </div>
-            {kind === 'together' && (
-              <div className="flex justify-center gap-1.5">
-                <button onClick={() => setBigFrames(false)} className={`${chip} ${!bigFrames ? 'bg-gold font-semibold text-ink' : ''}`}>4 кадра</button>
-                <button onClick={() => setBigFrames(true)} className={`${chip} ${bigFrames ? 'bg-gold font-semibold text-ink' : ''}`}>3 крупных</button>
-              </div>
-            )}
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
+              <span className="text-xs text-lilac/60">Кадры:</span>
+              {LAYOUTS[kind].map((l) => (
+                <button key={l.id} onClick={() => setLayoutId((v) => ({ ...v, [kind]: l.id }))} aria-pressed={layout.id === l.id} className={`${chip} ${layout.id === l.id ? 'bg-gold font-semibold text-ink' : ''}`}>
+                  {l.label}
+                </button>
+              ))}
+            </div>
             <div className="flex flex-wrap justify-center gap-1.5">
               {THEMES.map((t) => (
                 <button key={t.id} onClick={() => setDraft({ ...draft, style: t.id })} className={`${chip} ${draft.style === t.id ? 'bg-gold text-ink font-semibold' : ''}`}>
@@ -282,10 +285,10 @@ export function Booth({ me, cfg, sb, tracks, reloadCfg, sync, notify, toAlbum }:
               sb={sb}
               cfg={cfg}
               tracks={tracks}
-              key={frames}
-              frames={frames}
+              key={layout.id}
+              shotsLabel={layout.sub}
               title={draft.title}
-              sub={draft.sub.replace(/^[34] кадра/, `${frames} кадра`)}
+              sub={withLayout(draft.sub)}
               song={draft.song}
               onChange={(patch) => setDraft((d) => ({ ...d, ...patch }))}
             />
@@ -294,7 +297,7 @@ export function Booth({ me, cfg, sb, tracks, reloadCfg, sync, notify, toAlbum }:
               className="sticky bottom-0 flex items-center justify-center gap-2 rounded-full bg-coral px-5 py-3 font-semibold text-ink shadow-[0_0_0_8px_#1d1330] active:scale-95"
               onClick={() => {
                 setSetup(false);
-                setShoot({ mode: 'new', kind, frames, draft: { ...draft, sub: draft.sub.replace(/^[34] кадра/, `${frames} кадра`) } });
+                setShoot({ mode: 'new', kind, shots: layout.shots, cols: layout.cols, draft: { ...draft, sub: withLayout(draft.sub) } });
               }}
             >
               <Camera size={18} />Начать съёмку
@@ -308,7 +311,8 @@ export function Booth({ me, cfg, sb, tracks, reloadCfg, sync, notify, toAlbum }:
         <Overlay>
         <Capture
           side={shoot.mode === 'new' ? (shoot.kind === 'together' ? 'both' : 'left') : 'right'}
-          frames={shoot.mode === 'new' ? shoot.frames : SHOTS}
+          frames={shoot.mode === 'new' ? shoot.shots : shoot.strip.left.length}
+          cols={shoot.mode === 'new' ? shoot.cols : 2}
           ghost={shoot.mode === 'reply' ? shoot.ghost : []}
           pet={petLook}
           onDone={(shots) => void onShotsDone(shots)}

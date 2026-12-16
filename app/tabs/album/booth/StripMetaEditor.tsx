@@ -76,23 +76,15 @@ export function extractWeatherCities(cfg?: Record<string, string>): string[] {
   return found;
 }
 
-type ShotsMode = '3' | '4' | '8' | '4x2' | 'none';
+type ShotsMode = 'show' | 'none';
 type SongSubMode = 'count' | 'title' | 'none';
 type CitySubMode = 'count' | 'names' | 'none';
 
 function detectModes(sub: string, cities: string[], track: string): { shots: ShotsMode; song: SongSubMode; city: CitySubMode } {
   const s = sub.trim();
-  if (!s) return { shots: '4', song: 'count', city: 'count' };
+  if (!s) return { shots: 'show', song: 'count', city: 'count' };
 
-  const shots: ShotsMode = /3\s*кадр/i.test(s)
-    ? '3'
-    : /8\s*кадр/i.test(s)
-    ? '8'
-    : /4\s*[×xх]\s*2/i.test(s)
-      ? '4x2'
-      : /4\s*кадр/i.test(s)
-        ? '4'
-        : 'none';
+  const shots: ShotsMode = /\d\s*кадр/i.test(s) ? 'show' : 'none';
 
   const song: SongSubMode = s.includes('♪')
     ? 'title'
@@ -118,12 +110,12 @@ interface Props {
   title: string;
   sub: string;
   song: string;
-  /** Сколько кадров в ленте: 3 или 4. */
-  frames?: number;
+  /** Подпись про кадры для выбранной раскладки, например «4×2 кадра». */
+  shotsLabel?: string;
   onChange: (patch: { title?: string; sub?: string; song?: string }) => void;
 }
 
-export function StripMetaEditor({ sb, cfg, tracks, title, sub, song, frames = 4, onChange }: Props) {
+export function StripMetaEditor({ sb, cfg, tracks, title, sub, song, shotsLabel = '4 кадра', onChange }: Props) {
   const [dbTracks, setDbTracks] = useState<BoothTrack[]>([]);
   const [query, setQuery] = useState('');
   const [songPickerOpen, setSongPickerOpen] = useState(false);
@@ -212,10 +204,7 @@ export function StripMetaEditor({ sb, cfg, tracks, title, sub, song, frames = 4,
     nextCities: string[],
   ) => {
     const parts: string[] = [];
-    if (nextShots === '3') parts.push('3 кадра');
-    else if (nextShots === '4') parts.push('4 кадра');
-    else if (nextShots === '8') parts.push('8 кадров');
-    else if (nextShots === '4x2') parts.push('4×2 кадра');
+    if (nextShots === 'show') parts.push(shotsLabel);
 
     if (nextSongMode === 'count') {
       const cnt = nextSongTitle.trim() ? 1 : 0;
@@ -436,13 +425,7 @@ export function StripMetaEditor({ sb, cfg, tracks, title, sub, song, frames = 4,
           <span className="mr-1 text-[11px] text-lilac/55">Кадры:</span>
           {(
             [
-              ...(frames === 3
-                ? [{ id: '3', label: '3 кадра' }]
-                : [
-                    { id: '4', label: '4 кадра' },
-                    { id: '8', label: '8 кадров' },
-                    { id: '4x2', label: '4×2 кадра' },
-                  ]),
+              { id: 'show', label: shotsLabel },
               { id: 'none', label: 'Скрыть' },
             ] as { id: ShotsMode; label: string }[]
           ).map((item) => (
