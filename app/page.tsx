@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Flower2,
+  Gamepad2,
   Home,
   Image as Img,
   LayoutGrid,
@@ -58,10 +59,12 @@ const MoodTab = dynamic(() => chunk(() => import('./tabs/MoodTab')).then((m) => 
 const CycleTab = dynamic(() => chunk(() => import('./tabs/CycleTab')).then((m) => m.CycleTab), { ssr: false, loading: tabLoading });
 const MusicTab = dynamic(() => chunk(() => import('./tabs/MusicTab')).then((m) => m.MusicTab), { ssr: false, loading: tabLoading });
 const PetsTab = dynamic(() => chunk(() => import('./tabs/PetsTab')).then((m) => m.PetsTab), { ssr: false, loading: tabLoading });
+const GameTab = dynamic(() => chunk(() => import('./tabs/GameTab')).then((m) => m.GameTab), { ssr: false, loading: tabLoading });
 
 type IdleWindow = Window & {
   requestIdleCallback?: (cb: () => void) => number;
   cancelIdleCallback?: (id: number) => void;
+  
 };
 
 export default function App() {
@@ -145,6 +148,7 @@ export default function App() {
       void import('./tabs/DrawTab');
       void import('./tabs/CycleTab');
       void import('./tabs/PetsTab');
+      void import('./tabs/GameTab');
     };
     const w = window as IdleWindow;
     if (w.requestIdleCallback) {
@@ -225,6 +229,7 @@ export default function App() {
     { id: 'cycle' as Tab, Icon: Flower2, title: 'Цикл', desc: 'Календарь, фазы и забота', accent: 'text-coral bg-coral/15' },
     { id: 'draw' as Tab, Icon: Paintbrush, title: 'Холст', desc: 'Рисуем вдвоём и пиксель-арт', accent: 'text-gold bg-gold/15' },
     { id: 'pet' as Tab, Icon: PawPrint, title: 'Питомец', desc: 'Наш общий малыш', accent: 'text-emerald-300 bg-emerald-400/15' },
+    { id: 'game' as Tab, Icon: Gamepad2, title: 'История', desc: 'Наша игра в пикселях', accent: 'text-sky-300 bg-sky-400/15' },
   ];
 
   const isMoreActive = moreTabs.some((t) => t.id === tab);
@@ -267,6 +272,7 @@ export default function App() {
         )}
         {tab === 'draw' && <DrawTab me={s.user.id} />}
         {tab === 'pet' && <PetsTab me={s.user.id} cfg={cfg} reload={reloadCfg} />}
+        {tab === 'game' && <GameTab me={s.user.id} />}
       </main>
 
       <ListenTogether me={s.user.id} pl={pl} />

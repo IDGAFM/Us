@@ -5,6 +5,9 @@ export const W = 720; // логическая ширина ленты
 export const H = 1800; // логическая высота (одинаковая у всех стилей, чтобы стикеры не «ехали»)
 export const SHOTS = 4;
 
+/** duo — на расстоянии, две половинки; together — мы рядом, оба в одном кадре. */
+export type StripMode = 'duo' | 'together';
+
 export type ThemeId = 'classic' | 'receipt' | 'plum' | 'film' | 'pink';
 
 export const THEMES: { id: ThemeId; label: string; badge: string }[] = [
@@ -34,7 +37,9 @@ export interface Strip {
   sub: string;
   song: string;
   at: string; // ISO
-  left: string[]; // 4 пути в Storage (кадры автора)
+  /** Нет поля — старая лента, это 'duo'. */
+  mode?: StripMode;
+  left: string[]; // пути в Storage: кадры автора, а в режиме together — все кадры (3 или 4)
   right: string[]; // 4 пути (кадры второго), пока пусто — ждём
   stickers: Sticker[];
 }
@@ -150,6 +155,14 @@ export const stickerUrl = (id: string) => `${process.env.NEXT_PUBLIC_BASE_PATH |
 
 export const uid = () => crypto.randomUUID();
 export const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+export const isDone = (s: Strip) => s.mode === 'together' || s.right.length >= SHOTS;
+
+/** Размер клетки/кадра в логических пикселях ленты. */
+export const CELL = 312;
+export const GAP = 8;
+export const WIDE = 2 * CELL + GAP;
+export const togetherHeight = (frames: number) => (4 * CELL + 3 * GAP - (frames - 1) * GAP) / frames;
+
 export const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
 const THEME_IDS = THEMES.map((t) => t.id);
@@ -172,6 +185,7 @@ export function parseStrips(cfg: Record<string, string>): Strip[] {
         left: o.left.filter((p: unknown) => typeof p === 'string'),
         right: Array.isArray(o.right) ? o.right.filter((p: unknown) => typeof p === 'string') : [],
         stickers: Array.isArray(o.stickers) ? o.stickers : [],
+        mode: o.mode === 'together' ? 'together' : 'duo',
       });
     } catch {
       /* битая запись — пропускаем */

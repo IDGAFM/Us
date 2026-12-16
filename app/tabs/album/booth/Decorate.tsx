@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUp, Check, ChevronDown, ChevronUp, Copy, Download, ImagePlus, Loader2, Trash2, Type, X } from 'lucide-react';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { preloadStickers, useBitmaps, useStickerImgs } from './assets';
+import { loadBitmap, preloadStickers, useStickerImgs } from './assets';
 import { renderBlob } from './draw';
 import { StripCanvas } from './StripCanvas';
 import { StripMetaEditor, type BoothTrack } from './StripMetaEditor';
@@ -74,8 +74,6 @@ export function Decorate({ sb, strip, cfg, tracks, since, onSave, onAlbum, onDel
     [],
   );
 
-  const L = useBitmaps(sb, strip.left);
-  const R = useBitmaps(sb, strip.right);
   const imgs = useStickerImgs(loc.stickers);
 
   const sinceMs = since ? new Date(since).getTime() : NaN;
@@ -118,12 +116,16 @@ export function Decorate({ sb, strip, cfg, tracks, since, onSave, onAlbum, onDel
     }
   };
 
-  const data = { id: strip.id, at: strip.at, left: strip.left, right: strip.right, ...loc };
+  const data = { id: strip.id, at: strip.at, mode: strip.mode, left: strip.left, right: strip.right, ...loc };
   const visibleStickers = stickersOpen ? STICKER_PACK : STICKER_PACK.slice(0, PREVIEW_COUNT);
 
   const render = async (type: 'image/png' | 'image/jpeg') => {
     await preloadStickers(locRef.current.stickers);
-    return renderBlob({ id: strip.id, at: strip.at, ...locRef.current }, { left: L, right: R, imgs }, type, 0.92, 2);
+    // дожидаемся всех кадров, иначе в файл могли попасть пустые клетки
+    const load = (paths: string[]) => Promise.all(paths.map((p) => loadBitmap(sb, p)));
+    const [left, right] = await Promise.all([load(strip.left), load(strip.right)]);
+    if ([...left, ...right].some((b) => !b)) throw new Error('photos not loaded');
+    return renderBlob({ id: strip.id, at: strip.at, mode: strip.mode, left: strip.left, ...locRef.current }, { left, right, imgs }, type, 0.92, 2);
   };
 
   const saveToGallery = async () => {
@@ -132,13 +134,17 @@ export function Decorate({ sb, strip, cfg, tracks, since, onSave, onAlbum, onDel
       const blob = await render('image/png');
       const file = new File([blob], `photobooth-${Date.now()}.png`, { type: 'image/png' });
       const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
+      let shared = false;
       if (nav.canShare?.({ files: [file] })) {
         try {
           await navigator.share({ files: [file] });
-        } catch {
-          /* пользователь закрыл шторку */
+          shared = true;
+        } catch (e) {
+          // AbortError — сами закрыли шторку; иначе шторка не открылась, тогда скачиваем
+          shared = (e as Error).name === 'AbortError';
         }
-      } else {
+      }
+      if (!shared) {
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
         a.download = file.name;
@@ -212,6 +218,7 @@ export function Decorate({ sb, strip, cfg, tracks, since, onSave, onAlbum, onDel
               sb={sb}
               cfg={cfg}
               tracks={tracks}
+              frames={strip.mode === 'together' ? strip.left.length : 4}
               title={loc.title}
               sub={loc.sub}
               song={loc.song}

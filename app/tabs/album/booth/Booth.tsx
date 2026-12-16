@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Camera, Loader2, Plus, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Camera, Heart, Loader2, Plus, Trash2 } from 'lucide-react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { removeMedia, uploadMedia } from '../../../../lib/mediaStorage';
 import { plural } from '../../../shared/ui';
@@ -10,7 +10,7 @@ import { StripCanvas } from './StripCanvas';
 import { StripMetaEditor, extractWeatherCities, type BoothTrack } from './StripMetaEditor';
 import { isEggAt, parsePet, stageInfo } from '../../pets/logic';
 import type { PetLook } from '../../pets/petBitmap';
-import { SHOTS, THEMES, esc, parseStrips, uid, type Strip, type ThemeId } from './types';
+import { SHOTS, THEMES, esc, isDone, parseStrips, uid, type Strip, type StripMode, type ThemeId } from './types';
 
 interface Props {
   me: string;
@@ -28,7 +28,8 @@ interface Props {
   toAlbum: (file: File) => void;
 }
 
-type Shoot = { mode: 'new' } | { mode: 'reply'; strip: Strip; ghost: (ImageBitmap | null)[] };
+type Draft = { style: ThemeId; title: string; sub: string; song: string };
+type Shoot = { mode: 'new'; kind: StripMode; frames: number; draft: Draft } | { mode: 'reply'; strip: Strip; ghost: (ImageBitmap | null)[] };
 
 const chip = 'flex items-center gap-1.5 rounded-full px-3.5 py-2 text-sm ring-1 ring-white/15 active:scale-95 disabled:opacity-35';
 
@@ -42,10 +43,16 @@ export function Booth({ me, cfg, sb, tracks, reloadCfg, sync, notify, toAlbum }:
     return { species: p.species, coat: p.coat, accessory: p.accessory, outfit: p.outfit, stage: stageInfo(p, Date.now()).stage.id };
   }, [cfg.pet_state]);
   const [setup, setSetup] = useState(false);
-  const [draft, setDraft] = useState<{ style: ThemeId; title: string; sub: string; song: string }>({
+  const [kind, setKind] = useState<StripMode>('duo');
+  const [bigFrames, setBigFrames] = useState(false);
+  const frames = kind === 'together' && bigFrames ? 3 : 4;
+  /** Кадры, которые не удалось загрузить: держим в памяти, чтобы не переснимать. */
+  const [failed, setFailed] = useState<{ shoot: Shoot; shots: Shot[] } | null>(null);
+  const deleted = useRef(new Set<string>());
+  const [draft, setDraft] = useState<Draft>({
     style: 'classic',
     title: 'Мы',
-    sub: '4 кадра · 0 песен · 2 города',
+    sub: '4 кадра · 2 города',
     song: '',
   });
 
@@ -55,7 +62,11 @@ export function Booth({ me, cfg, sb, tracks, reloadCfg, sync, notify, toAlbum }:
     const songCnt = draft.song.trim() ? 1 : 0;
     setDraft((d) => ({
       ...d,
-      sub: `4 кадра · ${songCnt} ${plural(songCnt, ['песня', 'песни', 'песен'])} · ${cnt} ${plural(cnt, ['город', 'города', 'городов'])}`,
+      sub: [
+        `4 кадра`,
+        songCnt ? `${songCnt} ${plural(songCnt, ['песня', 'песни', 'песен'])}` : '',
+        `${cnt} ${plural(cnt, ['город', 'города', 'городов'])}`,
+      ].filter(Boolean).join(' · '),
     }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [homeCities.join('|')]);
@@ -71,6 +82,7 @@ export function Booth({ me, cfg, sb, tracks, reloadCfg, sync, notify, toAlbum }:
   };
 
   const patchStrip = async (id: string, fn: (cur: Strip) => Strip) => {
+    if (deleted.current.has(id)) return false;
     const key = 'booth:' + id;
     const { data } = await sb.from('settings').select('value').eq('key', key).maybeSingle();
     if (!data?.value) return false;
@@ -80,7 +92,10 @@ export function Booth({ me, cfg, sb, tracks, reloadCfg, sync, notify, toAlbum }:
     } catch {
       return false;
     }
-    const { error } = await sb.from('settings').upsert({ key, value: JSON.stringify(fn(cur)) });
+    const next = fn(cur);
+    // пока читали, ленту могли удалить — не воскрешаем её
+    if (deleted.current.has(id)) return false;
+    const { error } = await sb.from('settings').upsert({ key, value: JSON.stringify(next) });
     if (error) {
       alert('Не сохранилось: ' + error.message);
       return false;
@@ -108,29 +123,42 @@ export function Booth({ me, cfg, sb, tracks, reloadCfg, sync, notify, toAlbum }:
     return ok;
   };
 
-  const onShotsDone = async (shots: Shot[]) => {
-    const mode = shoot;
+  const onShotsDone = async (shots: Shot[], mode: Shoot | null = shoot) => {
     setShoot(null);
+    setFailed(null);
     if (!mode) return;
     setBusy('Загружаю кадры…');
+    let paths: string[] = [];
     try {
-      const paths = await uploadShots(shots);
+      paths = await uploadShots(shots);
       if (mode.mode === 'new') {
-        const strip: Strip = { id: uid(), by: me, ...draft, at: new Date().toISOString(), left: paths, right: [], stickers: [] };
+        const strip: Strip = { id: uid(), by: me, ...mode.draft, mode: mode.kind, at: new Date().toISOString(), left: paths, right: [], stickers: [] };
         const { error } = await sb.from('settings').upsert({ key: 'booth:' + strip.id, value: JSON.stringify(strip) });
         if (error) throw error;
+        paths = [];
         await reloadCfg();
         sync();
-        notify(`🎞️ <b>Фотобудка:</b> снята первая половина ленты «${esc(strip.title)}». Твоя очередь! 📸`);
-        say('Готово! Партнёру ушло уведомление 💌');
+        if (mode.kind === 'together') {
+          notify(`🎞️ <b>Фотобудка:</b> новая общая лента «${esc(strip.title)}» уже в будке 💞`);
+          setEditId(strip.id);
+        } else {
+          notify(`🎞️ <b>Фотобудка:</b> снята первая половина ленты «${esc(strip.title)}». Твоя очередь! 📸`);
+          say('Готово! Партнёру ушло уведомление 💌');
+        }
       } else {
         const ok = await patchStrip(mode.strip.id, (cur) => ({ ...cur, right: paths }));
-        if (ok) {
-          notify(`🎞️ <b>Фотобудка:</b> вторая половина снята, лента «${esc(mode.strip.title)}» готова! ✨`);
-          setEditId(mode.strip.id);
-        }
+        if (!ok) throw new Error('лента не обновилась (возможно, её удалили)');
+        paths = [];
+        notify(`🎞️ <b>Фотобудка:</b> вторая половина снята, лента «${esc(mode.strip.title)}» готова! ✨`);
+        setEditId(mode.strip.id);
       }
     } catch (e) {
+      // если пути ещё не записаны в ленту — убираем осиротевшие файлы
+      if (paths.length) {
+        await removeMedia(paths).catch(() => {});
+        paths.forEach((p) => bmCache.delete(p));
+      }
+      setFailed({ shoot: mode, shots });
       alert('Не загрузилось: ' + ((e as { message?: string })?.message || e));
     }
     setBusy('');
@@ -146,12 +174,19 @@ export function Booth({ me, cfg, sb, tracks, reloadCfg, sync, notify, toAlbum }:
   const remove = async (s: Strip) => {
     if (!confirm('Удалить ленту вместе с кадрами?')) return;
     setBusy('Удаляю…');
-    await removeMedia([...s.left, ...s.right]);
-    await sb.from('settings').delete().eq('key', 'booth:' + s.id);
-    [...s.left, ...s.right].forEach((p) => bmCache.delete(p));
-    setEditId(null);
-    await reloadCfg();
-    sync();
+    deleted.current.add(s.id);
+    // сначала запись, потом файлы: иначе при ошибке останется лента без фото
+    const { error } = await sb.from('settings').delete().eq('key', 'booth:' + s.id);
+    if (error) {
+      deleted.current.delete(s.id);
+      alert('Не удалилось: ' + error.message);
+    } else {
+      setEditId(null);
+      await removeMedia([...s.left, ...s.right]).catch(() => {});
+      [...s.left, ...s.right].forEach((p) => bmCache.delete(p));
+      await reloadCfg();
+      sync();
+    }
     setBusy('');
   };
 
@@ -171,15 +206,23 @@ export function Booth({ me, cfg, sb, tracks, reloadCfg, sync, notify, toAlbum }:
       </div>
       {busy && <p className="-mt-2 text-center text-xs text-lilac/60">{busy}</p>}
 
+      {failed && (
+        <div className="flex flex-wrap items-center justify-center gap-2 rounded-2xl bg-coral/15 p-3 text-sm ring-1 ring-coral/40">
+          <span>Кадры не загрузились, но они ещё здесь.</span>
+          <button disabled={!!busy} onClick={() => void onShotsDone(failed.shots, failed.shoot)} className={chip + ' bg-coral font-semibold text-ink'}>Повторить</button>
+          <button disabled={!!busy} onClick={() => confirm('Выбросить эти кадры?') && setFailed(null)} className={chip}>Выбросить</button>
+        </div>
+      )}
+
       {strips.length === 0 ? (
         <div className="grid place-items-center gap-2 py-10 text-center">
           <p className="font-hand text-3xl text-lilac/70">Тут пока пусто</p>
-          <p className="max-w-xs text-sm text-lilac/60">Сними свою половину из 4 кадров, а партнёр дополнит ленту своей. Потом можно украсить стикерами.</p>
+          <p className="max-w-xs text-sm text-lilac/60">На расстоянии: сними свою половину, а партнёр дополнит ленту своей. Рядом: снимайтесь вдвоём в одном кадре. Потом можно украсить стикерами.</p>
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           {strips.map((s) => {
-            const done = s.right.length >= SHOTS;
+            const done = isDone(s);
             const mine = s.by === me;
             return (
               <div key={s.id} className="grid content-start gap-2 rounded-2xl bg-plum/60 p-2 ring-1 ring-white/10">
@@ -208,6 +251,23 @@ export function Booth({ me, cfg, sb, tracks, reloadCfg, sync, notify, toAlbum }:
         <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/70 p-4" onClick={() => setSetup(false)}>
           <div className="my-auto grid w-full max-w-sm gap-3 rounded-3xl bg-[#1d1330] p-4 ring-1 ring-white/15" onClick={(e) => e.stopPropagation()}>
             <p className="text-center font-hand text-2xl">Новая лента</p>
+            <div className="grid grid-cols-2 gap-2">
+              {([
+                { id: 'duo', label: 'На расстоянии', hint: 'каждый свою половину' },
+                { id: 'together', label: 'Мы вместе', hint: 'оба в одном кадре' },
+              ] as const).map((m) => (
+                <button key={m.id} onClick={() => setKind(m.id)} aria-pressed={kind === m.id} className={`grid justify-items-center gap-0.5 rounded-2xl px-2 py-2.5 ring-1 ring-white/15 active:scale-95 ${kind === m.id ? 'bg-lilac text-ink' : ''}`}>
+                  <span className="flex items-center gap-1.5 text-sm font-semibold">{m.id === 'together' && <Heart size={14} />}{m.label}</span>
+                  <span className="text-[11px] opacity-70">{m.hint}</span>
+                </button>
+              ))}
+            </div>
+            {kind === 'together' && (
+              <div className="flex justify-center gap-1.5">
+                <button onClick={() => setBigFrames(false)} className={`${chip} ${!bigFrames ? 'bg-gold font-semibold text-ink' : ''}`}>4 кадра</button>
+                <button onClick={() => setBigFrames(true)} className={`${chip} ${bigFrames ? 'bg-gold font-semibold text-ink' : ''}`}>3 крупных</button>
+              </div>
+            )}
             <div className="flex flex-wrap justify-center gap-1.5">
               {THEMES.map((t) => (
                 <button key={t.id} onClick={() => setDraft({ ...draft, style: t.id })} className={`${chip} ${draft.style === t.id ? 'bg-gold text-ink font-semibold' : ''}`}>
@@ -220,8 +280,10 @@ export function Booth({ me, cfg, sb, tracks, reloadCfg, sync, notify, toAlbum }:
               sb={sb}
               cfg={cfg}
               tracks={tracks}
+              key={frames}
+              frames={frames}
               title={draft.title}
-              sub={draft.sub}
+              sub={draft.sub.replace(/^[34] кадра/, `${frames} кадра`)}
               song={draft.song}
               onChange={(patch) => setDraft((d) => ({ ...d, ...patch }))}
             />
@@ -230,7 +292,7 @@ export function Booth({ me, cfg, sb, tracks, reloadCfg, sync, notify, toAlbum }:
               className="flex items-center justify-center gap-2 rounded-full bg-coral px-5 py-3 font-semibold text-ink active:scale-95"
               onClick={() => {
                 setSetup(false);
-                setShoot({ mode: 'new' });
+                setShoot({ mode: 'new', kind, frames, draft: { ...draft, sub: draft.sub.replace(/^[34] кадра/, `${frames} кадра`) } });
               }}
             >
               <Camera size={18} />Начать съёмку
@@ -241,7 +303,8 @@ export function Booth({ me, cfg, sb, tracks, reloadCfg, sync, notify, toAlbum }:
 
       {shoot && (
         <Capture
-          side={shoot.mode === 'new' ? 'left' : 'right'}
+          side={shoot.mode === 'new' ? (shoot.kind === 'together' ? 'both' : 'left') : 'right'}
+          frames={shoot.mode === 'new' ? shoot.frames : SHOTS}
           ghost={shoot.mode === 'reply' ? shoot.ghost : []}
           pet={petLook}
           onDone={(shots) => void onShotsDone(shots)}

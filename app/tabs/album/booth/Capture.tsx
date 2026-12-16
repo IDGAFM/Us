@@ -1,55 +1,15 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { Camera, Check, ImagePlus, RefreshCw, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Camera, Check, ImagePlus, RefreshCw, Timer, X } from 'lucide-react';
 import { renderPetBitmap, type PetLook } from '../../pets/petBitmap';
-import { SHOTS } from './types';
+import { SHOTS, WIDE, togetherHeight } from './types';
+import { EFFECTS, FILTERS, applyFilter, cssPreview, drawEffect, type EffectId, type FilterId } from './filters';
 
 export interface Shot {
   blob: Blob;
   bmp: ImageBitmap;
 }
 
-type FilterId = 'none' | 'bw' | 'warm' | 'film';
-const FILTERS: { id: FilterId; label: string; css: string }[] = [
-  { id: 'none', label: 'Оригинал', css: 'none' },
-  { id: 'bw', label: 'Ч/Б', css: 'grayscale(1) contrast(1.15)' },
-  { id: 'warm', label: 'Тёплый', css: 'sepia(.22) saturate(1.2) brightness(1.04)' },
-  { id: 'film', label: 'Плёнка', css: 'saturate(.8) contrast(.92) sepia(.18)' },
-];
-
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-
-// Фильтр «запекается» в пиксели вручную: ctx.filter в Safari не работает, а так одинаково везде.
-function applyFilter(ctx: CanvasRenderingContext2D, size: number, id: FilterId) {
-  if (id === 'none') return;
-  const img = ctx.getImageData(0, 0, size, size);
-  const d = img.data;
-  for (let i = 0; i < d.length; i += 4) {
-    let r = d[i];
-    let g = d[i + 1];
-    let b = d[i + 2];
-    const y = 0.299 * r + 0.587 * g + 0.114 * b;
-    if (id === 'bw') {
-      const v = (y - 128) * 1.15 + 128;
-      r = g = b = v;
-    } else if (id === 'warm') {
-      r = r * 1.06 + 6;
-      g = g * 1.02 + 2;
-      b = b * 0.9;
-      const y2 = 0.299 * r + 0.587 * g + 0.114 * b;
-      r = y2 + (r - y2) * 1.15;
-      g = y2 + (g - y2) * 1.15;
-      b = y2 + (b - y2) * 1.15;
-    } else {
-      r = (y + (r - y) * 0.8) * 0.92 + 22;
-      g = (y + (g - y) * 0.8) * 0.9 + 20;
-      b = (y + (b - y) * 0.8) * 0.86 + 22;
-    }
-    d[i] = r;
-    d[i + 1] = g;
-    d[i + 2] = b;
-  }
-  ctx.putImageData(img, 0, 0);
-}
 
 export function BmpView({ bmp, className, style }: { bmp: ImageBitmap | null; className?: string; style?: CSSProperties }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -67,45 +27,84 @@ interface PetOverlay {
   bmp: ImageBitmap;
   side: 'left' | 'right';
 }
-const PET_W = 0.46; // ширина питомца в долях кадра
+const PET_W = 0.46; // ширина питомца в долях высоты кадра
 const PET_PAD = 0.02;
 
-async function squareFromBitmap(
-  src: ImageBitmap | HTMLVideoElement,
-  sw: number,
-  sh: number,
-  mirror: boolean,
-  filter: FilterId,
-  pet?: PetOverlay | null,
-): Promise<Shot | null> {
-  const S = 720;
+type Side = 'left' | 'right' | 'both';
+
+/** Размер кадра в пикселях: квадрат для половинки, широкий — когда мы вместе. */
+function frameSize(side: Side, frames: number): [number, number] {
+  if (side !== 'both') return [720, 720];
+  return [1080, Math.round((1080 * togetherHeight(frames)) / WIDE)];
+}
+
+/** Обрезает источник по центру под нужные пропорции. Фильтры накладываются позже, их можно менять. */
+function cropFrame(src: CanvasImageSource, sw: number, sh: number, [W, H]: [number, number], mirror: boolean): HTMLCanvasElement | null {
   const cv = document.createElement('canvas');
-  cv.width = cv.height = S;
-  const ctx = cv.getContext('2d', { willReadFrequently: true });
+  cv.width = W;
+  cv.height = H;
+  const ctx = cv.getContext('2d');
   if (!ctx) return null;
-  const m = Math.min(sw, sh);
-  ctx.save();
+  const k = Math.max(W / sw, H / sh);
   if (mirror) {
-    ctx.translate(S, 0);
+    ctx.translate(W, 0);
     ctx.scale(-1, 1);
   }
-  ctx.drawImage(src, (sw - m) / 2, (sh - m) / 2, m, m, 0, 0, S, S);
-  ctx.restore();
-  applyFilter(ctx, S, filter);
+  ctx.drawImage(src, (sw - W / k) / 2, (sh - H / k) / 2, W / k, H / k, 0, 0, W, H);
+  return cv;
+}
+
+/** Готовый кадр: фото + фильтр + эффект + питомец. */
+function compose(raw: HTMLCanvasElement, filter: FilterId, effect: EffectId, pet: PetOverlay | null): HTMLCanvasElement {
+  const { width: W, height: H } = raw;
+  const cv = document.createElement('canvas');
+  cv.width = W;
+  cv.height = H;
+  const ctx = cv.getContext('2d', { willReadFrequently: true })!;
+  ctx.drawImage(raw, 0, 0);
+  applyFilter(ctx, W, H, filter);
+  drawEffect(ctx, W, H, effect);
   if (pet) {
-    // питомец стоит у «шва» ленты: на левой половине справа, на правой — слева, так он оказывается между вами
-    const pw = S * PET_W;
+    // на расстоянии питомец стоит у «шва» ленты, так он оказывается между вами
+    const pw = H * PET_W;
     const ph = (pw * pet.bmp.height) / pet.bmp.width;
-    ctx.drawImage(pet.bmp, pet.side === 'left' ? S - pw - S * PET_PAD : S * PET_PAD, S - ph - S * PET_PAD, pw, ph);
+    ctx.drawImage(pet.bmp, pet.side === 'left' ? W - pw - H * PET_PAD : H * PET_PAD, H - ph - H * PET_PAD, pw, ph);
   }
-  const blob = await new Promise<Blob | null>((res) => cv.toBlob(res, 'image/jpeg', 0.88));
-  if (!blob) return null;
-  return { blob, bmp: await createImageBitmap(cv) };
+  return cv;
+}
+
+function CanvasView({ source, className }: { source: HTMLCanvasElement; className?: string }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const c = ref.current;
+    if (!c) return;
+    c.width = source.width;
+    c.height = source.height;
+    c.getContext('2d')?.drawImage(source, 0, 0);
+  }, [source]);
+  return <canvas ref={ref} className={className} />;
+}
+
+/** Эффект поверх живого видео — тем же кодом, что и в готовом кадре. */
+function EffectView({ effect, size, className }: { effect: EffectId; size: [number, number]; className?: string }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const [w, h] = size;
+  useEffect(() => {
+    const c = ref.current;
+    if (!c) return;
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d');
+    if (ctx) drawEffect(ctx, w, h, effect);
+  }, [effect, w, h]);
+  return <canvas ref={ref} className={className} />;
 }
 
 interface Props {
-  /** Какую половину снимаем: left — слева (начинаем ленту), right — справа (отвечаем). */
-  side: 'left' | 'right';
+  /** left — начинаем ленту, right — отвечаем, both — мы вместе, оба в одном кадре. */
+  side: Side;
+  /** Сколько кадров снимаем (3 бывает только в режиме «вместе»). */
+  frames?: number;
   /** Кадры партнёра для «стыковки» (пусто, если снимаем первыми). */
   ghost: (ImageBitmap | null)[];
   /** Питомец пары (в актуальном окрасе и одежде) — можно поставить рядом на снимке. */
@@ -114,7 +113,10 @@ interface Props {
   onCancel: () => void;
 }
 
-export function Capture({ side, ghost, pet, onDone, onCancel }: Props) {
+export function Capture({ side, frames = SHOTS, ghost, pet, onDone, onCancel }: Props) {
+  const together = side === 'both';
+  const size = frameSize(side, frames);
+  const aspect = `${size[0]} / ${size[1]}`;
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -127,12 +129,14 @@ export function Capture({ side, ghost, pet, onDone, onCancel }: Props) {
   const [camErr, setCamErr] = useState('');
   const [restart, setRestart] = useState(0);
   const [filter, setFilter] = useState<FilterId>('none');
-  const filterRef = useRef(filter);
-  filterRef.current = filter;
+  const [effect, setEffect] = useState<EffectId>('none');
+  const [delay, setDelay] = useState(together ? 5 : 3);
+  const delayRef = useRef(delay);
+  delayRef.current = delay;
+  const [saving, setSaving] = useState(false);
   const [petBmp, setPetBmp] = useState<ImageBitmap | null>(null);
   const [withPet, setWithPet] = useState(true);
-  const petRef = useRef<PetOverlay | null>(null);
-  petRef.current = withPet && petBmp ? { bmp: petBmp, side } : null;
+  const petSide = side === 'right' ? 'right' : 'left';
   const petKey = pet ? `${pet.species}|${pet.coat}|${pet.accessory}|${pet.outfit}|${pet.stage}` : '';
   useEffect(() => {
     if (!pet) {
@@ -147,7 +151,11 @@ export function Capture({ side, ghost, pet, onDone, onCancel }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [petKey]);
 
-  const [shots, setShots] = useState<(Shot | null)[]>(() => Array(SHOTS).fill(null));
+  const [raws, setRaws] = useState<(HTMLCanvasElement | null)[]>(() => Array(frames).fill(null));
+  const shots = useMemo(
+    () => raws.map((r) => (r ? compose(r, filter, effect, withPet && petBmp ? { bmp: petBmp, side: petSide } : null) : null)),
+    [raws, filter, effect, withPet, petBmp, petSide],
+  );
   const [cur, setCur] = useState(0);
   const [count, setCount] = useState(0);
   const [flash, setFlash] = useState(false);
@@ -163,7 +171,7 @@ export function Capture({ side, ghost, pet, onDone, onCancel }: Props) {
       try {
         if (!navigator.mediaDevices?.getUserMedia) throw new Error('no camera api');
         const s = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 1280 } },
+          video: { facingMode: facing, width: { ideal: 1920 }, height: { ideal: together ? 1080 : 1920 } },
           audio: false,
         });
         if (dead) {
@@ -184,7 +192,7 @@ export function Capture({ side, ghost, pet, onDone, onCancel }: Props) {
     return () => {
       dead = true;
     };
-  }, [facing, restart]);
+  }, [facing, restart, together]);
 
   // вернулись в приложение — перезапускаем камеру, если iOS её заглушила
   useEffect(() => {
@@ -206,10 +214,10 @@ export function Capture({ side, ghost, pet, onDone, onCancel }: Props) {
   );
 
   // ───── съёмка ─────
-  const grab = async (): Promise<Shot | null> => {
+  const grab = (): HTMLCanvasElement | null => {
     const v = videoRef.current;
     if (!v || !v.videoWidth) return null;
-    return squareFromBitmap(v, v.videoWidth, v.videoHeight, facingRef.current === 'user', filterRef.current, petRef.current);
+    return cropFrame(v, v.videoWidth, v.videoHeight, size, facingRef.current === 'user');
   };
 
   const run = async (list: number[]) => {
@@ -218,16 +226,16 @@ export function Capture({ side, ghost, pet, onDone, onCancel }: Props) {
     for (const i of list) {
       if (token.current !== t) return;
       setCur(i);
-      for (let n = 3; n >= 1; n--) {
+      for (let n = delayRef.current; n >= 1; n--) {
         setCount(n);
         await sleep(1000);
         if (token.current !== t) return;
       }
       setCount(0);
-      const s = await grab();
+      const s = grab();
       setFlash(true);
       setTimeout(() => setFlash(false), 180);
-      if (s) setShots((prev) => prev.map((x, k) => (k === i ? s : x)));
+      if (s) setRaws((prev) => prev.map((x, k) => (k === i ? s : x)));
       await sleep(900);
     }
     if (token.current === t) setRunning(false);
@@ -242,41 +250,67 @@ export function Capture({ side, ghost, pet, onDone, onCancel }: Props) {
   const missing = shots.map((s, i) => (s ? -1 : i)).filter((i) => i >= 0);
   const allDone = missing.length === 0;
 
-  const onFile = async (file: File | undefined) => {
-    if (!file || !missing.length) return;
-    try {
-      const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' } as ImageBitmapOptions);
-      const s = await squareFromBitmap(bmp, bmp.width, bmp.height, false, filterRef.current, petRef.current);
-      const idx = missing[0];
-      if (s) {
-        setShots((prev) => prev.map((x, k) => (k === idx ? s : x)));
-        setCur(missing[1] ?? idx);
+  const onFiles = async (files: File[]) => {
+    let free = missing;
+    for (const file of files) {
+      const idx = free[0];
+      if (idx === undefined) break;
+      try {
+        const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' } as ImageBitmapOptions);
+        const s = cropFrame(bmp, bmp.width, bmp.height, size, false);
+        bmp.close();
+        if (!s) continue;
+        setRaws((prev) => prev.map((x, k) => (k === idx ? s : x)));
+        free = free.slice(1);
+        setCur(free[0] ?? idx);
+      } catch {
+        /* не получилось прочитать файл */
       }
-    } catch {
-      /* не получилось прочитать файл */
     }
   };
 
-  const shown = count === 0 && shots[cur] ? shots[cur]!.bmp : null;
-  const css = FILTERS.find((f) => f.id === filter)?.css || 'none';
+  const finish = async () => {
+    setSaving(true);
+    try {
+      const out = await Promise.all(
+        (shots as HTMLCanvasElement[]).map(async (cv) => {
+          const blob = await new Promise<Blob | null>((res) => cv.toBlob(res, 'image/jpeg', 0.9));
+          if (!blob) throw new Error('toBlob failed');
+          return { blob, bmp: await createImageBitmap(cv) };
+        }),
+      );
+      onDone(out);
+    } catch {
+      setSaving(false);
+      alert('Не получилось подготовить кадры');
+    }
+  };
+
+  const shown = count === 0 ? shots[cur] : null;
   const myCell = (
-    <div className="relative aspect-square overflow-hidden rounded-2xl bg-black/50 ring-1 ring-white/15">
+    <div className="relative overflow-hidden rounded-2xl bg-black/50 ring-1 ring-white/15" style={{ aspectRatio: aspect }}>
       <video
         ref={videoRef}
         playsInline
         muted
         autoPlay
         className="absolute inset-0 h-full w-full object-cover"
-        style={{ transform: facing === 'user' ? 'scaleX(-1)' : undefined, filter: css }}
+        style={{ transform: facing === 'user' ? 'scaleX(-1)' : undefined, filter: cssPreview(filter) }}
       />
-      {shown && <BmpView bmp={shown} className="absolute inset-0 h-full w-full object-cover" />}
-      {!shown && withPet && petBmp && (
-        <BmpView
-          bmp={petBmp}
-          className="pointer-events-none absolute h-auto drop-shadow-[0_2px_6px_rgba(0,0,0,.35)]"
-          // та же геометрия, что и при «запекании» в кадр
-          style={{ width: `${PET_W * 100}%`, bottom: `${PET_PAD * 100}%`, [side === 'left' ? 'right' : 'left']: `${PET_PAD * 100}%` }}
-        />
+      {shown ? (
+        <CanvasView source={shown} className="absolute inset-0 h-full w-full object-cover" />
+      ) : (
+        <>
+          <EffectView effect={effect} size={size} className="pointer-events-none absolute inset-0 h-full w-full" />
+          {withPet && petBmp && (
+            <BmpView
+              bmp={petBmp}
+              className="pointer-events-none absolute h-auto drop-shadow-[0_2px_6px_rgba(0,0,0,.35)]"
+              // та же геометрия, что и в compose()
+              style={{ width: `${(PET_W * 100 * size[1]) / size[0]}%`, bottom: `${PET_PAD * 100}%`, [petSide === 'left' ? 'right' : 'left']: `${(PET_PAD * 100 * size[1]) / size[0]}%` }}
+            />
+          )}
+        </>
       )}
       {count > 0 && <div className="absolute inset-0 grid place-items-center text-8xl font-bold text-white drop-shadow-[0_2px_12px_rgba(0,0,0,.6)]">{count}</div>}
       {flash && <div className="absolute inset-0 bg-white" />}
@@ -299,6 +333,7 @@ export function Capture({ side, ghost, pet, onDone, onCancel }: Props) {
   );
 
   const chip = 'flex items-center gap-1.5 rounded-full px-3.5 py-2 text-sm ring-1 ring-white/15 active:scale-95 disabled:opacity-35';
+  const scroller = 'mx-auto flex w-full max-w-[560px] shrink-0 gap-1.5 overflow-x-auto px-3 py-0.5';
 
   return (
     <div
@@ -307,15 +342,17 @@ export function Capture({ side, ghost, pet, onDone, onCancel }: Props) {
     >
       <div className="mx-auto flex w-full max-w-[560px] items-center justify-between px-3">
         <p className="text-sm">
-          {side === 'left' ? 'Твоя половина' : 'Стыкуем с половинкой партнёра'} · кадр {Math.min(cur + 1, SHOTS)} из {SHOTS}
+          {together ? 'Мы вместе' : side === 'left' ? 'Твоя половина' : 'Стыкуем с половинкой партнёра'} · кадр {Math.min(cur + 1, frames)} из {frames}
         </p>
         <button onClick={onCancel} aria-label="Закрыть" className="grid h-9 w-9 place-items-center rounded-full ring-1 ring-white/15 active:scale-95">
           <X size={18} />
         </button>
       </div>
 
-      <div className="mx-auto grid w-full max-w-[560px] grid-cols-2 gap-[3px] px-3">
-        {side === 'left' ? (
+      <div className={`mx-auto grid w-full max-w-[560px] shrink-0 gap-[3px] px-3 ${together ? 'grid-cols-1' : 'grid-cols-2'}`}>
+        {together ? (
+          myCell
+        ) : side === 'left' ? (
           <>
             {myCell}
             {otherCell}
@@ -328,65 +365,78 @@ export function Capture({ side, ghost, pet, onDone, onCancel }: Props) {
         )}
       </div>
 
-      <div className="mx-auto grid w-full max-w-[560px] grid-cols-4 gap-2 px-3">
+      <div className={`mx-auto grid w-full max-w-[560px] shrink-0 gap-2 px-3 ${frames === 3 ? 'grid-cols-3' : 'grid-cols-4'}`}>
         {shots.map((s, i) => (
           <button
             key={i}
             disabled={running}
-            onClick={() => (s ? void run([i]) : setCur(i))}
-            className={`relative aspect-square overflow-hidden rounded-xl ring-1 ${cur === i ? 'ring-2 ring-gold' : 'ring-white/15'} bg-black/30 disabled:opacity-60`}
+            // первый тап — посмотреть кадр, повторный — переснять
+            onClick={() => (s && cur === i && ready ? void run([i]) : setCur(i))}
+            className={`relative overflow-hidden rounded-xl ring-1 ${cur === i ? 'ring-2 ring-gold' : 'ring-white/15'} bg-black/30 disabled:opacity-60`}
+            style={{ aspectRatio: aspect }}
           >
-            {s ? <BmpView bmp={s.bmp} className="h-full w-full object-cover" /> : <span className="text-lg text-lilac/50">{i + 1}</span>}
-            {s && !running && <span className="absolute bottom-1 right-1 grid h-5 w-5 place-items-center rounded-full bg-black/60"><RefreshCw size={11} /></span>}
+            {s ? <CanvasView source={s} className="h-full w-full object-cover" /> : <span className="text-lg text-lilac/50">{i + 1}</span>}
+            {s && !running && cur === i && ready && <span className="absolute bottom-1 right-1 grid h-5 w-5 place-items-center rounded-full bg-black/60"><RefreshCw size={11} /></span>}
           </button>
         ))}
       </div>
-      {allDone && !running && <p className="px-3 text-center text-xs text-lilac/60">Нажми на кадр, чтобы переснять только его</p>}
+      {allDone && !running && <p className="px-3 text-center text-xs text-lilac/60">Фильтр ещё можно сменить. Два тапа по кадру — переснять только его.</p>}
 
-      <div className="mx-auto flex w-full max-w-[560px] flex-wrap items-center justify-center gap-1.5 px-3">
+      <div className={scroller} aria-label="Фильтры">
         {FILTERS.map((f) => (
-          <button key={f.id} onClick={() => setFilter(f.id)} disabled={running} className={`${chip} ${filter === f.id ? 'bg-lilac text-ink' : ''}`}>
+          <button key={f.id} onClick={() => setFilter(f.id)} disabled={running} className={`${chip} shrink-0 ${filter === f.id ? 'bg-lilac text-ink' : ''}`}>
             {f.label}
           </button>
         ))}
+      </div>
+      <div className={scroller} aria-label="Эффекты">
+        {EFFECTS.map((f) => (
+          <button key={f.id} onClick={() => setEffect(f.id)} disabled={running} className={`${chip} shrink-0 ${effect === f.id ? 'bg-coral text-ink' : ''}`}>
+            {f.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="mx-auto flex w-full max-w-[560px] flex-wrap items-center justify-center gap-1.5 px-3">
         {petBmp && (
           <button onClick={() => setWithPet((v) => !v)} disabled={running} className={`${chip} ${withPet ? 'bg-gold text-ink font-semibold' : ''}`}>
             🐾 Питомец
           </button>
         )}
+        <button onClick={() => setDelay((d) => (d === 3 ? 5 : d === 5 ? 10 : 3))} disabled={running} className={chip} aria-label="Таймер">
+          <Timer size={14} />{delay} с
+        </button>
         <button onClick={() => setFacing((f) => (f === 'user' ? 'environment' : 'user'))} disabled={running} className={chip} aria-label="Сменить камеру">
           <RefreshCw size={14} />
         </button>
+        <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => { void onFiles(Array.from(e.target.files || [])); e.target.value = ''; }} />
+        {(together || camErr) && !allDone && (
+          <button onClick={() => fileRef.current?.click()} disabled={running} className={chip}>
+            <ImagePlus size={14} />Из галереи
+          </button>
+        )}
       </div>
 
       <div className="mx-auto mt-auto flex w-full max-w-[560px] items-center justify-center gap-3 px-3 pb-1">
         {allDone && !running ? (
           <>
-            <button onClick={() => { setShots(Array(SHOTS).fill(null)); setCur(0); }} className={chip}>
+            <button onClick={() => { setRaws(Array(frames).fill(null)); setCur(0); }} disabled={saving} className={chip}>
               <RefreshCw size={16} />Переснять всё
             </button>
-            <button onClick={() => onDone(shots as Shot[])} className="flex items-center gap-2 rounded-full bg-coral px-6 py-3 font-semibold text-ink active:scale-95">
+            <button onClick={() => void finish()} disabled={saving} className="flex items-center gap-2 rounded-full bg-coral px-6 py-3 font-semibold text-ink active:scale-95 disabled:opacity-40">
               <Check size={18} />Готово
             </button>
           </>
         ) : running ? (
           <button onClick={stop} className={chip}>Стоп</button>
         ) : (
-          <>
-            {camErr && (
-              <>
-                <input ref={fileRef} type="file" accept="image/*" capture="user" hidden onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = ''; }} />
-                <button onClick={() => fileRef.current?.click()} className={chip}><ImagePlus size={16} />Снять на телефон</button>
-              </>
-            )}
-            <button
-              onClick={() => void run(missing)}
-              disabled={!ready}
-              className="flex items-center gap-2 rounded-full bg-coral px-7 py-3.5 text-base font-semibold text-ink active:scale-95 disabled:opacity-40"
-            >
-              <Camera size={20} />{missing.length === SHOTS ? 'Старт' : 'Дальше'}
-            </button>
-          </>
+          <button
+            onClick={() => void run(missing)}
+            disabled={!ready}
+            className="flex items-center gap-2 rounded-full bg-coral px-7 py-3.5 text-base font-semibold text-ink active:scale-95 disabled:opacity-40"
+          >
+            <Camera size={20} />{missing.length === frames ? 'Старт' : 'Дальше'}
+          </button>
         )}
       </div>
     </div>

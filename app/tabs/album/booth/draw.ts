@@ -1,6 +1,6 @@
 // Единая отрисовка ленты на canvas. Её же используем и для показа на экране, и для экспорта в PNG/JPEG,
 // поэтому то, что видно в редакторе, 1 в 1 попадёт в сохранённый файл.
-import { H, W, type Sticker, type ThemeId } from './types';
+import { CELL, GAP, H, W, WIDE, togetherHeight, type Sticker, type StripMode, type ThemeId } from './types';
 
 export interface DrawData {
   id: string;
@@ -10,6 +10,9 @@ export interface DrawData {
   song: string;
   at: string;
   stickers: Sticker[];
+  mode?: StripMode;
+  /** Кадры в режиме together (3 или 4). */
+  left?: string[];
 }
 
 export interface Assets {
@@ -27,11 +30,37 @@ export interface Fonts {
 
 // Геометрия сетки: 4 ряда × 2 клетки (слева — первый, справа — второй)
 const PAD = 44;
-const CELL = 312;
-const GAP = 8;
 const Y0 = 250;
 const FOOT = Y0 + 4 * CELL + 3 * GAP; // 1522 — начало подвала
-const cellXY = (row: number, col: number) => ({ x: PAD + col * (CELL + GAP), y: Y0 + row * (CELL + GAP) });
+
+interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  bmp: ImageBitmap | null;
+}
+
+const framesOf = (d: DrawData) => (d.left?.length === 3 ? 3 : 4);
+
+/** Ряды ленты: по ним рисуются рамки и номера кадров. */
+function rows(d: DrawData): { y: number; h: number }[] {
+  const n = d.mode === 'together' ? framesOf(d) : 4;
+  const h = d.mode === 'together' ? togetherHeight(n) : CELL;
+  return Array.from({ length: n }, (_, i) => ({ y: Y0 + i * (h + GAP), h }));
+}
+
+/** Все клетки с фото: 4×2 на расстоянии или 3–4 широких кадра вместе. */
+function cells(d: DrawData, a: Assets): Rect[] {
+  return rows(d).flatMap(({ y, h }, i) =>
+    d.mode === 'together'
+      ? [{ x: PAD, y, w: WIDE, h, bmp: a.left[i] || null }]
+      : [
+          { x: PAD, y, w: CELL, h, bmp: a.left[i] || null },
+          { x: PAD + CELL + GAP, y, w: CELL, h, bmp: a.right[i] || null },
+        ],
+  );
+}
 
 /* ───── шрифты приложения: берём реальное семейство у Tailwind-классов font-hand / font-sans ───── */
 
@@ -104,17 +133,20 @@ function rand(seed: number) {
 const dateStr = (at: string) => new Date(at).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
 const timeStr = (at: string) => new Date(at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
 
-/** Одна клетка с фото (или пунктирная заглушка, если второй половины ещё нет). */
-function cell(c: Ctx, bmp: ImageBitmap | null, x: number, y: number, r: number, dark: boolean) {
+/** Одна клетка с фото (или пунктирная заглушка, если кадра ещё нет). */
+function cell(c: Ctx, { bmp, x, y, w, h }: Rect, r: number, dark: boolean) {
   c.save();
-  rr(c, x, y, CELL, CELL, r);
+  rr(c, x, y, w, h, r);
   c.clip();
   if (bmp) {
-    const m = Math.min(bmp.width, bmp.height);
-    c.drawImage(bmp, (bmp.width - m) / 2, (bmp.height - m) / 2, m, m, x, y, CELL, CELL);
+    // обрезка по центру без искажения пропорций
+    const k = Math.max(w / bmp.width, h / bmp.height);
+    const sw = w / k;
+    const sh = h / k;
+    c.drawImage(bmp, (bmp.width - sw) / 2, (bmp.height - sh) / 2, sw, sh, x, y, w, h);
   } else {
     c.fillStyle = dark ? 'rgba(255,255,255,.07)' : 'rgba(0,0,0,.06)';
-    c.fillRect(x, y, CELL, CELL);
+    c.fillRect(x, y, w, h);
   }
   c.restore();
   if (!bmp) {
@@ -122,25 +154,20 @@ function cell(c: Ctx, bmp: ImageBitmap | null, x: number, y: number, r: number, 
     c.setLineDash([10, 8]);
     c.lineWidth = 2.5;
     c.strokeStyle = dark ? 'rgba(255,255,255,.35)' : 'rgba(0,0,0,.28)';
-    rr(c, x + 14, y + 14, CELL - 28, CELL - 28, Math.max(r - 8, 6));
+    rr(c, x + 14, y + 14, w - 28, h - 28, Math.max(r - 8, 6));
     c.stroke();
     c.setLineDash([]);
     c.fillStyle = dark ? 'rgba(255,255,255,.4)' : 'rgba(0,0,0,.3)';
     c.font = '88px serif';
     c.textAlign = 'center';
     c.textBaseline = 'middle';
-    c.fillText('♡', x + CELL / 2, y + CELL / 2 + 4);
+    c.fillText('♡', x + w / 2, y + h / 2 + 4);
     c.restore();
   }
 }
 
-function grid(c: Ctx, a: Assets, r: number, dark: boolean) {
-  for (let row = 0; row < 4; row++) {
-    const L = cellXY(row, 0);
-    const R = cellXY(row, 1);
-    cell(c, a.left[row] || null, L.x, L.y, r, dark);
-    cell(c, a.right[row] || null, R.x, R.y, r, dark);
-  }
+function grid(c: Ctx, d: DrawData, a: Assets, r: number, dark: boolean) {
+  for (const rect of cells(d, a)) cell(c, rect, r, dark);
 }
 
 function reset(c: Ctx) {
@@ -175,13 +202,10 @@ function classic(c: Ctx, d: DrawData, a: Assets, f: Fonts) {
     c.fillText(d.sub.toUpperCase(), PAD, 196);
   }
 
-  grid(c, a, 0, false);
+  grid(c, d, a, 0, false);
   c.strokeStyle = '#141414';
   c.lineWidth = 3;
-  for (let row = 0; row < 4; row++) {
-    const p = cellXY(row, 0);
-    c.strokeRect(p.x - 1.5, p.y - 1.5, 2 * CELL + GAP + 3, CELL + 3);
-  }
+  for (const p of rows(d)) c.strokeRect(PAD - 1.5, p.y - 1.5, WIDE + 3, p.h + 3);
 
   c.fillStyle = '#141414';
   if (d.song) {
@@ -240,13 +264,10 @@ function receipt(c: Ctx, d: DrawData, a: Assets, f: Fonts) {
   c.stroke();
   c.setLineDash([]);
 
-  grid(c, a, 0, false);
+  grid(c, d, a, 0, false);
   c.strokeStyle = '#222';
   c.lineWidth = 2.5;
-  for (let row = 0; row < 4; row++) {
-    const p = cellXY(row, 0);
-    c.strokeRect(p.x - 1, p.y - 1, 2 * CELL + GAP + 2, CELL + 2);
-  }
+  for (const p of rows(d)) c.strokeRect(PAD - 1, p.y - 1, WIDE + 2, p.h + 2);
 
   const dash = (y: number) => {
     c.setLineDash([10, 8]);
@@ -267,8 +288,13 @@ function receipt(c: Ctx, d: DrawData, a: Assets, f: Fonts) {
     c.fillText(r, W - PAD, y);
   };
   dash(FOOT + 20);
-  row('КАДРЫ ТВОИ', 'x4', FOOT + 58);
-  row('КАДРЫ ВТОРОЙ ПОЛОВИНКИ', 'x4', FOOT + 94);
+  if (d.mode === 'together') {
+    row('КАДРЫ ВМЕСТЕ', `x${framesOf(d)}`, FOOT + 58);
+    row('РАССТОЯНИЕ МЕЖДУ НАМИ', '0 КМ', FOOT + 94);
+  } else {
+    row('КАДРЫ ТВОИ', 'x4', FOOT + 58);
+    row('КАДРЫ ВТОРОЙ ПОЛОВИНКИ', 'x4', FOOT + 94);
+  }
   dash(FOOT + 112);
   c.textAlign = 'left';
   if (d.song) {
@@ -326,15 +352,12 @@ function plum(c: Ctx, d: DrawData, a: Assets, f: Fonts) {
     c.fillText(d.sub, W / 2, 212);
   }
 
-  grid(c, a, 22, true);
+  grid(c, d, a, 22, true);
   c.strokeStyle = 'rgba(255,213,138,.5)';
   c.lineWidth = 3;
-  for (let row = 0; row < 4; row++) {
-    for (let col = 0; col < 2; col++) {
-      const p = cellXY(row, col as 0 | 1);
-      rr(c, p.x, p.y, CELL, CELL, 22);
-      c.stroke();
-    }
+  for (const p of cells(d, a)) {
+    rr(c, p.x, p.y, p.w, p.h, 22);
+    c.stroke();
   }
 
   c.textAlign = 'center';
@@ -379,14 +402,11 @@ function film(c: Ctx, d: DrawData, a: Assets, f: Fonts) {
     c.fillText(d.sub.toUpperCase(), PAD, 214);
   }
 
-  grid(c, a, 3, true);
+  grid(c, d, a, 3, true);
   // номера кадров
   c.fillStyle = '#F2B33D';
   c.font = `600 18px ${f.mono}`;
-  for (let row = 0; row < 4; row++) {
-    const p = cellXY(row, 0);
-    c.fillText(`${row + 1}A`, p.x + 2, p.y + CELL + 5 - 1);
-  }
+  rows(d).forEach((p, i) => c.fillText(`${i + 1}A`, PAD + 10, p.y + p.h - 10));
   c.fillStyle = '#F7E7C2';
   if (d.song) {
     const s = '♪ ' + d.song;
@@ -436,19 +456,16 @@ function pink(c: Ctx, d: DrawData, a: Assets, f: Fonts) {
   }
 
   // белая «рамка-полароид» под каждой клеткой
-  for (let row = 0; row < 4; row++) {
-    for (let col = 0; col < 2; col++) {
-      const p = cellXY(row, col as 0 | 1);
-      c.save();
-      c.shadowColor = 'rgba(224,87,126,.25)';
-      c.shadowBlur = 14;
-      c.fillStyle = '#FFFFFF';
-      rr(c, p.x - 4, p.y - 4, CELL + 8, CELL + 8, 30);
-      c.fill();
-      c.restore();
-    }
+  for (const p of cells(d, a)) {
+    c.save();
+    c.shadowColor = 'rgba(224,87,126,.25)';
+    c.shadowBlur = 14;
+    c.fillStyle = '#FFFFFF';
+    rr(c, p.x - 4, p.y - 4, p.w + 8, p.h + 8, 30);
+    c.fill();
+    c.restore();
   }
-  grid(c, a, 26, false);
+  grid(c, d, a, 26, false);
 
   c.textAlign = 'center';
   if (d.song) {
