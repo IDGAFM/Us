@@ -1363,7 +1363,7 @@ export function HomeTab({
 
             {/* 2. Её статус */}
             {partnerVibe && (
-              <section className="flex items-center justify-between gap-3 rounded-3xl bg-plum/75 px-4 py-3 ring-1 ring-coral/40">
+              <section id="us-vibe" className="flex scroll-mt-4 items-center justify-between gap-3 rounded-3xl bg-plum/75 px-4 py-3 ring-1 ring-coral/40">
                 <div className="flex min-w-0 items-center gap-2.5">
                   <span className="relative flex h-2.5 w-2.5 shrink-0">
                     <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
@@ -1384,7 +1384,9 @@ export function HomeTab({
             <PetWidget cfg={cfg} music={pl.playing} onOpen={onOpenPets} />
 
             {/* 3. Письма */}
-            <LettersCard me={me} cfg={cfg} reload={reload} pl={pl} />
+            <div id="us-letters" className="scroll-mt-4">
+              <LettersCard me={me} cfg={cfg} reload={reload} pl={pl} />
+            </div>
 
             {/* 4. Наши каракули */}
             <section className={card + ' grid gap-3.5'}>

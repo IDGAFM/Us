@@ -13,6 +13,7 @@ import { Minigame } from './game/Minigame';
 import { FootballGame } from './game/FootballGame';
 import { Portrait } from './game/Portrait';
 import type { Beat, ChapterDef, Hotspot, World } from './game/types';
+import { notifyError } from '../components/Feedback';
 
 /* ───────────────────────── Прогресс (общий, в settings) ───────────────────────── */
 // Ключ pixel_* не попадает в fetchSettingsLight, лишний egress главная не получает.
@@ -112,7 +113,9 @@ export function GameTab({ me }: { me: string }) {
     try {
       await markDone(ch.id);
       await reload();
-    } catch {}
+    } catch {
+      notifyError('Не получилось сохранить прогресс. Проверьте интернет и попробуйте ещё раз');
+    }
   };
 
   const enter = (i: number) => {
@@ -291,7 +294,7 @@ export function GameTab({ me }: { me: string }) {
               >
                 <span
                   className={`grid h-10 w-10 shrink-0 place-items-center rounded-2xl font-mono text-sm font-bold ${
-                    done ? 'bg-emerald-400/15 text-emerald-300' : open ? 'bg-coral/15 text-coral' : 'bg-white/5 text-lilac/40'
+                    done ? 'bg-emerald-400/15 text-emerald-300' : open ? 'bg-coral/15 text-coral' : 'bg-white/5 text-lilac/60'
                   }`}
                 >
                   {done ? <Check size={18} /> : open ? <Play size={16} /> : <Lock size={15} />}
@@ -300,7 +303,7 @@ export function GameTab({ me }: { me: string }) {
                   <span className="block text-sm font-semibold text-lilac">
                     {ch.id}. {ch.title}
                   </span>
-                  <span className="block text-[11px] text-lilac/55">{ch.hint}</span>
+                  <span className="block text-xs text-lilac/55">{ch.hint}</span>
                 </span>
               </button>
             );
@@ -365,9 +368,9 @@ export function GameTab({ me }: { me: string }) {
           style={{ imageRendering: 'pixelated' }}
         />
         <div className="pointer-events-none absolute left-2 top-2 flex flex-wrap items-center gap-1.5">
-          <span className="rounded-md bg-black/55 px-2 py-0.5 font-mono text-[10px] text-lilac/80">{w.scene.name}</span>
+          <span className="rounded-md bg-black/55 px-2 py-0.5 font-mono text-xs text-lilac/80">{w.scene.name}</span>
           {items.map((it) => (
-            <span key={it.name} className="rounded-md bg-black/55 px-2 py-0.5 text-[11px] text-lilac">
+            <span key={it.name} className="rounded-md bg-black/55 px-2 py-0.5 text-xs text-lilac">
               {it.icon} {it.name}
             </span>
           ))}
@@ -394,7 +397,7 @@ export function GameTab({ me }: { me: string }) {
             >
               <div className="text-center">
                 <p className="font-hand text-3xl text-lilac">{caption.title}</p>
-                <p className="mt-1 font-mono text-[11px] uppercase tracking-widest text-lilac/55">{caption.sub}</p>
+                <p className="mt-1 font-mono text-xs uppercase tracking-widest text-lilac/55">{caption.sub}</p>
               </div>
             </motion.div>
           )}
@@ -474,7 +477,7 @@ export function GameTab({ me }: { me: string }) {
       {exploreBeat && !finished && (
         <div className="space-y-2">
           <div className="rounded-2xl bg-[#120e1e] p-3.5 font-mono text-sm leading-relaxed" style={PANEL}>
-            <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-coral">Цель: {exploreBeat.goal}</p>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wider text-coral">Цель: {exploreBeat.goal}</p>
             <div className="mb-2 flex flex-wrap gap-1.5">
               {exploreBeat.need.map((id) => {
                 const h = w.scene.hotspots.find((x) => x.id === id);
@@ -482,7 +485,7 @@ export function GameTab({ me }: { me: string }) {
                 return (
                   <span
                     key={id}
-                    className={`rounded-lg px-2 py-0.5 text-[11px] ring-1 ${ok ? 'bg-emerald-400/15 text-emerald-300 ring-emerald-300/30' : 'bg-white/5 text-lilac/70 ring-white/15'}`}
+                    className={`rounded-lg px-2 py-0.5 text-xs ring-1 ${ok ? 'bg-emerald-400/15 text-emerald-300 ring-emerald-300/30' : 'bg-white/5 text-lilac/70 ring-white/15'}`}
                   >
                     {ok ? '✓' : '○'} {h?.label ?? id}
                   </span>

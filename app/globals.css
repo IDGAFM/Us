@@ -2,6 +2,29 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Акцентный цвет (токен coral). Меняется в «Оформлении» через data-accent на <html> */
+:root {
+  --c-coral: 255 122 147;
+  color-scheme: dark;
+}
+:root[data-accent='gold'] {
+  --c-coral: 255 213 138;
+}
+:root[data-accent='mint'] {
+  --c-coral: 110 231 183;
+}
+:root[data-accent='sky'] {
+  --c-coral: 125 190 255;
+}
+:root[data-accent='violet'] {
+  --c-coral: 200 150 255;
+}
+
+html {
+  /* не даём браузеру тянуть страницу «пружиной»: у нас свой pull-to-refresh */
+  overscroll-behavior-y: contain;
+}
+
 html,
 body {
   background-color: #150E22;
@@ -28,7 +51,7 @@ body::before {
     radial-gradient(1.5px 1.5px at 70% 20%, #ffd58acc 50%, transparent),
     radial-gradient(1px 1px at 40% 80%, #fff6 50%, transparent),
     radial-gradient(1px 1px at 85% 65%, #fff8 50%, transparent),
-    radial-gradient(1.5px 1.5px at 10% 70%, #ff7a9399 50%, transparent);
+    radial-gradient(1.5px 1.5px at 10% 70%, rgb(var(--c-coral) / 0.6) 50%, transparent);
 }
 
 /* Убираем декоративное движение, но оставляем индикаторы загрузки: иначе они выглядят «зависшими» */
@@ -48,7 +71,7 @@ select:focus-visible,
 [role='tab']:focus-visible,
 input[type='checkbox']:focus-visible,
 input[type='range']:focus-visible {
-  outline: 2px solid #ff7a93;
+  outline: 2px solid rgb(var(--c-coral));
   outline-offset: 2px;
 }
 

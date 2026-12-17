@@ -42,7 +42,7 @@ export function Chat({ title, sub, avatar, msgs, onDone }: { title: string; sub:
         <span className="grid h-9 w-9 place-items-center rounded-full bg-white/10 text-lg">{avatar}</span>
         <span className="min-w-0">
           <span className="block text-sm font-semibold text-lilac">{title}</span>
-          <span className="block text-[11px] text-emerald-300/80">{sub}</span>
+          <span className="block text-xs text-emerald-300/80">{sub}</span>
         </span>
       </div>
       <div ref={box} onClick={push} className="h-[19rem] cursor-pointer space-y-2 overflow-y-auto px-3 py-3">
@@ -53,7 +53,7 @@ export function Chat({ title, sub, avatar, msgs, onDone }: { title: string; sub:
             </p>
           ) : (
             <div key={i} className={`flex flex-col ${s.from === 'me' ? 'items-end' : 'items-start'}`}>
-              {s.from !== 'me' && (i === 0 || shown[i - 1]?.from !== s.from) && <span className="mb-0.5 ml-1 text-[10px] text-lilac/45">{LABEL[s.from]}</span>}
+              {s.from !== 'me' && (i === 0 || shown[i - 1]?.from !== s.from) && <span className="mb-0.5 ml-1 text-xs text-lilac/60">{LABEL[s.from]}</span>}
               <p
                 className={`max-w-[80%] rounded-2xl px-3 py-2 text-[13px] leading-snug ${
                   s.from === 'me' ? 'rounded-br-sm bg-coral text-ink' : 'rounded-bl-sm bg-white/10 text-lilac'
@@ -91,7 +91,7 @@ export function Chat({ title, sub, avatar, msgs, onDone }: { title: string; sub:
             Дальше ▶
           </button>
         ) : (
-          <p className="py-2 text-center text-[11px] text-lilac/40">нажми на переписку, чтобы листать быстрее</p>
+          <p className="py-2 text-center text-xs text-lilac/60">нажми на переписку, чтобы листать быстрее</p>
         )}
       </div>
     </div>

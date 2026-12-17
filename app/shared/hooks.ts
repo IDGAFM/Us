@@ -244,9 +244,13 @@ export function useLive<T>(table: string, fetcher: () => Promise<T>, init: T) {
       clearTimeout(t);
       t = setTimeout(() => void reload(), 400);
     });
+    // Pull-to-refresh шлёт 'us:refresh': перечитываем всё, что сейчас на экране
+    const onRefresh = () => void reload();
+    window.addEventListener('us:refresh', onRefresh);
     return () => {
       aliveRef.current = false;
       clearTimeout(t);
+      window.removeEventListener('us:refresh', onRefresh);
       unsub();
     };
   }, [table, reload]);

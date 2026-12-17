@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
 import { VW, VH, D, R, txt } from './gfx';
 import { drawBackdrop } from './engine';
 import { LOOKS, drawPerson } from './sprites';
@@ -9,12 +9,15 @@ import { LOOKS, drawPerson } from './sprites';
 const CAMX = 160;
 const X0 = 178, X1 = 436, Y0 = 134, Y1 = 168, GOAL_X = 438;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+/* Баланс подобран симуляцией: ~15–30% гола с дальней дистанции, 50%+ вблизи (плюс защитники мешают) */
+const SHOT_SPEED = 290, BALL_FRICTION = 0.55;
+const KEEPER_REACT = 0.35, KEEPER_SPEED = 40, KEEPER_CATCH = 8;
 
 type Dfn = { x: number; y: number; cd: number; face: 1 | -1 };
 const fresh = () => ({
   me: { x: 230, y: 152, tx: 230, ty: 152, face: 1 as 1 | -1, stun: 0 },
   d: [{ x: 350, y: 142, cd: 0, face: -1 as 1 | -1 }, { x: 320, y: 166, cd: 0, face: -1 as 1 | -1 }] as Dfn[],
-  k: { y: 152, ty: 152, t: 0 },
+  k: { y: 152, aim: null as number | null, react: 0, ph: Math.random() * 6.28 },
   ball: { x: 262, y: 152, vx: 0, vy: 0, own: false },
   freeze: 0, msg: '', msgT: 0,
 });
@@ -25,13 +28,17 @@ export function FootballGame({ onDone }: { onDone: (win: boolean) => void }) {
   const [goals, setGoals] = useState(0);
   const [panel, setPanel] = useState(false);
   const [hasBall, setHasBall] = useState(false);
+  const nextRef = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => { if (panel) nextRef.current?.focus(); }, [panel]);
 
   const shoot = () => {
     const s = S.current;
     if (!s.ball.own || s.freeze > 0) return;
     const aimY = Y0 + 4 + (0.5 + 0.5 * Math.sin(s.t * 2.4)) * (Y1 - Y0 - 8);
     const dx = GOAL_X + 6 - s.ball.x, dy = aimY - s.ball.y, d = Math.hypot(dx, dy) || 1;
-    s.ball.own = false; s.ball.vx = (dx / d) * 230; s.ball.vy = (dy / d) * 230;
+    s.ball.own = false; s.ball.vx = (dx / d) * SHOT_SPEED; s.ball.vy = (dy / d) * SHOT_SPEED;
+    /* вратарь замечает удар не сразу и прыгает с ошибкой: так «прицел там, где его нет» работает */
+    s.k.aim = aimY + (Math.random() - 0.5) * 20; s.k.react = KEEPER_REACT;
     s.me.stun = 0.25; s.msg = 'Удар!'; s.msgT = 0.6;
   };
 
@@ -56,12 +63,11 @@ export function FootballGame({ onDone }: { onDone: (win: boolean) => void }) {
         me.stun = Math.max(0, me.stun - dt);
         const dx = me.tx - me.x, dy = me.ty - me.y, dist = Math.hypot(dx, dy);
         if (dist > 1 && me.stun <= 0) { const st = Math.min(dist, 74 * dt); me.x += (dx / dist) * st; me.y += (dy / dist) * st; if (Math.abs(dx) > 0.5) me.face = dx > 0 ? 1 : -1; }
-        const moving = dist > 1.5 && me.stun <= 0;
         /* мяч */
         if (ball.own) { ball.x = me.x + me.face * 9; ball.y = me.y - 1; }
         else {
           ball.x += ball.vx * dt; ball.y += ball.vy * dt;
-          const fr = Math.pow(0.4, dt); ball.vx *= fr; ball.vy *= fr;
+          const fr = Math.pow(BALL_FRICTION, dt); ball.vx *= fr; ball.vy *= fr;
           if (ball.y < Y0) { ball.y = Y0; ball.vy = Math.abs(ball.vy); }
           if (ball.y > Y1) { ball.y = Y1; ball.vy = -Math.abs(ball.vy); }
           if (ball.x < X0) { ball.x = X0; ball.vx = Math.abs(ball.vx); }
@@ -82,15 +88,17 @@ export function FootballGame({ onDone }: { onDone: (win: boolean) => void }) {
           }
         });
         /* вратарь */
-        k.t -= dt;
-        if (k.t <= 0) { k.ty = ball.x > 340 && !ball.own ? ball.y + (Math.random() - 0.5) * 18 : 152; k.t = 0.28; }
-        k.y += clamp(k.ty - k.y, -50 * dt, 50 * dt); k.y = clamp(k.y, 136, 166);
+        if (ball.own) k.aim = null;
+        if (k.react > 0) k.react -= dt;
+        const flying = !ball.own && ball.vx > 20 && k.aim !== null && k.react <= 0;
+        const idleY = 152 + Math.sin(k.ph + s.t * 1.3) * 12;
+        k.y += clamp((flying ? (k.aim as number) : idleY) - k.y, -KEEPER_SPEED * dt, KEEPER_SPEED * dt);
+        k.y = clamp(k.y, 136, 166);
         /* ворота */
         if (!ball.own && ball.x >= GOAL_X) {
-          if (Math.abs(ball.y - k.y) < 9) { ball.x = GOAL_X - 3; ball.vx = -100; ball.vy = (Math.random() - 0.5) * 80; s.msg = 'Вратарь взял!'; s.msgT = 0.9; }
+          if (Math.abs(ball.y - k.y) < KEEPER_CATCH) { k.aim = null; ball.x = GOAL_X - 3; ball.vx = -100; ball.vy = (Math.random() - 0.5) * 80; s.msg = 'Вратарь взял!'; s.msgT = 0.9; }
           else { s.goals += 1; s.freeze = 99; s.msg = 'ГОЛ!'; s.msgT = 99; setGoals(s.goals); setPanel(true); }
         }
-        void moving;
       }
       if (s.hasOwn !== ball.own) { s.hasOwn = ball.own; setHasBall(ball.own); }
       /* отрисовка */
@@ -123,17 +131,21 @@ export function FootballGame({ onDone }: { onDone: (win: boolean) => void }) {
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       const m = S.current.me;
-      if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); shoot(); }
-      else if (e.key === 'ArrowLeft' || e.key === 'a') m.tx = clamp(m.x - 50, X0, X1);
-      else if (e.key === 'ArrowRight' || e.key === 'd') m.tx = clamp(m.x + 50, X0, X1);
-      else if (e.key === 'ArrowUp' || e.key === 'w') m.ty = clamp(m.y - 20, Y0, Y1);
-      else if (e.key === 'ArrowDown' || e.key === 's') m.ty = clamp(m.y + 20, Y0, Y1);
+      const onControl = !!(e.target as HTMLElement | null)?.closest?.('button,a,input,select,textarea');
+      if (e.key === ' ' || e.key === 'Enter') {
+        // если фокус на кнопке, пусть сработает она сама (иначе клавиатурой не нажать «Идти дальше»)
+        if (onControl) return;
+        e.preventDefault(); shoot();
+      } else if (e.key === 'ArrowLeft' || e.key === 'a') { e.preventDefault(); m.tx = clamp(m.x - 50, X0, X1); }
+      else if (e.key === 'ArrowRight' || e.key === 'd') { e.preventDefault(); m.tx = clamp(m.x + 50, X0, X1); }
+      else if (e.key === 'ArrowUp' || e.key === 'w') { e.preventDefault(); m.ty = clamp(m.y - 20, Y0, Y1); }
+      else if (e.key === 'ArrowDown' || e.key === 's') { e.preventDefault(); m.ty = clamp(m.y + 20, Y0, Y1); }
     };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, []);
 
-  const tap = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const tap = (e: RPointerEvent<HTMLCanvasElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
     const x = ((e.clientX - r.left) / r.width) * VW + CAMX, y = ((e.clientY - r.top) / r.height) * VH;
     S.current.me.tx = clamp(x, X0, X1); S.current.me.ty = clamp(y, Y0, Y1);
@@ -142,17 +154,18 @@ export function FootballGame({ onDone }: { onDone: (win: boolean) => void }) {
   return (
     <div className="space-y-3">
       <div className="relative overflow-hidden rounded-3xl" style={{ boxShadow: '0 0 0 2px #0b0820, 0 0 0 4px #6d5aa8' }}>
-        <canvas ref={cv} width={VW} height={VH} onPointerDown={tap} className="block aspect-[16/9] w-full touch-none bg-ink" style={{ imageRendering: 'pixelated' }} />
+        <canvas ref={cv} width={VW} height={VH} onPointerDown={tap} role="img" aria-label="Футбольное поле во дворе. Тапайте по полю, чтобы бежать, кнопка «Удар!» бьёт по воротам" className="block aspect-[16/9] w-full touch-none bg-ink" style={{ imageRendering: 'pixelated' }} />
+        <p className="sr-only" aria-live="assertive">{panel ? `Гол! Голов: ${goals}` : ''}</p>
         {panel && (
           <div className="absolute inset-0 grid place-items-center bg-black/55">
             <div className="text-center">
               <p className="font-hand text-4xl text-amber-300">Гол!</p>
               <p className="mt-1 font-mono text-xs text-lilac/80">Голов: {goals}</p>
               <div className="mt-3 flex flex-wrap justify-center gap-2">
-                <button type="button" onClick={resetPlay} className="rounded-2xl bg-white/10 px-4 py-2 text-xs text-lilac ring-1 ring-white/20 active:scale-95">
+                <button type="button" onClick={resetPlay} className="rounded-2xl bg-white/10 px-5 py-3 text-sm text-lilac ring-1 ring-white/20 active:scale-95">
                   Играть дальше
                 </button>
-                <button type="button" onClick={() => onDone(true)} className="rounded-2xl bg-coral px-4 py-2 text-xs font-semibold text-ink active:scale-95">
+                <button ref={nextRef} type="button" onClick={() => onDone(true)} className="rounded-2xl bg-coral px-5 py-3 text-sm font-semibold text-ink active:scale-95">
                   Идти дальше ▶
                 </button>
               </div>
@@ -162,7 +175,7 @@ export function FootballGame({ onDone }: { onDone: (win: boolean) => void }) {
       </div>
       <div className="rounded-2xl bg-[#120e1e] p-3.5 font-mono text-xs leading-relaxed text-lilac/80" style={{ boxShadow: '0 0 0 2px #0b0820, 0 0 0 4px #6d5aa8' }}>
         <p className="mb-2 font-bold uppercase tracking-wider text-coral">Футбол во дворе</p>
-        <p>Тапай по полю, чтобы бежать. Подойди к мячу, и он прилипнет к ногам. Красный прицел ездит по воротам: жми «Удар!», когда он там, где вратаря нет. Защитники отбирают мяч.</p>
+        <p>Тапай по полю, чтобы бежать. Подойди к мячу, и он прилипнет к ногам. Красный прицел ездит по воротам: жми «Удар!», когда он там, где вратаря нет. Защитники отбирают мяч. С клавиатуры: стрелки или WASD, пробел для удара.</p>
         <button
           type="button"
           onClick={shoot}
@@ -171,7 +184,7 @@ export function FootballGame({ onDone }: { onDone: (win: boolean) => void }) {
         >
           Удар! {hasBall ? '' : '(сначала возьми мяч)'}
         </button>
-        <button type="button" onClick={() => onDone(false)} className="mt-2 w-full py-1.5 text-center text-[11px] text-lilac/45 underline">
+        <button type="button" onClick={() => onDone(false)} className="mt-2 w-full py-3 text-center text-xs text-lilac/60 underline">
           пропустить матч
         </button>
       </div>

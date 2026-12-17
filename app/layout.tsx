@@ -33,8 +33,16 @@ export const viewport: Viewport = {
 
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="ru">
-      <head>{sbUrl && <link rel="preconnect" href={sbUrl} crossOrigin="anonymous" />}</head>
+    <html lang="ru" suppressHydrationWarning>
+      <head>
+        {sbUrl && <link rel="preconnect" href={sbUrl} crossOrigin="anonymous" />}
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "try{var p=JSON.parse(localStorage.getItem('us_prefs_v1')||'{}');if(p&&p.accent)document.documentElement.setAttribute('data-accent',p.accent)}catch(e){}",
+          }}
+        />
+      </head>
       <body className={`${ui.variable} ${hand.variable} font-sans min-h-dvh`}>
         {children}
         <FeedbackHost />

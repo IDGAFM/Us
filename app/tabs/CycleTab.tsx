@@ -36,6 +36,7 @@ import {
   type Stats,
 } from '../shared/cycleMath';
 import { CARE_CHIPS, SOS_CHIPS, TIPS, pick } from '../shared/cycleTips';
+import { TabSkeleton } from '../ui/Skeleton';
 
 /* ───────── справочники ───────── */
 const FLOW = [
@@ -1130,11 +1131,7 @@ export function CycleTab({ me }: { me: string }) {
     return n >= 3 && top.length ? top : null;
   }, [logsAll, periods, stats, today, me, showing]);
 
-  const spinner = (
-    <div className="grid place-items-center py-16">
-      <Loader2 className="animate-spin text-coral" />
-    </div>
-  );
+  const spinner = <TabSkeleton />;
   if (!ready) return spinner;
 
   /* онбординг */
